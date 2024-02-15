@@ -1,0 +1,35 @@
+package com.mdtlabs.coreplatform.offlineservice.common;
+
+/**
+ * <p>
+ * To define the common static parameter used all over the application.
+ * </p>
+ *
+ * @author Gopinath created on Feb 14, 2024
+ */
+public class Constants {
+
+    // Offline service
+    public static final int TEN = 10;
+    public static final String TYPE = "type";
+    public static final String IN_PROGRESS = "IN PROGRESS";
+    public static final int ONE = 1;
+    public static final String TYPE_STRING = "String";
+    public static final String FIELD_TRACE_ID = "traceID";
+    public static final int ZERO = 0;
+    public static final String HASH_ALGORITHM_SHA_256 = "SHA-256";
+    public static final int SIXTEENTH = 16;
+    public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
+    public static final String SUCCESS = "SUCCESS";
+    public static final String HOUSE_HOLDS_CREATE = "HOUSE_HOLDS_CREATE";
+    public static final String MEMBERS_CREATE = "MEMBERS_CREATE";
+    public static final long THREE = 3;
+    public static final String OFFLINE_STATUS_FAILED = "FAILED";
+    public static final String FILE_EXTENSION_JSON = ".json";
+    public static final String FIELD_MESSAGE_DEDUPULICATION_ID = "MessageDeduplicationId";
+
+    private Constants() {
+
+    }
+
+}

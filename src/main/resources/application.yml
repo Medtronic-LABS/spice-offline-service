@@ -1,0 +1,73 @@
+server:
+  servlet:
+    #contextPath: /offline-service
+    contextPath: /
+  port: 8093
+
+#DB Config
+spring:
+  application:
+    name: offline-service
+  main:
+    allow-bean-definition-overriding: true
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: ${DATABASE_URL}
+    username : ${DATABASE_USERNAME}
+    password : ${DATABASE_PASSWORD}
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 15MB
+  jackson:
+    serialization:
+      FAIL_ON_EMPTY_BEANS: false
+  redis:
+    host: ${REDIS_HOST}
+    port: ${REDIS_PORT}
+  #      password: ${REDIS_PASSWORD}
+  jpa:
+    properties:
+      hibernate:
+        order_by:
+          default_null_ordering: last
+
+springdoc:
+  packagesToScan: com.mdtlabs.coreplatform.offlineservice
+
+app:
+  url: http://localhost
+  shedlock:
+    outbound:
+      start: ${SHEDLOCK_OUTBOUND_START}
+      stop: ${SHEDLOCK_OUTBOUND_STOP}
+  auth-service: ${AUTH_SERVICE}
+  fhir-service: ${FHIR_SERVICE}
+
+cloud:
+  aws:
+    credentials:
+      access-key: ${AWS_ACCESS_KEY}
+      secret-key: ${AWS_SECRET_KEY}
+    region:
+      static: ${AWS_REGION}
+    stack:
+      auto: false
+    sqs:
+      url:
+        requestQueue: ${SQS_REQUEST_QUEUE_URL}
+        responseQueue: ${SQS_RESPONSE_QUEUE_URL}
+      name:
+        requestQueue: ${SQS_REQUEST_QUEUE_NAME}
+        responseQueue: ${SQS_RESPONSE_QUEUE_NAME}
+    s3:
+      bucket:
+        name: ${S3_BUCKET_NAME}
+
+offlinelog:
+  fileName: './log/OfflineApplication.log'
+  fileNamePattern: './log/OfflineApplication.%d{yyyy-MM-dd}.log.gz'
+  consolePattern: '%white(%d{ISO8601}) %highlight(%-5level) [%yellow(%t)] :  %msg%n%throwable'
+  filePattern: ' %d{yyyy-MM-dd HH:mm:ss} [%thread] %-5level %logger{36} - %msg%n'
+  maxHistory: 30
+  totalSizeCap: 3GB

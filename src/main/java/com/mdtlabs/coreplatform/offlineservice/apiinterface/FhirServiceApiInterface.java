@@ -1,0 +1,63 @@
+package com.mdtlabs.coreplatform.offlineservice.apiinterface;
+
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
+import org.springframework.cloud.openfeign.FeignClient;
+
+import feign.FeignException;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
+/**
+ * This API interface used to interact with FHIR mapper
+ *
+ * @author Nandhakumar
+ */
+@FeignClient(name = "fhir-service", url = "${app.fhir-service}")
+public interface FhirServiceApiInterface {
+
+    /**
+     * Create new Household in FHIR DB
+     * @param token  auth token
+     * @param client auth client
+     * @param householdDTO Request DTO
+     * @return Household Object
+     * @throws FeignException
+     */
+    @PostMapping("/household/create")
+    public HouseholdDTO createHouseHold(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdDTO householdDTO) throws FeignException;
+
+    /**
+     * Create new Household Member in FHIR DB
+     * @param token  auth token
+     * @param client auth client
+     * @param HouseholdMemberDTO Request DTO
+     * @return HouseholdMemberDTO Object
+     * @throws FeignException
+     */
+    @PostMapping("/household/create-member")
+    public HouseholdMemberDTO createHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
+
+    /**
+     * Update  Household in FHIR DB
+     * @param token  auth token
+     * @param client auth client
+     * @param HouseholdDTO Request DTO
+     * @return HouseholdDTO Object
+     * @throws FeignException
+     */
+    @PostMapping("/household/update")
+    public HouseholdDTO updateHouseHold(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdDTO householdDTO) throws FeignException;
+
+    /**
+     * Update  Household Member in FHIR DB
+     * @param token  auth token
+     * @param client auth client
+     * @param HouseholdMemberDTO Request DTO
+     * @return HouseholdMemberDTO Object
+     * @throws FeignException
+     */
+    @PostMapping("/household/update-member")
+    public HouseholdMemberDTO updateHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
+}

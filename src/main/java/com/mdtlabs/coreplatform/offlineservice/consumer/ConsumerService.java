@@ -28,7 +28,7 @@ public class ConsumerService {
      */
     @SqsListener(value = "${cloud.aws.sqs.name.requestQueue}")
     public void loadMessagesFromRequestQueue(String message, @Headers MessageHeaders headers) {
-        Logger.logInfo("Listening request queue name : " + "${cloud.aws.sqs.name.requestQueue}");
+        Logger.logInfo("Listening request queue");
         offlineSyncService.processRequestQueue(message, headers);
     }
 
@@ -40,7 +40,7 @@ public class ConsumerService {
      */
     @SqsListener(value = "${cloud.aws.sqs.name.responseQueue}")
     public void loadMessagesFromResponseQueue(String message, @Headers MessageHeaders headers) {
-        Logger.logInfo("Listening response queue name : " + "${cloud.aws.sqs.name.responseQueue}");
+        Logger.logInfo("Listening response queue");
         offlineSyncService.processResponseQueue(message, headers);
     }
 }

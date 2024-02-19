@@ -9,11 +9,11 @@ import java.util.Map;
 @Data
 public class OfflineSyncDTO {
 
-    private List<Map<String, Object>> houseHolds;
+    private List<HouseholdDTO> houseHolds;
 
     private String uuId;
 
-    private List<Map<String, Object>> members;
+    private List<HouseholdMemberDTO> members;
 
     private Date lastSyncTime;
 

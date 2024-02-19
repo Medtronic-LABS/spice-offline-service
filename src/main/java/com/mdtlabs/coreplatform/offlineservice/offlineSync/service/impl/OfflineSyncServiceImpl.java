@@ -1,9 +1,12 @@
 package com.mdtlabs.coreplatform.offlineservice.offlineSync.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.support.MessageBuilder;
@@ -32,7 +35,6 @@ import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlineSync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.FhirServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
 @Service
@@ -51,7 +53,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     OfflineSyncRepository offlineSyncRepository;
 
     @Autowired
-    private FhirServiceApiInterface fhirServiceApiInterface;
+    private SpiceServiceApiInterface spiceServiceApiInterface;
 
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
@@ -65,9 +67,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     public void createOfflineSync(OfflineSyncDTO request) {
         Logger.logInfo("Constructing message queue");
-        List<OfflineSync> createdOfflineSync =  constructOfflineSync(request);
+        List<OfflineSync> createdOfflineSync = constructOfflineSync(request);
         List<Message<String>> messageEntries = constructMessageEntries(createdOfflineSync);
-        if (Constants.TEN < messageEntries.size() ) {
+        if (Constants.TEN < messageEntries.size()) {
             processBatchRequest(messageEntries);
         } else {
             Logger.logInfo("Sending Bulk message");
@@ -86,8 +88,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (!request.getHouseHolds().isEmpty()) {
             request.getHouseHolds().forEach(houseHold -> {
                 OfflineSync offlineSync = new OfflineSync();
-                offlineSync.setType(houseHold.get(Constants.TYPE).toString());
-                offlineSync.setRequestData(houseHold);
+                offlineSync.setType(houseHold.getType());
+                offlineSync.setRequestData(objectMapper.convertValue(houseHold, new TypeReference<>() {}));
                 offlineSync.setRequestId(request.getRequestId());
                 offlineSync.setStatus(Constants.IN_PROGRESS);
                 offlineSync.setToken(CommonUtil.getAuthToken());
@@ -97,8 +99,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (!request.getHouseHolds().isEmpty()) {
             request.getMembers().forEach(member -> {
                 OfflineSync offlineSync = new OfflineSync();
-                offlineSync.setType(member.get(Constants.TYPE).toString());
-                offlineSync.setRequestData(member);
+                offlineSync.setType(member.getType());
+                offlineSync.setRequestData(objectMapper.convertValue(member, new TypeReference<>() {}));
                 offlineSync.setRequestId(request.getRequestId());
                 offlineSync.setStatus(Constants.IN_PROGRESS);
                 offlineSync.setToken(CommonUtil.getAuthToken());
@@ -117,14 +119,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<Message<String>> constructMessageEntries(List<OfflineSync> offlineSyncs) {
         List<Message<String>> messageEntries = new ArrayList<>();
         String groupId = Instant.now().toString();
-        if(!offlineSyncs.isEmpty()) {
+        if (!offlineSyncs.isEmpty()) {
             offlineSyncs.forEach(offlineSync -> {
                 try {
                     String messageBody = objectMapper.writeValueAsString(offlineSync.getRequestData());
                     Map<String, Object> headerParams = new HashMap<>();
                     headerParams.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
                     headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
-                    headerParams.put(Constants.FIELD_MESSAGE_DEDUPULICATION_ID, helperService.getHashString(messageBody));
+                    headerParams.put(Constants.FIELD_MESSAGE_DEDUPLICATION_ID, helperService.getHashString(messageBody));
                     MessageHeaders messageHeaders = new MessageHeaders(headerParams);
                     Message<String> message = MessageBuilder
                             .withPayload(messageBody)
@@ -156,8 +158,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * Construct and send the message to retry queue.
      *
-     * @param data - Content of the message
-     * @param headers - Queue headers
+     * @param data          - Content of the message
+     * @param headers       - Queue headers
      * @param retryAttempts - Number of attempts
      */
     private void constructAndSendRetryQueue(String data, MessageHeaders headers, int retryAttempts) {
@@ -179,18 +181,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Long traceId = Long.valueOf(Objects.requireNonNull(headers.get(Constants.FIELD_TRACE_ID)).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
         try {
-            offlineSync.setStatus(Constants.SUCCESS);
             if (offlineSync.getType().equals(Constants.HOUSE_HOLDS_CREATE)) {
                 Logger.logInfo("Push household create to fhir server");
-                HouseholdDTO householdDTO = fhirServiceApiInterface.createHouseHold(offlineSync.getToken(), "admin",
-                        objectMapper.readValue(data, HouseholdDTO.class));
-                offlineSync.setFhirId(householdDTO.getId());
+                HouseholdDTO houseHold = spiceServiceApiInterface.createHouseHold(offlineSync.getToken(), "admin",
+                        objectMapper.readValue(data, HouseholdDTO.class)).getBody();
+                offlineSync.setFhirId(Objects.requireNonNull(houseHold).getId());
             } else if (offlineSync.getType().equals(Constants.MEMBERS_CREATE)) {
                 Logger.logInfo("Push household member create to fhir server");
-                HouseholdMemberDTO  householdMemberDTO =  fhirServiceApiInterface.createHouseHoldMember(offlineSync.getToken(), "admin",
-                        objectMapper.readValue(data, HouseholdMemberDTO.class));
-                offlineSync.setFhirId(householdMemberDTO.getId());
+                HouseholdMemberDTO householdMemberDTO = spiceServiceApiInterface.createHouseHoldMember(offlineSync.getToken(), "admin",
+                        objectMapper.readValue(data, HouseholdMemberDTO.class)).getBody();
+                offlineSync.setFhirId(Objects.requireNonNull(householdMemberDTO).getId());
             }
+            offlineSync.setStatus(Constants.SUCCESS);
             offlineSyncRepository.save(offlineSync);
         } catch (Exception e) {
             Logger.logError("Error while processing request queue", e);

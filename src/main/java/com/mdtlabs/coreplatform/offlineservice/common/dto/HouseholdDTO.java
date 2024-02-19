@@ -1,24 +1,24 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import lombok.Data;
-
 import java.util.List;
+
+import lombok.Data;
 
 @Data
 public class HouseholdDTO {
 
     private String id;
+    private Long householdNo;
     private String name;
     private Long villageId;
     private String landmark;
     private String headPhoneNumber;
-    private Integer noOfPeople;
-    private Long householdNo;
+    private int noOfPeople;
     private boolean ownedHandWashingFacilityWithSoap;
     private boolean ownedTreatedBedNet;
     private Boolean ownedAnImprovedLatrine;
     private Integer bedNetCount;
     private List<HouseholdMemberDTO> householdMembers;
-    private boolean isValidHousehold = true;
-
+    private String type;
+    private String houseHoldUUID;
 }

@@ -23,5 +23,6 @@ public class HouseholdMemberDTO {
     private String gender;
     private String householdRelationship;
     private Date dateOfBirth;
+    private String type;
 
 }

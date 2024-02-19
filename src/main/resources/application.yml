@@ -42,7 +42,7 @@ app:
       start: ${SHEDLOCK_OUTBOUND_START}
       stop: ${SHEDLOCK_OUTBOUND_STOP}
   auth-service: ${AUTH_SERVICE}
-  fhir-service: ${FHIR_SERVICE}
+  spice-service: ${SPICE_SERVICE}
 
 cloud:
   aws:

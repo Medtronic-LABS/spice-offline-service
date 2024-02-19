@@ -5,6 +5,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 
 import feign.FeignException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -14,8 +15,8 @@ import org.springframework.web.bind.annotation.RequestHeader;
  *
  * @author Nandhakumar
  */
-@FeignClient(name = "fhir-service", url = "${app.fhir-service}")
-public interface FhirServiceApiInterface {
+@FeignClient(name = "spice-service", url = "${app.spice-service}")
+public interface SpiceServiceApiInterface {
 
     /**
      * Create new Household in FHIR DB
@@ -26,7 +27,7 @@ public interface FhirServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/household/create")
-    public HouseholdDTO createHouseHold(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdDTO householdDTO) throws FeignException;
+    public ResponseEntity<HouseholdDTO> createHouseHold(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdDTO householdDTO) throws FeignException;
 
     /**
      * Create new Household Member in FHIR DB
@@ -37,7 +38,7 @@ public interface FhirServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/household/create-member")
-    public HouseholdMemberDTO createHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
+    public ResponseEntity<HouseholdMemberDTO> createHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
 
     /**
      * Update  Household in FHIR DB
@@ -48,7 +49,7 @@ public interface FhirServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/household/update")
-    public HouseholdDTO updateHouseHold(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdDTO householdDTO) throws FeignException;
+    public ResponseEntity<HouseholdDTO> updateHouseHold(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdDTO householdDTO) throws FeignException;
 
     /**
      * Update  Household Member in FHIR DB
@@ -59,5 +60,5 @@ public interface FhirServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/household/update-member")
-    public HouseholdMemberDTO updateHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
+    public ResponseEntity<HouseholdMemberDTO> updateHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
 }

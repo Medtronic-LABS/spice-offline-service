@@ -41,6 +41,4 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.ERROR_MESSAGE)
     private String errorMessage;
 
-    @Column(name = FieldConstants.TOKEN)
-    private String token;
 }

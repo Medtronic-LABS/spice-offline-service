@@ -27,6 +27,9 @@ public class Constants {
     public static final String OFFLINE_STATUS_FAILED = "FAILED";
     public static final String FILE_EXTENSION_JSON = ".json";
     public static final String FIELD_MESSAGE_DEDUPLICATION_ID = "MessageDeduplicationId";
+    public static final String CLIENT= "admin";
+    public static final String BEARER="Bearer ";
+    public static final String ENCRYPTED_PASSWORD="REMOVED";
 
     private Constants() {
 

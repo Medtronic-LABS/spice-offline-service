@@ -1,16 +1,18 @@
-package com.mdtlabs.coreplatform.offlineservice.offlineSync.service.impl;
+ package com.mdtlabs.coreplatform.offlineservice.offlineSync.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.core.ParameterizedTypeReference;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -21,8 +23,10 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.TimeUnit;
 
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.commonservice.common.ErrorConstants;
 import com.mdtlabs.coreplatform.commonservice.common.exception.SpiceValidation;
@@ -36,6 +40,7 @@ import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlineSync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 
 @Service
 public class OfflineSyncServiceImpl implements OfflineSyncService {
@@ -55,11 +60,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     @Autowired
     private SpiceServiceApiInterface spiceServiceApiInterface;
 
+    @Autowired
+    private AuthServiceApiInterface authServiceApiInterface;
+
+    @Autowired
+    private RedisTemplate<String, String> redisTemplate;
+
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
 
     @Value("${cloud.aws.sqs.url.responseQueue}")
     private String responseQueueURL;
+
+    @Value("${app.jobUserPassword}")
+    private String ENCRYPTED_PASSWORD;
 
 
     /**
@@ -92,7 +106,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSync.setRequestData(objectMapper.convertValue(houseHold, new TypeReference<>() {}));
                 offlineSync.setRequestId(request.getRequestId());
                 offlineSync.setStatus(Constants.IN_PROGRESS);
-                offlineSync.setToken(CommonUtil.getAuthToken());
                 offlineSyncs.add(offlineSync);
             });
         }
@@ -103,7 +116,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSync.setRequestData(objectMapper.convertValue(member, new TypeReference<>() {}));
                 offlineSync.setRequestId(request.getRequestId());
                 offlineSync.setStatus(Constants.IN_PROGRESS);
-                offlineSync.setToken(CommonUtil.getAuthToken());
                 offlineSyncs.add(offlineSync);
             });
         }
@@ -180,20 +192,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo("Processing request queue");
         Long traceId = Long.valueOf(Objects.requireNonNull(headers.get(Constants.FIELD_TRACE_ID)).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
+        String authToken= redisTemplate.opsForValue().get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
         try {
-            if (offlineSync.getType().equals(Constants.HOUSE_HOLDS_CREATE)) {
-                Logger.logInfo("Push household create to fhir server");
-                HouseholdDTO houseHold = spiceServiceApiInterface.createHouseHold(offlineSync.getToken(), "admin",
-                        objectMapper.readValue(data, HouseholdDTO.class)).getBody();
-                offlineSync.setFhirId(Objects.requireNonNull(houseHold).getId());
-            } else if (offlineSync.getType().equals(Constants.MEMBERS_CREATE)) {
-                Logger.logInfo("Push household member create to fhir server");
-                HouseholdMemberDTO householdMemberDTO = spiceServiceApiInterface.createHouseHoldMember(offlineSync.getToken(), "admin",
-                        objectMapper.readValue(data, HouseholdMemberDTO.class)).getBody();
-                offlineSync.setFhirId(Objects.requireNonNull(householdMemberDTO).getId());
+            if( null != authToken && isTokenExpired(authToken)) {
+                String bearerToken=Constants.BEARER + authToken;
+                createHouseholdDataAndMembers(data, offlineSync, bearerToken);
+            } else {
+                List<String> authorizationHeaders = getJobUserHeaders(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER, ENCRYPTED_PASSWORD);
+                if (null != authorizationHeaders && !authorizationHeaders.isEmpty()) {
+                    String bearerToken = authorizationHeaders.getFirst();
+                    createHouseholdDataAndMembers(data, offlineSync, bearerToken);
+                }
             }
-            offlineSync.setStatus(Constants.SUCCESS);
-            offlineSyncRepository.save(offlineSync);
         } catch (Exception e) {
             Logger.logError("Error while processing request queue", e);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
@@ -206,6 +216,56 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setErrorMessage(e.getMessage());
             offlineSyncRepository.save(offlineSync);
         }
+    }
+
+    /**
+     * Constructing session api call from feignClient.
+     *
+     * @param username - Name of the user
+     * @param password - password of the user
+     * @return - List of headers from header-Authorization
+     */
+    public List<String> getJobUserHeaders(String username,String password) {
+        MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
+        formData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, username);
+        formData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, password);
+        return authServiceApiInterface.login(formData,Constants.CLIENT)
+                .getHeaders()
+                .get(HttpHeaders.AUTHORIZATION);
+    }
+
+    /**
+     * Constructing houseHoldData and houseHoldMembers
+     *
+     * @param data - Data for Household and for its members
+     * @param offlineSync -Offline sync
+     * @param bearerToken - Bearer token
+     */
+    private void createHouseholdDataAndMembers(String data, OfflineSync offlineSync, String bearerToken) throws JsonProcessingException {
+        if (offlineSync.getType().equals(Constants.HOUSE_HOLDS_CREATE)) {
+            Logger.logInfo("Push household create to fhir server");
+            HouseholdDTO householdDTO = spiceServiceApiInterface.createHouseHold(bearerToken, "admin",
+                    objectMapper.readValue(data, HouseholdDTO.class)).getBody();
+            offlineSync.setFhirId(householdDTO.getId());
+        } else if (offlineSync.getType().equals(Constants.MEMBERS_CREATE)) {
+            Logger.logInfo("Push household member create to fhir server");
+            HouseholdMemberDTO  householdMemberDTO = spiceServiceApiInterface.createHouseHoldMember(bearerToken, "admin",
+                    objectMapper.readValue(data, HouseholdMemberDTO.class)).getBody();
+            offlineSync.setFhirId(householdMemberDTO.getId());
+        }
+        offlineSync.setStatus(Constants.SUCCESS);
+        offlineSyncRepository.save(offlineSync);
+    }
+
+    /**
+     * Checking whether token is expired or not
+     *
+     * @param token - String Token
+     * @return - boolean value
+     */
+    private boolean isTokenExpired(String token) {
+        Long isExpired = redisTemplate.getExpire(token, TimeUnit.SECONDS);
+        return isExpired != null && isExpired <= 0;
     }
 
     /**

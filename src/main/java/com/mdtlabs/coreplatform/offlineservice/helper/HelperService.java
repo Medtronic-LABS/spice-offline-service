@@ -1,9 +1,12 @@
 package com.mdtlabs.coreplatform.offlineservice.helper;
 
+import com.amazonaws.services.s3.model.S3Object;
 import com.mdtlabs.coreplatform.commonservice.common.exception.SpiceValidation;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.AwsS3Config;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -36,8 +39,29 @@ public class HelperService {
      * @param data - Content of the file
      */
     public void uploadFileToS3(String path, File data) {
-        Logger.logInfo("Upload response file to S3: " + path);
+        Logger.logInfo(StringUtil.concatString("Upload response file to S3: ", path));
         awsS3Config.getS3Client().putObject(s3Bucket, path, data);
+    }
+
+    /**
+     * Stream the file from S3
+     *
+     * @param path - S3 folder path
+     */
+    public S3FileDTO getFileFromS3(String path) {
+        Logger.logInfo(StringUtil.concatString("Getting file from S3: ", path));
+        S3Object s3Object = awsS3Config.getS3Client().getObject(s3Bucket, path);
+        return new S3FileDTO(s3Object.getObjectContent(), s3Object.getObjectMetadata().getContentLength());
+    }
+
+    /**
+     * Check if the file exists in S3
+     *
+     * @param path - S3 folder path
+     */
+    public boolean isFileExistInS3(String path) {
+        Logger.logInfo(StringUtil.concatString("Checking if the file exists in S3: ", path));
+        return awsS3Config.getS3Client().doesObjectExist(s3Bucket, path);
     }
 
     /**

@@ -3,6 +3,11 @@
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
+import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
+import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -28,7 +33,6 @@ import java.util.concurrent.TimeUnit;
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.commonservice.common.ErrorConstants;
-import com.mdtlabs.coreplatform.commonservice.common.exception.SpiceValidation;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
@@ -98,7 +102,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private List<OfflineSync> constructOfflineSync(OfflineSyncDTO request) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
-        if (!request.getHouseHolds().isEmpty()) {
+        if (!Objects.isNull(request.getHouseHolds())) {
             request.getHouseHolds().forEach(houseHold -> {
                 OfflineSync offlineSync = new OfflineSync();
                 offlineSync.setType(houseHold.getType());
@@ -108,7 +112,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncs.add(offlineSync);
             });
         }
-        if (!request.getHouseHolds().isEmpty()) {
+        if (!Objects.isNull(request.getMembers())) {
             request.getMembers().forEach(member -> {
                 OfflineSync offlineSync = new OfflineSync();
                 offlineSync.setType(member.getType());
@@ -191,10 +195,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo("Processing request queue");
         Long traceId = Long.valueOf(Objects.requireNonNull(headers.get(Constants.FIELD_TRACE_ID)).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
-        String authToken= redisTemplate.opsForValue().get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
+        String authToken = redisTemplate.opsForValue().get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
         try {
-            if( null != authToken && isTokenExpired(authToken)) {
-                String bearerToken=Constants.BEARER + authToken;
+            if (null != authToken && isTokenExpired(authToken)) {
+                String bearerToken = Constants.BEARER + authToken;
                 createHouseholdDataAndMembers(data, offlineSync, bearerToken);
             } else {
                 List<String> authorizationHeaders = getJobUserHeaders(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER, ENCRYPTED_PASSWORD);
@@ -248,7 +252,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setFhirId(householdDTO.getId());
         } else if (offlineSync.getType().equals(Constants.MEMBERS_CREATE)) {
             Logger.logInfo("Push household member create to fhir server");
-            HouseholdMemberDTO  householdMemberDTO = spiceServiceApiInterface.createHouseHoldMember(bearerToken, "admin",
+            HouseholdMemberDTO householdMemberDTO = spiceServiceApiInterface.createHouseHoldMember(bearerToken, "admin",
                     objectMapper.readValue(data, HouseholdMemberDTO.class)).getBody();
             offlineSync.setFhirId(householdMemberDTO.getId());
         }
@@ -270,8 +274,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * {@inheritDoc}
      */
-    public void generateResponse(OfflineSyncDTO request) {
+    public void generateResponse(RequestDTO request) {
         try {
+            if (Objects.isNull(request.getUuid())) {
+                throw new DataNotAcceptableException(1002);
+            }
             Logger.logInfo("Push message to response queue");
             String messageBody = objectMapper.writeValueAsString(request);
             Map<String, Object> messageAttributes = new HashMap<>();
@@ -280,7 +287,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     helperService.getHashString(messageBody),
                     responseQueueURL);
         } catch (JsonProcessingException e) {
-            throw new SpiceValidation();
+            Logger.logInfo(e.getMessage());
         }
     }
 
@@ -289,29 +296,46 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     public void processResponseQueue(String data, MessageHeaders headers) {
         try {
-            Logger.logInfo("Processing response queue");
-            OfflineSyncDTO request = objectMapper.readValue(data, OfflineSyncDTO.class);
+            RequestDTO request = objectMapper.readValue(data, RequestDTO.class);
             List<HouseholdDTO> households = new ArrayList<>();
             List<HouseholdMemberDTO> members = new ArrayList<>();
             SqsResponseDTO sqsResponseDTO = new SqsResponseDTO();
             sqsResponseDTO.setHouseHolds(households);
             sqsResponseDTO.setHouseholdMembers(members);
             String jsonData = objectMapper.writeValueAsString(sqsResponseDTO);
-            String filaName = request.getUuId() + Constants.FILE_EXTENSION_JSON;
+            String filaName = StringUtil.concatString(request.getUuid(), Constants.FILE_EXTENSION_JSON);
             File jsonFile = new File(filaName);
             try (FileOutputStream fos = new FileOutputStream(jsonFile)) {
                 fos.write(jsonData.getBytes());
             }
             helperService.uploadFileToS3(filaName, jsonFile);
         } catch (IOException e) {
-            throw new SpiceValidation();
+            Logger.logInfo(e.getMessage());
         }
     }
 
     /**
      * {@inheritDoc}
      */
-    public List<OfflineSync> getOfflineSyncStatusList(OfflineSyncDTO request) {
+    public List<OfflineSync> getOfflineSyncStatusList(RequestDTO request) {
+        if (Objects.isNull(request.getRequestId())) {
+            throw new DataNotAcceptableException(1003);
+        }
         return offlineSyncRepository.findByRequestId(request.getRequestId());
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public S3FileDTO getJsonFile(RequestDTO request) {
+        if (Objects.isNull(request.getUuid())) {
+            throw new DataNotAcceptableException(1002);
+        }
+        String filaName = request.getUuid() + Constants.FILE_EXTENSION_JSON;
+        boolean isFileExists = helperService.isFileExistInS3(filaName);
+        if (!isFileExists) {
+            throw new DataNotFoundException(1001);
+        }
+        return helperService.getFileFromS3(filaName);
     }
 }

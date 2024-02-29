@@ -29,8 +29,8 @@ public class Constants {
     public static final String FIELD_MESSAGE_DEDUPLICATION_ID = "MessageDeduplicationId";
     public static final String CLIENT= "admin";
     public static final String BEARER="Bearer ";
-    public static final String ENCRYPTED_PASSWORD="REMOVED";
-
+    public static final String CONTENT_DISPOSITION_HEADER = "Content-Disposition";
+    public static final String CONTENT_LENGTH_HEADER = "Content-Length";
     private Constants() {
 
     }

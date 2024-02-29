@@ -1,5 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.offlineSync.service;
 
+import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
 import org.springframework.messaging.MessageHeaders;
 
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
@@ -27,9 +29,9 @@ public interface OfflineSyncService {
     /**
      * Generate the response based on uuid.
      *
-     * @param request - Offline sync DTO
+     * @param request - Request DTO
      */
-    public void generateResponse(OfflineSyncDTO request);
+    public void generateResponse(RequestDTO request);
 
     /**
      * Load messages from response queue
@@ -42,8 +44,16 @@ public interface OfflineSyncService {
     /**
      * Get offline sync status list
      *
-     * @param request - Offline sync DTO
+     * @param request - Request DTO
      * @return List of offline sync
      */
-    public List<OfflineSync> getOfflineSyncStatusList(OfflineSyncDTO request);
+    public List<OfflineSync> getOfflineSyncStatusList(RequestDTO request);
+
+    /**
+     * Stream JSON file from S3 bucket
+     *
+     * @param request - Request DTO
+     * @return S3File DTO
+     */
+    public S3FileDTO getJsonFile(RequestDTO request);
 }

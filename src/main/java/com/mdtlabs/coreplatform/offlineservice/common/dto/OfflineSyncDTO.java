@@ -11,8 +11,6 @@ public class OfflineSyncDTO {
 
     private List<HouseholdDTO> houseHolds;
 
-    private String uuId;
-
     private List<HouseholdMemberDTO> members;
 
     private Date lastSyncTime;

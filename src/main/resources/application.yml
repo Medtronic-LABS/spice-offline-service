@@ -43,6 +43,7 @@ app:
       stop: ${SHEDLOCK_OUTBOUND_STOP}
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
+  jobUserPassword: ${JOB_USER_PASSWORD}
 
 cloud:
   aws:

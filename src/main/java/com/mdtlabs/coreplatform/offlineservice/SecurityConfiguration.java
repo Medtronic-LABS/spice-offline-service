@@ -18,6 +18,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import com.mdtlabs.coreplatform.commonservice.AuthenticationFilter;
+import com.mdtlabs.coreplatform.commonservice.common.Constants;
+
 /**
  * <p>
  * Authentication has been done here for this service.
@@ -67,7 +70,7 @@ public class SecurityConfiguration {
 	@Bean
 	public SecurityFilterChain filterChain(HttpSecurity http, AuthenticationFilter authenticationFilter)
 			throws Exception {
-
+		authenticationFilter.setServiceName(Constants.OFFLINE_SERVICE);
 		http.cors(Customizer.withDefaults()).authorizeHttpRequests((requests) -> requests.anyRequest().authenticated())
 				.addFilterBefore(authenticationFilter, UsernamePasswordAuthenticationFilter.class)
 				.exceptionHandling((exception) -> exception
@@ -77,7 +80,6 @@ public class SecurityConfiguration {
 				}).csrf((csrf) -> {
 					csrf.disable();
 				}).httpBasic(Customizer.withDefaults());
-
 		return http.build();
 	}
 }

@@ -34,6 +34,10 @@ spring:
 
 springdoc:
   packagesToScan: com.mdtlabs.coreplatform.offlineservice
+  swagger-ui:
+    enabled: ${SWAGGER_ENABLED:false}
+  api-docs:
+    enabled: ${SWAGGER_ENABLED:false}
 
 app:
   url: http://localhost

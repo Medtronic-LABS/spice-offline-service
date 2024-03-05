@@ -1,5 +1,10 @@
 package com.mdtlabs.coreplatform.offlineservice;
 
+import io.swagger.v3.oas.models.Components;
+import io.swagger.v3.oas.models.OpenAPI;
+import io.swagger.v3.oas.models.info.Info;
+import io.swagger.v3.oas.models.security.SecurityRequirement;
+import io.swagger.v3.oas.models.security.SecurityScheme;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
 import org.springframework.context.annotation.Bean;
@@ -81,5 +86,24 @@ public class SecurityConfiguration {
 					csrf.disable();
 				}).httpBasic(Customizer.withDefaults());
 		return http.build();
+	}
+
+	/**
+	 * This method is used to define custom definition for api Swagger.
+	 *
+	 * @return OpenApi configuration
+	 */
+	@Bean
+	public OpenAPI customOpenAPI() {
+		return new OpenAPI().info(new Info().title(Constants.OFFLINE_SERVICE_OPENAPI_TITLE).version(Constants.OPEN_API_VERSION))
+				.components(new Components()
+						.addSecuritySchemes(Constants.TENANT_COLUMN_NAME,
+								new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER)
+										.name(Constants.HEADER_TENANT_ID))
+						.addSecuritySchemes(Constants.AUTHORIZATION_HEADER,
+								new SecurityScheme().type(SecurityScheme.Type.APIKEY).in(SecurityScheme.In.HEADER)
+										.name(Constants.AUTHORIZATION)))
+				.addSecurityItem(new SecurityRequirement().addList(Constants.AUTHORIZATION_HEADER,
+						Constants.TENANT_COLUMN_NAME));
 	}
 }

@@ -2,22 +2,19 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
 
-import java.util.Date;
-import java.util.List;
-import java.util.Map;
-
+/**
+ * <p>
+ * This is a DTO class for a offline sync.
+ * </p>
+ *
+ */
 @Data
 public class OfflineSyncDTO {
 
-    private List<HouseholdDTO> houseHolds;
-
-    private List<HouseholdMemberDTO> members;
-
-    private Date lastSyncTime;
-
-    private long villageId;
-
-    private long userId;
-
+    private String type;
     private String requestId;
+    private String referenceId;
+    private String fhirId;
+    private String status;
+
 }

@@ -16,13 +16,12 @@ public class Constants {
     public static final int ONE = 1;
     public static final String TYPE_STRING = "String";
     public static final String FIELD_TRACE_ID = "traceID";
+    public static final String FIELD_CHILD_TRACE_ID = "childTraceID";
     public static final int ZERO = 0;
     public static final String HASH_ALGORITHM_SHA_256 = "SHA-256";
     public static final int SIXTEENTH = 16;
     public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
     public static final String SUCCESS = "SUCCESS";
-    public static final String HOUSE_HOLDS_CREATE = "HOUSE_HOLDS_CREATE";
-    public static final String MEMBERS_CREATE = "MEMBERS_CREATE";
     public static final long THREE = 3;
     public static final String OFFLINE_STATUS_FAILED = "FAILED";
     public static final String FILE_EXTENSION_JSON = ".json";
@@ -31,6 +30,10 @@ public class Constants {
     public static final String BEARER="Bearer ";
     public static final String CONTENT_DISPOSITION_HEADER = "Content-Disposition";
     public static final String CONTENT_LENGTH_HEADER = "Content-Length";
+    public static final String HOUSEHOLD = "Household";
+    public static final String HOUSEHOLD_MEMBER = "HouseholdMember";
+    public static final String IDS = "ids";
+    public static final String COMMA = ",";
     private Constants() {
 
     }

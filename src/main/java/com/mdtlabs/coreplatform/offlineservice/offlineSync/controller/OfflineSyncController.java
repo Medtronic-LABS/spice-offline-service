@@ -1,7 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice.offlineSync.controller;
 
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
 import jakarta.servlet.http.HttpServletResponse;
@@ -15,7 +17,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
@@ -42,7 +44,7 @@ public class OfflineSyncController {
      * @return - Success message
      */
     @PostMapping("/create")
-    public SuccessResponse<OfflineSyncDTO> createOfflineSync(@RequestBody OfflineSyncDTO request) {
+    public SuccessResponse<OfflineSyncRequestDTO> createOfflineSync(@RequestBody OfflineSyncRequestDTO request) {
         offlineSyncService.createOfflineSync(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_REQUEST_SAVE, HttpStatus.CREATED);
     }
@@ -54,7 +56,7 @@ public class OfflineSyncController {
      * @return - Success message
      */
     @PostMapping("/generate-response")
-    public SuccessResponse<OfflineSyncDTO> createResponse(@RequestBody RequestDTO request) {
+    public SuccessResponse<OfflineSyncRequestDTO> createResponse(@RequestBody RequestDTO request) {
         offlineSyncService.generateResponse(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_GENERATE_RESPONSE, HttpStatus.CREATED);
     }
@@ -65,10 +67,11 @@ public class OfflineSyncController {
      * @param request - Request DTO
      * @return - Success message
      */
-    @PostMapping("/offline-sync-status-list")
+    @PostMapping("/status")
     public SuccessResponse<OfflineSyncDTO> getOfflineSyncStatusList(@RequestBody RequestDTO request) {
-        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_GET_STATUS,offlineSyncService.getOfflineSyncStatusList(request),
-                HttpStatus.OK);
+        ResponseListDTO<OfflineSyncDTO> responseList = offlineSyncService.getOfflineSyncStatusList(request);
+        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_GET_STATUS, responseList.getData(),
+                responseList.getTotalCount(), HttpStatus.OK);
     }
 
     /**

@@ -12,7 +12,6 @@ import lombok.Data;
 public class RequestDTO {
 
     private String uuid;
-
     private String requestId;
 
 }

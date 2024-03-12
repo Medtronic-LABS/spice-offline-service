@@ -7,9 +7,11 @@ import com.vladmihalcea.hibernate.type.json.JsonBinaryType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.Data;
 import org.hibernate.annotations.Type;
 
+import java.util.List;
 import java.util.Map;
 
 @Data
@@ -29,6 +31,9 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.REQUEST_ID)
     private String requestId;
 
+    @Column(name = FieldConstants.REFERENCE_ID)
+    private String referenceId;
+
     @Column(name = FieldConstants.FHIR_ID)
     private String fhirId;
 
@@ -40,5 +45,8 @@ public class OfflineSync extends BaseEntity {
 
     @Column(name = FieldConstants.ERROR_MESSAGE)
     private String errorMessage;
+
+    @Transient
+    private List<Long> childTrackId;
 
 }

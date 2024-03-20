@@ -27,7 +27,6 @@ public class HouseholdDTO {
     private Integer bedNetCount;
     private List<HouseholdMemberDTO> householdMembers;
     private String type;
-    private String houseHoldUUID;
     private ProvenanceDTO provenance;
     private Double latitude;
     private Double longitude;

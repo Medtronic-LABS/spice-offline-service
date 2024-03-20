@@ -3,7 +3,7 @@ package com.mdtlabs.coreplatform.offlineservice.offlineSync.service;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.springframework.messaging.MessageHeaders;
 
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
@@ -52,7 +52,7 @@ public interface OfflineSyncService {
      * Stream JSON file from S3 bucket
      *
      * @param request - Request DTO
-     * @return S3File DTO
+     * @return File DTO
      */
-    public S3FileDTO getJsonFile(RequestDTO request);
+    public FileDTO getJsonFile(RequestDTO request);
 }

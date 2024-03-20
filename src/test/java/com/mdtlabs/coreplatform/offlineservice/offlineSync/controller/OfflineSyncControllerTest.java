@@ -7,7 +7,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
 import jakarta.servlet.http.HttpServletResponse;
@@ -47,7 +47,7 @@ public class OfflineSyncControllerTest {
     @Test
     void createOfflineSync() {
         OfflineSyncRequestDTO offlineSyncDTO = new OfflineSyncRequestDTO();
-        offlineSyncDTO.setHouseHolds(List.of(TestDataProvider.getHouseholdData()));
+        offlineSyncDTO.setHouseholds(List.of(TestDataProvider.getHouseholdData()));
         doNothing().when(offlineSyncService).createOfflineSync(offlineSyncDTO);
         SuccessResponse<OfflineSyncRequestDTO> actualResponse = offlineSyncController.createOfflineSync(offlineSyncDTO);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
@@ -56,7 +56,7 @@ public class OfflineSyncControllerTest {
     @Test
     void generateResponse() {
         RequestDTO request = new RequestDTO();
-        request.setUuid(TestConstants.UUID);
+        request.setRequestId(TestConstants.REQUEST_ID);
         doNothing().when(offlineSyncService).generateResponse(request);
         SuccessResponse<OfflineSyncRequestDTO> actualResponse = offlineSyncController.createResponse(request);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
@@ -81,10 +81,10 @@ public class OfflineSyncControllerTest {
     @Test
     void getJsonFile() {
         RequestDTO request = new RequestDTO();
-        request.setUuid(TestConstants.UUID);
-        S3FileDTO s3File = TestDataProvider.getS3File();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        FileDTO file = TestDataProvider.getFile();
         HttpServletResponse httpServletResponse = new MockHttpServletResponse();
-        when(offlineSyncService.getJsonFile(request)).thenReturn(s3File);
+        when(offlineSyncService.getJsonFile(request)).thenReturn(file);
         InputStreamResource actualResponse = offlineSyncController.getFile(httpServletResponse, request);
         Assertions.assertNotNull(actualResponse);
     }

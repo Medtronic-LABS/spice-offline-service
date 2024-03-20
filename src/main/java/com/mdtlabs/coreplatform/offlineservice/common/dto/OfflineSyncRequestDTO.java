@@ -14,8 +14,8 @@ import java.util.List;
 @Data
 public class OfflineSyncRequestDTO {
 
-    private List<HouseholdDTO> houseHolds;
-    private List<HouseholdMemberDTO> members;
+    private List<HouseholdDTO> households;
+    private List<HouseholdMemberDTO> householdMembers;
     private Date lastSyncTime;
     private long villageId;
     private long userId;

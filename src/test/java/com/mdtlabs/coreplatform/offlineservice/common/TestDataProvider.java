@@ -3,7 +3,7 @@ package com.mdtlabs.coreplatform.offlineservice.common;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 
 import java.io.ByteArrayInputStream;
 import java.util.List;
@@ -59,10 +59,10 @@ public class TestDataProvider {
      *
      * @return S3File data
      */
-    public static S3FileDTO getS3File() {
-        S3FileDTO s3FileDTO = new S3FileDTO();
-        s3FileDTO.setInputStream(new ByteArrayInputStream(TestConstants.INPUT_BYTES));
-        s3FileDTO.setContentLength(TestConstants.TWO);
-        return s3FileDTO;
+    public static FileDTO getFile() {
+        FileDTO fileDTO = new FileDTO();
+        fileDTO.setInputStream(new ByteArrayInputStream(TestConstants.INPUT_BYTES));
+        fileDTO.setContentLength(TestConstants.TWO);
+        return fileDTO;
     }
 }

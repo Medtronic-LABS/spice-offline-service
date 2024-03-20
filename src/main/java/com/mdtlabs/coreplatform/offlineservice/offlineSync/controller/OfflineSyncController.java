@@ -5,7 +5,7 @@ import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
@@ -82,11 +82,10 @@ public class OfflineSyncController {
      */
     @GetMapping("/get-json-file")
     public InputStreamResource getFile(HttpServletResponse response, @RequestBody RequestDTO request) {
-        S3FileDTO s3File = offlineSyncService.getJsonFile(request);
-        String filaName = request.getUuid() + Constants.FILE_EXTENSION_JSON;
+        FileDTO file = offlineSyncService.getJsonFile(request);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        response.setHeader(Constants.CONTENT_DISPOSITION_HEADER, StringUtil.concatString("attachment;filename=", filaName));
-        response.setHeader(Constants.CONTENT_LENGTH_HEADER, Long.toString(s3File.getContentLength()));
-        return new InputStreamResource(s3File.getInputStream());
+        response.setHeader(Constants.CONTENT_DISPOSITION_HEADER, StringUtil.concatString("attachment;filename=", file.getName()));
+        response.setHeader(Constants.CONTENT_LENGTH_HEADER, Long.toString(file.getContentLength()));
+        return new InputStreamResource(file.getInputStream());
     }
 }

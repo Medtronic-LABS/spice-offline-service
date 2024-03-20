@@ -6,23 +6,25 @@ import java.io.InputStream;
 
 /**
  * <p>
- * This is a DTO class for a S3 file.
+ * This is a DTO class for a file.
  * </p>
- *
  */
 @Data
-public class S3FileDTO {
+public class FileDTO {
 
     private InputStream inputStream;
 
     private long contentLength;
 
-    public S3FileDTO() {
+    private String name;
+
+    public FileDTO() {
 
     }
 
-    public S3FileDTO(InputStream inputStream, long contentLength) {
+    public FileDTO(InputStream inputStream, long contentLength, String name) {
         this.inputStream = inputStream;
         this.contentLength = contentLength;
+        this.name = name;
     }
 }

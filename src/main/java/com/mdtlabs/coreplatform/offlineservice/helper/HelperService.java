@@ -6,7 +6,7 @@ import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.AwsS3Config;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.S3FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -48,10 +48,10 @@ public class HelperService {
      *
      * @param path - S3 folder path
      */
-    public S3FileDTO getFileFromS3(String path) {
+    public FileDTO getFileFromS3(String path) {
         Logger.logInfo(StringUtil.concatString("Getting file from S3: ", path));
         S3Object s3Object = awsS3Config.getS3Client().getObject(s3Bucket, path);
-        return new S3FileDTO(s3Object.getObjectContent(), s3Object.getObjectMetadata().getContentLength());
+        return new FileDTO(s3Object.getObjectContent(), s3Object.getObjectMetadata().getContentLength(), path);
     }
 
     /**

@@ -405,11 +405,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public ResponseListDTO<OfflineSyncDTO> getOfflineSyncStatusList(RequestDTO request) {
         ResponseListDTO<OfflineSyncDTO> response = new ResponseListDTO();
         ModelMapper mapper = new ModelMapper();
-        if (Objects.isNull(request.getRequestId())) {
-            throw new DataNotAcceptableException(1003);
-        }
-        List<OfflineSyncDTO> offlineSyncList = offlineSyncRepository.findByRequestId(request.getRequestId())
-                .stream().map(offlineSync -> mapper.map(offlineSync, OfflineSyncDTO.class)).toList();
+        List<OfflineSyncDTO> offlineSyncList = offlineSyncRepository.getOfflineSync(request.getRequestId(),
+                        request.getUserId(), request.getTypes(), request.getStatuses())
+                .stream().map(offlineSync -> {
+                    OfflineSyncDTO offlineSyncDTO = mapper.map(offlineSync, OfflineSyncDTO.class);
+                    offlineSyncDTO.setData(request.isDataRequired() ? offlineSync.getRequestData() : null);
+                    return offlineSyncDTO;
+                }).toList();
         response.setData(offlineSyncList);
         response.setTotalCount(Long.valueOf(offlineSyncList.size()));
         return response;

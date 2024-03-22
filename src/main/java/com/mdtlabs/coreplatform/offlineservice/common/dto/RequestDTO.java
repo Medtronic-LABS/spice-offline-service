@@ -15,7 +15,11 @@ public class RequestDTO {
 
     private String requestId;
     private List<String> villages;
+    private List<String> types;
+    private List<String> statuses;
+    private Long userId;
     private int skip;
     private int limit;
+    private boolean isDataRequired;
 
 }

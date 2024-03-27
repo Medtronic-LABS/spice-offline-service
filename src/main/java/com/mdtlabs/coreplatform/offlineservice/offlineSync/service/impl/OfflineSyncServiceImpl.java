@@ -3,10 +3,13 @@
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
@@ -92,12 +95,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         Logger.logInfo("Constructing message queue");
         List<OfflineSync> offlineSyncs = constructOfflineSync(request);
-        List<Message<String>> messageEntries = constructMessageEntries(offlineSyncs);
-        if (Constants.TEN < messageEntries.size()) {
-            processBatchRequest(messageEntries);
-        } else {
-            Logger.logInfo("Sending Bulk message");
-            producerService.sendBulkMessage(messageEntries, requestQueueURL);
+        if (!offlineSyncs.isEmpty()) {
+            List<Message<String>> messageEntries = constructMessageEntries(offlineSyncs);
+            if (Constants.TEN < messageEntries.size()) {
+                processBatchRequest(messageEntries);
+            } else {
+                Logger.logInfo("Sending Bulk message");
+                producerService.sendBulkMessage(messageEntries, requestQueueURL);
+            }
         }
     }
 
@@ -110,48 +115,94 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<OfflineSync> constructOfflineSync(OfflineSyncRequestDTO request) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         if (Objects.nonNull(request.getHouseholds())) {
-            request.getHouseholds().forEach(household -> {
-                OfflineSync offlineSync = new OfflineSync();
-                List<Long> childTrackId = new ArrayList<>();
-                offlineSync.setType(Constants.HOUSEHOLD);
-                offlineSync.setRequestData(objectMapper.convertValue(household, new TypeReference<>() {
-                }));
-                offlineSync.setRequestId(request.getRequestId());
-                offlineSync.setReferenceId(household.getReferenceId());
-                offlineSync.setStatus(Constants.IN_PROGRESS);
-                offlineSyncs.add(offlineSync);
-                List<HouseholdMemberDTO> householdMembers = household.getHouseholdMembers();
-                if (!Objects.isNull(householdMembers)) {
-                    householdMembers.forEach(householdMember -> {
-                        householdMember.setHouseholdReferenceId(household.getReferenceId());
-                        OfflineSync memberOfflineSync = new OfflineSync();
-                        memberOfflineSync.setType(Constants.HOUSEHOLD_MEMBER);
-                        memberOfflineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
-                        }));
-                        memberOfflineSync.setRequestId(request.getRequestId());
-                        memberOfflineSync.setReferenceId(householdMember.getReferenceId());
-                        memberOfflineSync.setStatus(Constants.IN_PROGRESS);
-                        memberOfflineSync = offlineSyncRepository.save(memberOfflineSync);
-                        childTrackId.add(memberOfflineSync.getId());
-                    });
-                }
-                offlineSync.setChildTrackId(childTrackId);
-            });
+            offlineSyncs.addAll(constructOfflineHouseholdData(request.getHouseholds(), request.getRequestId()));
         }
         if (Objects.nonNull(request.getHouseholdMembers())) {
-            request.getHouseholdMembers().forEach(householdMember -> {
-                OfflineSync offlineSync = new OfflineSync();
-                offlineSync.setType(Constants.HOUSEHOLD_MEMBER);
-                offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
-                }));
-                offlineSync.setRequestId(request.getRequestId());
-                offlineSync.setReferenceId(householdMember.getReferenceId());
-                offlineSync.setStatus(Constants.IN_PROGRESS);
-                offlineSync.setChildTrackId(new ArrayList<>());
-                offlineSyncs.add(offlineSync);
-            });
+            offlineSyncs.addAll(constructOfflineHouseholdMemberData(request.getHouseholdMembers(), request.getRequestId()));
+        }
+        if (Objects.nonNull(request.getAssessments())) {
+            offlineSyncs.addAll(constructOfflineAssessmentData(request.getAssessments(), request.getRequestId()));
         }
         return offlineSyncRepository.saveAll(offlineSyncs);
+    }
+
+    /**
+     * Construct household and household member request.
+     *
+     * @param households - List of Household DTO
+     * @return - offline Sync
+     */
+    private List<OfflineSync> constructOfflineHouseholdData(List<HouseholdDTO> households, String requestId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        households.forEach(household -> {
+            OfflineSync offlineSync = new OfflineSync();
+            List<Long> childTrackId = new ArrayList<>();
+            offlineSync.setType(Constants.HOUSEHOLD);
+            offlineSync.setRequestData(objectMapper.convertValue(household, new TypeReference<>() {
+            }));
+            offlineSync.setRequestId(requestId);
+            offlineSync.setReferenceId(household.getReferenceId());
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            List<HouseholdMemberDTO> householdMembers = household.getHouseholdMembers();
+            if (!Objects.isNull(householdMembers)) {
+                householdMembers.forEach(householdMember -> {
+                    OfflineSync memberOfflineSync = new OfflineSync();
+                    memberOfflineSync.setType(Constants.HOUSEHOLD_MEMBER);
+                    memberOfflineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
+                    }));
+                    memberOfflineSync.setRequestId(requestId);
+                    memberOfflineSync.setReferenceId(householdMember.getReferenceId());
+                    memberOfflineSync.setStatus(Constants.IN_PROGRESS);
+                    memberOfflineSync = offlineSyncRepository.save(memberOfflineSync);
+                    childTrackId.add(memberOfflineSync.getId());
+                });
+            }
+            offlineSync.setChildTrackId(childTrackId);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
+    }
+
+    /**
+     * Construct household member request.
+     *
+     * @param householdMembers - List of Household member DTO
+     * @return - offline Sync
+     */
+    private List<OfflineSync> constructOfflineHouseholdMemberData(List<HouseholdMemberDTO> householdMembers, String requestId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        householdMembers.forEach(householdMember -> {
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.HOUSEHOLD_MEMBER);
+            offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
+            }));
+            offlineSync.setRequestId(requestId);
+            offlineSync.setReferenceId(householdMember.getReferenceId());
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
+    }
+
+    /**
+     * Construct assessment member request.
+     *
+     * @param assessments - List of assessments DTO
+     * @return - offline Sync
+     */
+    private List<OfflineSync> constructOfflineAssessmentData(List<AssessmentDTO> assessments, String requestId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        assessments.forEach(assessment -> {
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.ASSESSMENT);
+            offlineSync.setRequestData(objectMapper.convertValue(assessment, new TypeReference<>() {
+            }));
+            offlineSync.setRequestId(requestId);
+            offlineSync.setReferenceId(assessment.getReferenceId());
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
     }
 
     /**
@@ -163,28 +214,26 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<Message<String>> constructMessageEntries(List<OfflineSync> offlineSyncs) {
         List<Message<String>> messageEntries = new ArrayList<>();
         String groupId = Instant.now().toString();
-        if (!offlineSyncs.isEmpty()) {
-            offlineSyncs.forEach(offlineSync -> {
-                try {
-                    String messageBody = objectMapper.writeValueAsString(offlineSync.getRequestData());
-                    Map<String, Object> headerParams = new HashMap<>();
-                    headerParams.put(Constants.FIELD_CHILD_TRACE_ID, !offlineSync.getChildTrackId().isEmpty() ?
-                            String.join(Constants.COMMA, offlineSync.getChildTrackId().stream().map(id -> id.toString()).toList())
-                            : String.valueOf(Constants.ZERO));
-                    headerParams.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
-                    headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
-                    headerParams.put(Constants.FIELD_MESSAGE_DEDUPLICATION_ID, helperService.getHashString(messageBody));
-                    MessageHeaders messageHeaders = new MessageHeaders(headerParams);
-                    Message<String> message = MessageBuilder
-                            .withPayload(messageBody)
-                            .copyHeaders(messageHeaders)
-                            .build();
-                    messageEntries.add(message);
-                } catch (IOException e) {
-                    Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
-                }
-            });
-        }
+        offlineSyncs.forEach(offlineSync -> {
+            try {
+                String messageBody = objectMapper.writeValueAsString(offlineSync.getRequestData());
+                Map<String, Object> headerParams = new HashMap<>();
+                headerParams.put(Constants.FIELD_CHILD_TRACE_ID, !offlineSync.getChildTrackId().isEmpty() ?
+                        String.join(Constants.COMMA, offlineSync.getChildTrackId().stream().map(id -> id.toString()).toList())
+                        : String.valueOf(Constants.ZERO));
+                headerParams.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
+                headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
+                headerParams.put(Constants.FIELD_MESSAGE_DEDUPLICATION_ID, helperService.getHashString(messageBody));
+                MessageHeaders messageHeaders = new MessageHeaders(headerParams);
+                Message<String> message = MessageBuilder
+                        .withPayload(messageBody)
+                        .copyHeaders(messageHeaders)
+                        .build();
+                messageEntries.add(message);
+            } catch (IOException e) {
+                Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
+            }
+        });
         return messageEntries;
     }
 
@@ -245,8 +294,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Long traceId = Long.valueOf(headers.get(Constants.FIELD_TRACE_ID).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
         try {
-            String bearerToken = getAccessToken();
-            processRequestData(data, offlineSync, bearerToken);
+            processRequestData(data, offlineSync);
         } catch (Exception e) {
             Logger.logError("Error while processing request queue", e);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
@@ -303,37 +351,100 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data - Data for Household and for its members
      * @param offlineSync -Offline sync
-     * @param bearerToken - Bearer token
      */
-    private void processRequestData(String data, OfflineSync offlineSync, String bearerToken) throws JsonProcessingException {
+    private void processRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         if (offlineSync.getType().equals(Constants.HOUSEHOLD)) {
-            Logger.logInfo("Push household to fhir server");
-            HouseholdDTO householdDTO = objectMapper.readValue(data, HouseholdDTO.class);
-            if (Objects.isNull(householdDTO.getId())) {
-                householdDTO = spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO).getBody();
-            } else {
-                householdDTO = spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, householdDTO).getBody();
-            }
-            offlineSync.setFhirId(householdDTO.getId());
-            householdDTO.getHouseholdMembers().forEach(householdMember -> {
-                OfflineSync memberOfflineSync = offlineSyncRepository.findByRequestIdAndReferenceIdAndType(offlineSync.getRequestId(),
-                        householdMember.getReferenceId(), Constants.HOUSEHOLD_MEMBER);
-                memberOfflineSync.setFhirId(householdMember.getId());
-                memberOfflineSync.setStatus(Constants.SUCCESS);
-                offlineSyncRepository.save(memberOfflineSync);
-            });
+            offlineSync = processHouseholdData(data, offlineSync);
         } else if (offlineSync.getType().equals(Constants.HOUSEHOLD_MEMBER)) {
-            Logger.logInfo("Push household member to fhir server");
-            HouseholdMemberDTO householdMemberDTO = objectMapper.readValue(data, HouseholdMemberDTO.class);
-            if (Objects.isNull(householdMemberDTO.getId())) {
-                householdMemberDTO = spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody();
-            } else {
-                householdMemberDTO = spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody();
-            }
-            offlineSync.setFhirId(householdMemberDTO.getId());
+            offlineSync = processHouseholdMemberData(data, offlineSync);
+        } else if (offlineSync.getType().equals(Constants.ASSESSMENT)) {
+            offlineSync = processAssessmentData(data, offlineSync);
         }
         offlineSync.setStatus(Constants.SUCCESS);
         offlineSyncRepository.save(offlineSync);
+    }
+
+    /**
+     * Process household and household member data.
+     *
+     * @param data        - household and household member data
+     * @param offlineSync - offline sync
+     * @return - offline Sync
+     */
+    private OfflineSync processHouseholdData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo("Push household to fhir server");
+        String bearerToken = getAccessToken();
+        HouseholdDTO householdDTO = objectMapper.readValue(data, HouseholdDTO.class);
+        HouseholdDTO householdResponse = Objects.isNull(householdDTO.getId()) ?
+                spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO).getBody() :
+                spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, householdDTO).getBody();
+        String householdId = householdResponse.getId();
+        offlineSync.setFhirId(householdId);
+        if (Objects.nonNull(householdDTO.getHouseholdMembers())) {
+            List<AssessmentDTO> assessmentDTOS = new ArrayList<>();
+            householdDTO.getHouseholdMembers().forEach(householdMember -> {
+                OfflineSync memberOfflineSync = offlineSyncRepository.findByRequestIdAndReferenceIdAndType(offlineSync.getRequestId(),
+                        householdMember.getReferenceId(), Constants.HOUSEHOLD_MEMBER);
+                HouseholdMemberDTO householdMemberResponse = householdResponse.getHouseholdMembers().stream()
+                        .filter(member -> member.getReferenceId().equals(householdMember.getReferenceId())).toList().get(Constants.ZERO);
+                String householdMemberId = householdMemberResponse.getId();
+                memberOfflineSync.setFhirId(householdMemberId);
+                memberOfflineSync.setStatus(Constants.SUCCESS);
+                offlineSyncRepository.save(memberOfflineSync);
+                if (Objects.nonNull(householdMember.getAssessments())) {
+                    householdMember.getAssessments().forEach(assessment -> {
+                        assessment.setHouseholdId(householdId);
+                        assessment.setMemberId(householdMemberId);
+                        assessmentDTOS.add(assessment);
+                    });
+                }
+            });
+            if (!assessmentDTOS.isEmpty()) {
+                Logger.logInfo("Constructing assessment request");
+                OfflineSyncRequestDTO offlineSyncRequestDTO = new OfflineSyncRequestDTO();
+                offlineSyncRequestDTO.setRequestId(offlineSync.getRequestId());
+                offlineSyncRequestDTO.setAssessments(assessmentDTOS);
+                UserDTO userDTO = new UserDTO();
+                userDTO.setId(offlineSync.getCreatedBy());
+                UserContextHolder.setUserDto(userDTO);
+                createOfflineSync(offlineSyncRequestDTO);
+            }
+        }
+        return offlineSync;
+    }
+
+    /**
+     * Process household member data.
+     *
+     * @param data        - household member data
+     * @param offlineSync - offline sync
+     * @return - offline Sync
+     */
+    private OfflineSync processHouseholdMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo("Push household member to fhir server");
+        String bearerToken = getAccessToken();
+        HouseholdMemberDTO householdMemberDTO = objectMapper.readValue(data, HouseholdMemberDTO.class);
+        HouseholdMemberDTO householdMemberResponse = Objects.isNull(householdMemberDTO.getId()) ?
+                spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody() :
+                spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody();
+        offlineSync.setFhirId(householdMemberResponse.getId());
+        return offlineSync;
+    }
+
+    /**
+     * Process assessment data.
+     *
+     * @param data        - assessment data
+     * @param offlineSync - offline sync
+     * @return - offline Sync
+     */
+    private OfflineSync processAssessmentData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo("Push Assessment to fhir server");
+        String bearerToken = getAccessToken();
+        AssessmentDTO assessmentDTO = objectMapper.readValue(data, AssessmentDTO.class);
+        AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessmentDTO).getBody();
+        offlineSync.setFhirId(assessmentResponse.getId());
+        return offlineSync;
     }
 
     /**

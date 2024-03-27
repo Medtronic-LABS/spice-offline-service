@@ -11,6 +11,7 @@ import jakarta.persistence.Transient;
 import lombok.Data;
 import org.hibernate.annotations.Type;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -47,6 +48,6 @@ public class OfflineSync extends BaseEntity {
     private String errorMessage;
 
     @Transient
-    private List<Long> childTrackId;
+    private List<Long> childTrackId = new ArrayList<>();
 
 }

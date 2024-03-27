@@ -1,0 +1,31 @@
+package com.mdtlabs.coreplatform.offlineservice.common.dto;
+
+import lombok.Data;
+
+import java.util.List;
+
+/**
+ * This DTO class for PNC child observation.
+ *
+ * @author Praveen created on Mar 26, 2024
+ */
+@Data
+public class PncChildDTO {
+
+    private Boolean exclusivelyBreastfeeding;
+
+    private Boolean fatherPresent;
+
+    private String muac;
+
+    private Boolean takingMinimumMealsPerDay;
+
+    private Boolean fedFrom4FoodGroups;
+
+    private Boolean motherOrPartnerUsingFamilyPlanning;
+
+    private Boolean deathOfBaby;
+
+    private List<String> dangerSigns;
+
+}

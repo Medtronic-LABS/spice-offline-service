@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -61,4 +62,16 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/household/update-member")
     public ResponseEntity<HouseholdMemberDTO> updateHouseHoldMember(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
+
+    /**
+     * Create assessment in FHIR DB
+     * @param token  auth token
+     * @param client auth client
+     * @param assessmentDTO Assessment DTO
+     * @return Assessment Object
+     * @throws FeignException
+     */
+    @PostMapping("/assessment/create")
+    public ResponseEntity<AssessmentDTO> createAssessment(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody AssessmentDTO assessmentDTO) throws FeignException;
+
 }

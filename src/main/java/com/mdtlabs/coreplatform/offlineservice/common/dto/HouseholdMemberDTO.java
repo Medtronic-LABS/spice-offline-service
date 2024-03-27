@@ -3,6 +3,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 import lombok.Data;
 
 import java.util.Date;
+import java.util.List;
 
 /**
  * <p>
@@ -23,7 +24,8 @@ public class HouseholdMemberDTO {
     private String phoneNumberCategory;
     private String patientId;
     private String gender;
-    private String householdRelationship;
+    private String householdHeadRelationship;
+    private List<AssessmentDTO> assessments;
     private Date dateOfBirth;
     private String type;
     private ProvenanceDTO provenance;

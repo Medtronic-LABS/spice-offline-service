@@ -16,6 +16,7 @@ public class OfflineSyncRequestDTO {
 
     private List<HouseholdDTO> households;
     private List<HouseholdMemberDTO> householdMembers;
+    private List<AssessmentDTO> assessments;
     private Date lastSyncTime;
     private long villageId;
     private long userId;

@@ -1,4 +1,4 @@
-package com.mdtlabs.coreplatform.offlineservice.offlineSync.controller;
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
-import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 
 
 /**

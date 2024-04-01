@@ -45,6 +45,8 @@ public class AssessmentDTO {
 
     private String referredReasons;
 
+    private String visitCount;
+
     private ProvenanceDTO provenance;
 
     private Double latitude;

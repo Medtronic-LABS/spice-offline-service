@@ -1,4 +1,4 @@
-package com.mdtlabs.coreplatform.offlineservice.offlineSync.service;
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;

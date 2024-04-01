@@ -1,12 +1,20 @@
 package com.mdtlabs.coreplatform.offlineservice.common;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
+import org.springframework.messaging.MessageHeaders;
 
 import java.io.ByteArrayInputStream;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * This class used to set testData for unit Testcases
@@ -22,6 +30,7 @@ public class TestDataProvider {
         HouseholdDTO householdDTO = new HouseholdDTO();
         householdDTO.setHouseholdNo(TestConstants.ONE);
         householdDTO.setName(TestConstants.NAME);
+        householdDTO.setReferenceId(TestConstants.ONE.toString());
         householdDTO.setHeadPhoneNumber(TestConstants.PHONE_NUMBER);
         householdDTO.setHouseholdMembers(List.of(getHouseHoldMember()));
         return householdDTO;
@@ -36,7 +45,8 @@ public class TestDataProvider {
         HouseholdMemberDTO householdMemberDTO = new HouseholdMemberDTO();
         householdMemberDTO.setGender(TestConstants.GENDER);
         householdMemberDTO.setName(TestConstants.NAME);
-        householdMemberDTO.setHouseholdRelationship(TestConstants.NAME);
+        householdMemberDTO.setReferenceId(TestConstants.ONE.toString());
+        householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         return householdMemberDTO;
     }
@@ -46,11 +56,12 @@ public class TestDataProvider {
      *
      * @return OfflineSync data
      */
-    public static OfflineSyncDTO getOfflineSync() {
+    public static OfflineSyncDTO getOfflineSyncDTO() {
         OfflineSyncDTO offlineSyncDTO = new OfflineSyncDTO();
         offlineSyncDTO.setType(Constants.HOUSEHOLD);
         offlineSyncDTO.setFhirId(TestConstants.FHIR_ID);
         offlineSyncDTO.setStatus(Constants.SUCCESS);
+        offlineSyncDTO.setReferenceId(TestConstants.ONE.toString());
         return offlineSyncDTO;
     }
 
@@ -64,5 +75,81 @@ public class TestDataProvider {
         fileDTO.setInputStream(new ByteArrayInputStream(TestConstants.INPUT_BYTES));
         fileDTO.setContentLength(TestConstants.TWO);
         return fileDTO;
+    }
+
+    /**
+     * Get Assessment Object For Test Data
+     *
+     * @return AssessmentDTO Object
+     */
+    public static AssessmentDTO getAssessmentData() {
+        AssessmentDTO assessmentDTO = new AssessmentDTO();
+        assessmentDTO.setHouseholdId(TestConstants.HOUSEHOLD_ID);
+        assessmentDTO.setMemberId(TestConstants.MEMBER_ID);
+        assessmentDTO.setPatientId(TestConstants.PATIENT_ID);
+        assessmentDTO.setAssessmentType(TestConstants.ICCM);
+        assessmentDTO.setReferenceId(TestConstants.ONE.toString());
+        return assessmentDTO;
+    }
+
+    /**
+     * Get offline sync For Test Data
+     *
+     * @param requestId   - Request ID
+     * @param requestData - Request Data
+     * @param type        - Type
+     * @param status      - Status
+     * @return OfflineSync
+     */
+    public static OfflineSync getOfflineSync(String requestId, Map<String, Object> requestData, String type, String status) {
+        OfflineSync offlineSync = new OfflineSync();
+        offlineSync.setId(TestConstants.ONE);
+        offlineSync.setRequestId(requestId);
+        offlineSync.setReferenceId(TestConstants.ONE.toString());
+        offlineSync.setType(type);
+        offlineSync.setRequestData(requestData);
+        offlineSync.setStatus(status);
+        return offlineSync;
+    }
+
+    /**
+     * Get message headers For Test Data
+     *
+     * @param trackId      - Track ID
+     * @param childTraceId - child Track ID
+     * @return MessageHeaders
+     */
+    public static MessageHeaders getMessageHeader(Long trackId, List<Long> childTraceId) {
+        Map<String, Object> headerParams = new HashMap<>();
+        headerParams.put(Constants.FIELD_CHILD_TRACE_ID, !childTraceId.isEmpty() ?
+                String.join(Constants.COMMA, childTraceId.stream().map(id -> id.toString()).toList())
+                : String.valueOf(Constants.ZERO));
+        headerParams.put(Constants.FIELD_TRACE_ID, trackId);
+        headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, TestConstants.ONE);
+        headerParams.put(Constants.FIELD_MESSAGE_DEDUPLICATION_ID, TestConstants.HASH_STRING);
+        return new MessageHeaders(headerParams);
+    }
+
+    /**
+     * Serialize data
+     *
+     * @param data - Object data
+     * @return String
+     */
+    public static String serializeData(Object data) throws JsonProcessingException {
+        ObjectMapper objectMapper = new ObjectMapper();
+        return objectMapper.writeValueAsString(data);
+    }
+
+    /**
+     * Convert to Hashmap
+     *
+     * @param data - Object data
+     * @return String
+     */
+    public static Map<String, Object> convertToHashMap(Object data) {
+        ObjectMapper objectMapper = new ObjectMapper();
+        return objectMapper.convertValue(data, new TypeReference<>() {
+        });
     }
 }

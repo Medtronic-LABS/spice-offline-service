@@ -1,7 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.consumer;
 
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
-import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import io.awspring.cloud.sqs.annotation.SqsListener;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.messaging.MessageHeaders;

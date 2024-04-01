@@ -24,6 +24,7 @@ public class HouseholdMemberDTO {
     private String phoneNumberCategory;
     private String patientId;
     private String gender;
+    private String village;
     private String householdHeadRelationship;
     private List<AssessmentDTO> assessments;
     private Date dateOfBirth;

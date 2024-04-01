@@ -1,4 +1,4 @@
- package com.mdtlabs.coreplatform.offlineservice.offlineSync.service.impl;
+ package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
+import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
@@ -27,7 +28,6 @@ import org.springframework.util.MultiValueMap;
 
 import java.io.File;
 import java.io.FileOutputStream;
-import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -47,8 +47,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
-import com.mdtlabs.coreplatform.offlineservice.offlineSync.repository.OfflineSyncRepository;
-import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 
@@ -230,8 +230,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         .copyHeaders(messageHeaders)
                         .build();
                 messageEntries.add(message);
-            } catch (IOException e) {
+            } catch (JsonProcessingException e) {
                 Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
+                throw new ServicesException(1004);
             }
         });
         return messageEntries;
@@ -274,7 +275,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @return - Bearer Token
      */
-    private String getAccessToken() {
+    public String getAccessToken() {
         String bearerToken;
         String authToken = redisTemplate.opsForValue().get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
         if (null != authToken && isTokenExpired(authToken)) {
@@ -337,11 +338,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param password - password of the user
      * @return - List of headers from header-Authorization
      */
-    public List<String> getJobUserHeaders(String username,String password) {
+    public List<String> getJobUserHeaders(String username, String password) {
         MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
         formData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, username);
         formData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, password);
-        return authServiceApiInterface.login(formData,Constants.CLIENT)
+        return authServiceApiInterface.login(formData, Constants.CLIENT)
                 .getHeaders()
                 .get(HttpHeaders.AUTHORIZATION);
     }
@@ -349,16 +350,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * Constructing householdData and householdMembers
      *
-     * @param data - Data for Household and for its members
-     * @param offlineSync -Offline sync
+     * @param data        - Data for Household and for its members
+     * @param offlineSync - Offline sync
      */
     private void processRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         if (offlineSync.getType().equals(Constants.HOUSEHOLD)) {
-            offlineSync = processHouseholdData(data, offlineSync);
+            processHouseholdData(data, offlineSync);
         } else if (offlineSync.getType().equals(Constants.HOUSEHOLD_MEMBER)) {
-            offlineSync = processHouseholdMemberData(data, offlineSync);
+            processHouseholdMemberData(data, offlineSync);
         } else if (offlineSync.getType().equals(Constants.ASSESSMENT)) {
-            offlineSync = processAssessmentData(data, offlineSync);
+            processAssessmentData(data, offlineSync);
         }
         offlineSync.setStatus(Constants.SUCCESS);
         offlineSyncRepository.save(offlineSync);
@@ -369,9 +370,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data        - household and household member data
      * @param offlineSync - offline sync
-     * @return - offline Sync
      */
-    private OfflineSync processHouseholdData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processHouseholdData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         Logger.logInfo("Push household to fhir server");
         String bearerToken = getAccessToken();
         HouseholdDTO householdDTO = objectMapper.readValue(data, HouseholdDTO.class);
@@ -410,7 +410,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 createOfflineSync(offlineSyncRequestDTO);
             }
         }
-        return offlineSync;
     }
 
     /**
@@ -418,9 +417,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data        - household member data
      * @param offlineSync - offline sync
-     * @return - offline Sync
      */
-    private OfflineSync processHouseholdMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processHouseholdMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         Logger.logInfo("Push household member to fhir server");
         String bearerToken = getAccessToken();
         HouseholdMemberDTO householdMemberDTO = objectMapper.readValue(data, HouseholdMemberDTO.class);
@@ -428,7 +426,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody() :
                 spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
-        return offlineSync;
     }
 
     /**
@@ -436,15 +433,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data        - assessment data
      * @param offlineSync - offline sync
-     * @return - offline Sync
      */
-    private OfflineSync processAssessmentData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processAssessmentData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         Logger.logInfo("Push Assessment to fhir server");
         String bearerToken = getAccessToken();
         AssessmentDTO assessmentDTO = objectMapper.readValue(data, AssessmentDTO.class);
         AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessmentDTO).getBody();
         offlineSync.setFhirId(assessmentResponse.getId());
-        return offlineSync;
     }
 
     /**
@@ -482,6 +477,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     responseQueueURL);
         } catch (JsonProcessingException e) {
             Logger.logInfo(e.getMessage());
+            throw new ServicesException(1004);
         }
     }
 
@@ -494,12 +490,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         try {
             SqsResponseDTO sqsResponseDTO =  new SqsResponseDTO();
             String jsonData = objectMapper.writeValueAsString(sqsResponseDTO);
-            String filaName = StringUtil.concatString(offlineSync.getRequestId(), Constants.FILE_EXTENSION_JSON);
-            File jsonFile = new File(filaName);
+            String fileName = StringUtil.concatString(offlineSync.getRequestId(), Constants.FILE_EXTENSION_JSON);
+            File jsonFile = new File(fileName);
             try (FileOutputStream fos = new FileOutputStream(jsonFile)) {
                 fos.write(jsonData.getBytes());
             }
-            helperService.uploadFileToS3(filaName, jsonFile);
+            helperService.uploadFileToS3(fileName, jsonFile);
             offlineSync.setStatus(Constants.SUCCESS);
         } catch (Exception e) {
             Logger.logInfo(e.getMessage());

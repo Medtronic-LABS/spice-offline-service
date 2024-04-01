@@ -1,4 +1,4 @@
-package com.mdtlabs.coreplatform.offlineservice.offlineSync.repository;
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository;
 
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import org.springframework.data.jpa.repository.JpaRepository;

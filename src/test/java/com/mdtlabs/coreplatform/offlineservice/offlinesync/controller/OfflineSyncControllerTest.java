@@ -1,4 +1,4 @@
-package com.mdtlabs.coreplatform.offlineservice.offlineSync.controller;
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
 import com.mdtlabs.coreplatform.commonservice.common.SuccessMessage;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
@@ -9,7 +9,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
-import com.mdtlabs.coreplatform.offlineservice.offlineSync.service.OfflineSyncService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import jakarta.servlet.http.HttpServletResponse;
 import org.apache.http.HttpStatus;
 import org.junit.jupiter.api.Assertions;
@@ -46,31 +46,46 @@ public class OfflineSyncControllerTest {
 
     @Test
     void createOfflineSync() {
+        //given
         OfflineSyncRequestDTO offlineSyncDTO = new OfflineSyncRequestDTO();
         offlineSyncDTO.setHouseholds(List.of(TestDataProvider.getHouseholdData()));
+
+        //when
         doNothing().when(offlineSyncService).createOfflineSync(offlineSyncDTO);
+
+        //then
         SuccessResponse<OfflineSyncRequestDTO> actualResponse = offlineSyncController.createOfflineSync(offlineSyncDTO);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
     }
 
     @Test
     void generateResponse() {
+        //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
+
+        //when
         doNothing().when(offlineSyncService).generateResponse(request);
+
+        //then
         SuccessResponse<OfflineSyncRequestDTO> actualResponse = offlineSyncController.createResponse(request);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
     }
 
     @Test
     void getOfflineSyncStatusList() {
+        //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
-        List<OfflineSyncDTO> offlineSyncList = List.of(TestDataProvider.getOfflineSync());
+        List<OfflineSyncDTO> offlineSyncList = List.of(TestDataProvider.getOfflineSyncDTO());
         ResponseListDTO<OfflineSyncDTO> responseList = new ResponseListDTO();
         responseList.setData(offlineSyncList);
         responseList.setTotalCount(Long.valueOf(offlineSyncList.size()));
+
+        //when
         when(offlineSyncService.getOfflineSyncStatusList(request)).thenReturn(responseList);
+
+        //then
         SuccessResponse<OfflineSyncDTO> actualResponse = offlineSyncController.getOfflineSyncStatusList(request);
         SuccessMessage actualResponseMessage = (SuccessMessage) actualResponse.getBody();
         Assertions.assertEquals(HttpStatus.SC_OK, actualResponse.getStatusCode().value());
@@ -80,11 +95,16 @@ public class OfflineSyncControllerTest {
 
     @Test
     void getJsonFile() {
+        //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
         FileDTO file = TestDataProvider.getFile();
         HttpServletResponse httpServletResponse = new MockHttpServletResponse();
+
+        //when
         when(offlineSyncService.getJsonFile(request)).thenReturn(file);
+
+        //then
         InputStreamResource actualResponse = offlineSyncController.getFile(httpServletResponse, request);
         Assertions.assertNotNull(actualResponse);
     }

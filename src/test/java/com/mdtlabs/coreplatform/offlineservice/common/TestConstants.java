@@ -7,13 +7,34 @@ package com.mdtlabs.coreplatform.offlineservice.common;
  */
 public class TestConstants {
 
+    public static final Long ZERO = 0L;
     public static final Long ONE = 1L;
     public static final Long TWO = 2L;
+    public static final Integer THREE = 3;
     public static final String PHONE_NUMBER = "987654321";
     public static final String NAME = "Name";
     public static final String GENDER = "male";
     public static final String REQUEST_ID = "f47ac10b-58cc-4372-a567-0e02b2c3d479";
     public static final String FHIR_ID = "432";
     public static final byte[] INPUT_BYTES = {1, 2};
+    public static final String HOUSEHOLD_ID = "121";
+    public static final String MEMBER_ID = "122";
+    public static final String PATIENT_ID = "123";
+    public static final String ICCM = "ICCM";
+    public static final String ENCRYPTED_PASSWORD = "Sp@h";
+    public static final String ENCRYPTED_PASSWORD_KEY = "encryptedPassword";
+    public static final String HASH_STRING = "skiffle133";
+    public static final String ACCESS_TOKEN = "REMOVED";
+    public static final String AWS_REGION_KEY= "awsRegion";
+    public static final String AWS_ACCESS_ID_KEY= "awsAccessKeyId";
+    public static final String AWS_SECRET_ID_KEY= "awsSecretKeyId";
+    public static final String S3_BUCKET_KEY= "s3Bucket";
+    public static final String AWS_REGION= "ap-south-1";
+    public static final String AWS_ACCESS_ID= "AK";
+    public static final String AWS_SECRET_KEY= "AS";
+    public static final String S3_BUCKET= "sl-data";
+    public static final String QUEUE_URL= "requestQueue";
+    public static final String GROUP_ID= "groupId";
+    public static final String DEDUPLICATION_ID= "deduplicationId";
 
 }

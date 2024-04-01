@@ -6,7 +6,8 @@ import io.awspring.cloud.sqs.operations.SqsTemplate;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import software.amazon.awssdk.auth.credentials.AwsCredentials;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sqs.SqsAsyncClient;
 
@@ -32,19 +33,12 @@ public class AwsSqsConfig {
     private String awsRegion;
 
     @Bean
-    SqsAsyncClient sqsAsyncClient(){
+    public SqsAsyncClient sqsAsyncClient() {
+        AwsBasicCredentials awsCredentials = AwsBasicCredentials.create(awsAccessKeyId, awsSecretKeyId);
+        StaticCredentialsProvider credentialsProvider = StaticCredentialsProvider.create(awsCredentials);
         return SqsAsyncClient
                 .builder()
-                .region(Region.of(awsRegion)).credentialsProvider(() -> new AwsCredentials() {
-            @Override
-            public String accessKeyId() {
-                return awsAccessKeyId;
-            }
-            @Override
-            public String secretAccessKey() {
-                return awsSecretKeyId;
-            }
-        }).build();
+                .region(Region.of(awsRegion)).credentialsProvider(credentialsProvider).build();
     }
 
     @Bean

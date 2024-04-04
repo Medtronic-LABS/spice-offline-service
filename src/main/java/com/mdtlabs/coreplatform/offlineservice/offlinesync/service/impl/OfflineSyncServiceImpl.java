@@ -96,13 +96,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo("Constructing message queue");
         List<OfflineSync> offlineSyncs = constructOfflineSync(request);
         if (!offlineSyncs.isEmpty()) {
-            List<Message<String>> messageEntries = constructMessageEntries(offlineSyncs);
-            if (Constants.TEN < messageEntries.size()) {
-                processBatchRequest(messageEntries);
-            } else {
-                Logger.logInfo("Sending Bulk message");
-                producerService.sendBulkMessage(messageEntries, requestQueueURL);
-            }
+            processMessageEntries(constructMessageEntries(offlineSyncs));
         }
     }
 
@@ -236,6 +230,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
         });
         return messageEntries;
+    }
+
+    /**
+     * Process message entries to push the data to queue.
+     *
+     * @param messageEntries - List of message entries
+     */
+    private void processMessageEntries(List<Message<String>> messageEntries) {
+        if (Constants.TEN < messageEntries.size()) {
+            processBatchRequest(messageEntries);
+        } else {
+            Logger.logInfo("Sending Bulk message");
+            producerService.sendBulkMessage(messageEntries, requestQueueURL);
+        }
     }
 
     /**
@@ -399,16 +407,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     });
                 }
             });
-            if (!assessmentDTOS.isEmpty()) {
-                Logger.logInfo("Constructing assessment request");
-                OfflineSyncRequestDTO offlineSyncRequestDTO = new OfflineSyncRequestDTO();
-                offlineSyncRequestDTO.setRequestId(offlineSync.getRequestId());
-                offlineSyncRequestDTO.setAssessments(assessmentDTOS);
-                UserDTO userDTO = new UserDTO();
-                userDTO.setId(offlineSync.getCreatedBy());
-                UserContextHolder.setUserDto(userDTO);
-                createOfflineSync(offlineSyncRequestDTO);
-            }
+            createOfflineAssessmentFromMember(assessmentDTOS, offlineSync);
         }
     }
 
@@ -426,6 +425,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody() :
                 spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
+        List<AssessmentDTO> assessmentDTOS = new ArrayList<>();
+        if (Objects.nonNull(householdMemberDTO.getAssessments())) {
+            householdMemberDTO.getAssessments().forEach(assessment -> {
+                assessment.setMemberId(householdMemberResponse.getId());
+                assessmentDTOS.add(assessment);
+            });
+        }
+        createOfflineAssessmentFromMember(assessmentDTOS, offlineSync);
     }
 
     /**
@@ -440,6 +447,28 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         AssessmentDTO assessmentDTO = objectMapper.readValue(data, AssessmentDTO.class);
         AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessmentDTO).getBody();
         offlineSync.setFhirId(assessmentResponse.getId());
+    }
+
+    /**
+     * Create offline assessment from household member
+     *
+     * @param assessments       - List of Assessment
+     * @param parentOfflineSync - Household offline sync
+     */
+    private void createOfflineAssessmentFromMember(List<AssessmentDTO> assessments, OfflineSync parentOfflineSync) {
+        if (!assessments.isEmpty()) {
+            try {
+                Logger.logInfo("Constructing assessment request data from household member");
+                UserDTO userDTO = new UserDTO();
+                userDTO.setId(parentOfflineSync.getCreatedBy());
+                UserContextHolder.setUserDto(userDTO);
+                List<OfflineSync> offlineSyncs = constructOfflineAssessmentData(assessments, parentOfflineSync.getRequestId());
+                processMessageEntries(constructMessageEntries(offlineSyncRepository.saveAll(offlineSyncs)));
+            } catch (Exception e) {
+                Logger.logInfo("Error constructing assessment request data from household member");
+                Logger.logInfo(e.getMessage());
+            }
+        }
     }
 
     /**

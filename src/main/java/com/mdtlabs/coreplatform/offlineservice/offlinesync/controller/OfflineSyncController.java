@@ -4,6 +4,7 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import jakarta.servlet.http.HttpServletResponse;
@@ -87,5 +88,17 @@ public class OfflineSyncController {
         response.setHeader(Constants.CONTENT_DISPOSITION_HEADER, StringUtil.concatString("attachment;filename=", file.getName()));
         response.setHeader(Constants.CONTENT_LENGTH_HEADER, Long.toString(file.getContentLength()));
         return new InputStreamResource(file.getInputStream());
+    }
+
+    /**
+     * Fetch synced data for Household, Household Member, ...etc.
+     *
+     * @param request - Request DTO
+     * @return - Success message of synced data
+     */
+    @PostMapping("/fetch-synced-data")
+    public SuccessResponse<OfflineSyncResponseDTO> fetchSyncedData(@RequestBody RequestDTO request) {
+        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_FETCH_SYNCED_DATA,
+                offlineSyncService.fetchSyncedData(request), HttpStatus.OK);
     }
 }

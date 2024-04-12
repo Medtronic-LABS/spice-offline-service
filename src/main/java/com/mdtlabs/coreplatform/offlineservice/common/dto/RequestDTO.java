@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
 
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -21,5 +22,7 @@ public class RequestDTO {
     private int skip;
     private int limit;
     private boolean isDataRequired;
+    private Date lastSyncedTime;
+    private String lastSyncedUserId;
 
 }

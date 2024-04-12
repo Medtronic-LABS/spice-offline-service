@@ -3,6 +3,7 @@ package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 
 import feign.FeignException;
@@ -10,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
+
+import java.util.List;
 
 /**
  * This API interface used to interact with FHIR mapper
@@ -73,5 +76,33 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/assessment/create")
     public ResponseEntity<AssessmentDTO> createAssessment(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody AssessmentDTO assessmentDTO) throws FeignException;
+
+    /**
+     * Retrieve household list
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return Household List
+     * @throws FeignException
+     */
+    @PostMapping("/household/list")
+    public List<HouseholdDTO> getHouseholdList(@RequestHeader("Authorization") String token,
+                                               @RequestHeader("client") String client,
+                                               @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Retrieve household member list
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return Household member List
+     * @throws FeignException
+     */
+    @PostMapping("/household/member/list")
+    public List<HouseholdMemberDTO> getHouseholdMemberList(@RequestHeader("Authorization") String token,
+                                                           @RequestHeader("client") String client,
+                                                           @RequestBody RequestDTO requestDTO) throws FeignException;
 
 }

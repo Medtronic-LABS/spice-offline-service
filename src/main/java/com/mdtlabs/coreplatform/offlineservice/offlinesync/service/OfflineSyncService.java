@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.springframework.messaging.MessageHeaders;
@@ -55,4 +56,13 @@ public interface OfflineSyncService {
      * @return File DTO
      */
     public FileDTO getJsonFile(RequestDTO request);
+
+    /**
+     * Fetch synced data for Household, Household Member, ...etc.
+     *
+     * @param request - Request DTO
+     * @return - synced data response
+     */
+    public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request);
+
 }

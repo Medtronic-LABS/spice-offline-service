@@ -3,6 +3,7 @@
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
@@ -12,6 +13,7 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.modelmapper.ModelMapper;
@@ -566,5 +568,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             throw new DataNotFoundException(1001);
         }
         return helperService.getFileFromS3(fileName);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) {
+        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
+        offlineSyncResponse.setHouseholds(spiceServiceApiInterface.getHouseholdList(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
+        offlineSyncResponse.setMembers(spiceServiceApiInterface.getHouseholdMemberList(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
+        return offlineSyncResponse;
     }
 }

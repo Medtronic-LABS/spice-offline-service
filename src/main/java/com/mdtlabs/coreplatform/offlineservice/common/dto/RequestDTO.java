@@ -15,7 +15,8 @@ import java.util.List;
 public class RequestDTO {
 
     private String requestId;
-    private List<String> villages;
+    private List<String> villageIds;
+    private String villageId;
     private List<String> types;
     private List<String> statuses;
     private Long userId;

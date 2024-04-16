@@ -3,6 +3,8 @@ package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 
@@ -104,5 +106,33 @@ public interface SpiceServiceApiInterface {
     public List<HouseholdMemberDTO> getHouseholdMemberList(@RequestHeader("Authorization") String token,
                                                            @RequestHeader("client") String client,
                                                            @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Get Household sequence by villages
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return HouseholdSequenceDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/household/sequence")
+    public List<HouseholdSequenceDTO> getHouseholdSequenceByVillages(@RequestHeader("Authorization") String token,
+                                                                     @RequestHeader("client") String client,
+                                                                     @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Get Household member sequence by villages
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return HouseholdMemberSequenceDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/household/member/sequence")
+    public List<HouseholdMemberSequenceDTO> getHouseholdMemberSequenceByVillages(@RequestHeader("Authorization") String token,
+                                                                                 @RequestHeader("client") String client,
+                                                                                 @RequestBody RequestDTO requestDTO) throws FeignException;
 
 }

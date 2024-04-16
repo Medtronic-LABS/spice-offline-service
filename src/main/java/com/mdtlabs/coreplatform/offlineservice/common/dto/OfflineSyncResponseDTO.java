@@ -16,4 +16,8 @@ public class OfflineSyncResponseDTO {
 
     private List<HouseholdMemberDTO> members;
 
+    private List<HouseholdSequenceDTO> householdSequence;
+
+    private List<HouseholdMemberSequenceDTO> householdMemberSequence;
+
 }

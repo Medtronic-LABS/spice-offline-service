@@ -579,6 +579,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setMembers(spiceServiceApiInterface.getHouseholdMemberList(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
+        offlineSyncResponse.setHouseholdSequence(spiceServiceApiInterface.getHouseholdSequenceByVillages(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
+        offlineSyncResponse.setHouseholdMemberSequence(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
         return offlineSyncResponse;
     }
 }

@@ -1,8 +1,8 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import lombok.Data;
-
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * This DTO class for PNC Neonatal observation.
@@ -18,6 +18,8 @@ public class PncNeonatalDTO {
 
     private Boolean newbornReferredToSBCU;
 
-    private List<String> dangerSigns;
+    private List<String> pncNeonatalSigns;
+
+    private String otherSigns;
 
 }

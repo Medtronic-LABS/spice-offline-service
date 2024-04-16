@@ -1,9 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import lombok.Data;
-
 import java.util.Date;
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * This DTO class for ANC observation.
@@ -33,7 +33,9 @@ public class AncDTO {
 
     private String placeOfDelivery;
 
-    private List<String> dangerSigns;
+    private List<String> ancSigns;
+
+    private String otherSigns;
 
     private String gestationalAge;
 

@@ -1,8 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import lombok.Data;
-
+import java.util.Date;
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * This DTO class for PNC mother observation.
@@ -12,7 +13,13 @@ import java.util.List;
 @Data
 public class PncMotherDTO {
     
-    private List<String> dangerSigns;
+    private List<String> pncMotherSigns;
+
+    private String otherSigns;
+
+    private Date dateOfDelivery;
+
+    private String noOfNeonates;
 
     private Boolean fatherPresent;
 

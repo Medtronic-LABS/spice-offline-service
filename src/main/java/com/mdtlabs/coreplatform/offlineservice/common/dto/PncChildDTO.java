@@ -1,8 +1,8 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import lombok.Data;
-
 import java.util.List;
+
+import lombok.Data;
 
 /**
  * This DTO class for PNC child observation.
@@ -18,6 +18,8 @@ public class PncChildDTO {
 
     private String muac;
 
+    private Boolean sleepsUnderBedNet;
+
     private Boolean takingMinimumMealsPerDay;
 
     private Boolean fedFrom4FoodGroups;
@@ -26,6 +28,8 @@ public class PncChildDTO {
 
     private Boolean deathOfBaby;
 
-    private List<String> dangerSigns;
+    private List<String> pncChildSigns;
+
+    private String otherSigns;
 
 }

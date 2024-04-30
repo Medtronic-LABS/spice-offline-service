@@ -48,6 +48,8 @@ app:
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
   jobUserPassword: ${JOB_USER_PASSWORD}
+  followup-call-attempts: ${FOLLOWUP_CALL_ATTEMPTS:5}
+  referred-followup-days: ${REFERRED_FOLLOWUP_DAYS:5}
 
 cloud:
   aws:

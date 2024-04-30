@@ -12,6 +12,7 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
@@ -87,6 +88,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     @Value("${app.jobUserPassword}")
     private String encryptedPassword;
 
+    @Value("${app.followup-call-attempts}")
+    private long callAttempts;
+
+    @Value("${app.referred-followup-days}")
+    private long referredFollowUpDays;
+
 
     /**
      * {@inheritDoc}
@@ -118,6 +125,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         if (Objects.nonNull(request.getAssessments())) {
             offlineSyncs.addAll(constructOfflineAssessmentData(request.getAssessments(), request.getRequestId()));
+        }
+        if (Objects.nonNull(request.getFollowUpList())) {
+            offlineSyncs.addAll(constructOfflineFollowUpData(request.getFollowUpList(), request.getRequestId()));
         }
         return offlineSyncRepository.saveAll(offlineSyncs);
     }
@@ -195,6 +205,26 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }));
             offlineSync.setRequestId(requestId);
             offlineSync.setReferenceId(assessment.getReferenceId());
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
+    }
+
+    /**
+     * Construct follow up request.
+     *
+     * @param followUpList - List of FollowUpDTO
+     * @return - offline Sync
+     */
+    private List<OfflineSync> constructOfflineFollowUpData(List<FollowUpDTO> followUpList, String requestId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        followUpList.forEach(followUp -> {
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.FOLLOW_UP);
+            offlineSync.setRequestData(objectMapper.convertValue(followUp, new TypeReference<>() {
+            }));
+            offlineSync.setRequestId(requestId);
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -364,12 +394,21 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - Offline sync
      */
     private void processRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        if (offlineSync.getType().equals(Constants.HOUSEHOLD)) {
-            processHouseholdData(data, offlineSync);
-        } else if (offlineSync.getType().equals(Constants.HOUSEHOLD_MEMBER)) {
-            processHouseholdMemberData(data, offlineSync);
-        } else if (offlineSync.getType().equals(Constants.ASSESSMENT)) {
-            processAssessmentData(data, offlineSync);
+        switch (offlineSync.getType()) {
+            case Constants.HOUSEHOLD:
+                processHouseholdData(data, offlineSync);
+                break;
+            case Constants.HOUSEHOLD_MEMBER:
+                processHouseholdMemberData(data, offlineSync);
+                break;
+            case Constants.ASSESSMENT:
+                processAssessmentData(data, offlineSync);
+                break;
+            case Constants.FOLLOW_UP:
+                processFollowUpData(data, offlineSync);
+                break;
+            default:
+                break;
         }
         offlineSync.setStatus(Constants.SUCCESS);
         offlineSyncRepository.save(offlineSync);
@@ -449,6 +488,22 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         AssessmentDTO assessmentDTO = objectMapper.readValue(data, AssessmentDTO.class);
         AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessmentDTO).getBody();
         offlineSync.setFhirId(assessmentResponse.getId());
+    }
+
+    /**
+     * Process Follow up data.
+     *
+     * @param data        - Followup data
+     * @param offlineSync - offline sync
+     */
+    private void processFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo("Push Follow up to spice service");
+        String bearerToken = getAccessToken();
+        FollowUpDTO followUpDTO = objectMapper.readValue(data, FollowUpDTO.class);
+        FollowUpDTO followUpResponse = Objects.isNull(followUpDTO.getId()) ?
+                spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUpDTO) :
+                spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUpDTO);
+        offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
     }
 
     /**
@@ -583,6 +638,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setHouseholdMemberSequence(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
+        offlineSyncResponse.setFollowUpList(spiceServiceApiInterface.getFollowUpList(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
+        offlineSyncResponse.setFollowUpCallAttempts(callAttempts);
+        offlineSyncResponse.setReferredFollowUpDays(referredFollowUpDays);
         return offlineSyncResponse;
     }
 }

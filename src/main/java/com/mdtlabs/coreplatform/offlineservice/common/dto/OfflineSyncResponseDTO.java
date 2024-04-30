@@ -20,4 +20,10 @@ public class OfflineSyncResponseDTO {
 
     private List<HouseholdMemberSequenceDTO> householdMemberSequence;
 
+    private List<FollowUpDTO> followUpList;
+
+    private long followUpCallAttempts;
+
+    private long referredFollowUpDays;
+
 }

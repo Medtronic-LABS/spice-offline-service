@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
@@ -134,5 +135,48 @@ public interface SpiceServiceApiInterface {
     public List<HouseholdMemberSequenceDTO> getHouseholdMemberSequenceByVillages(@RequestHeader("Authorization") String token,
                                                                                  @RequestHeader("client") String client,
                                                                                  @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Create followup for household members
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param followUp - FollowUpDTO Entity
+     * @return FollowUpDTO
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/create")
+    public FollowUpDTO createFollowUp(@RequestHeader("Authorization") String token,
+                                      @RequestHeader("client") String client,
+                                      @RequestBody FollowUpDTO followUp) throws FeignException;
+
+    /**
+     * Update followup for household members
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param followUp - FollowUpDTO Entity
+     * @return FollowUpDTO
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/update")
+    public FollowUpDTO updateFollowUp(@RequestHeader("Authorization") String token,
+                                      @RequestHeader("client") String client,
+                                      @RequestBody FollowUpDTO followUp) throws FeignException;
+
+    /**
+     * Retrieve followup list.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/list")
+    public List<FollowUpDTO> getFollowUpList(@RequestHeader("Authorization") String token,
+                                             @RequestHeader("client") String client,
+                                             @RequestBody RequestDTO requestDTO) throws FeignException;
+
 
 }

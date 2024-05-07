@@ -442,8 +442,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncRepository.save(memberOfflineSync);
                 if (Objects.nonNull(householdMember.getAssessments())) {
                     householdMember.getAssessments().forEach(assessment -> {
-                        assessment.setHouseholdId(householdId);
-                        assessment.setMemberId(householdMemberId);
+                        assessment.getEncounter().setHouseholdId(householdId);
+                        assessment.getEncounter().setMemberId(householdMemberId);
                         assessmentDTOS.add(assessment);
                     });
                 }
@@ -469,7 +469,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<AssessmentDTO> assessmentDTOS = new ArrayList<>();
         if (Objects.nonNull(householdMemberDTO.getAssessments())) {
             householdMemberDTO.getAssessments().forEach(assessment -> {
-                assessment.setMemberId(householdMemberResponse.getId());
+                assessment.getEncounter().setMemberId(householdMemberResponse.getId());
                 assessmentDTOS.add(assessment);
             });
         }

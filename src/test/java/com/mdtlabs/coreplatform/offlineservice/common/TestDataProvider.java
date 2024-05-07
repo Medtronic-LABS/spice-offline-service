@@ -86,7 +86,7 @@ public class TestDataProvider {
         AssessmentDTO assessmentDTO = new AssessmentDTO();
         assessmentDTO.getEncounter().setHouseholdId(TestConstants.HOUSEHOLD_ID);
         assessmentDTO.getEncounter().setMemberId(TestConstants.MEMBER_ID);
-        assessmentDTO.setPatientId(TestConstants.PATIENT_ID);
+        assessmentDTO.getEncounter().setPatientId(TestConstants.PATIENT_ID);
         assessmentDTO.setAssessmentType(TestConstants.ICCM);
         assessmentDTO.setReferenceId(TestConstants.ONE.toString());
         return assessmentDTO;

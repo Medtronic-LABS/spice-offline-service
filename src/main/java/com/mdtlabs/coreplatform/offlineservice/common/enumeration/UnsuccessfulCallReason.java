@@ -7,6 +7,6 @@ package com.mdtlabs.coreplatform.offlineservice.common.enumeration;
  *
  * @author Yogeshwaran Mohan Created on Mar 26, 2024.
  */
-public enum CallReason {
+public enum UnsuccessfulCallReason {
     UNREACHABLE, WRONG_NUMBER
 }

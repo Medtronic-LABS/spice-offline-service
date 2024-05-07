@@ -17,6 +17,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import feign.FeignException;
+import jakarta.annotation.PreDestroy;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -38,6 +40,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
@@ -57,6 +61,8 @@ import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInter
 
 @Service
 public class OfflineSyncServiceImpl implements OfflineSyncService {
+
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(Constants.ONE);
 
     @Autowired
     ProducerService producerService;
@@ -90,13 +96,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.jobUserName}")
     private String username;
-
-    @Value("${app.followup-call-attempts}")
-    private long callAttempts;
-
-    @Value("${app.referred-followup-days}")
-    private long referredFollowUpDays;
-
 
     /**
      * {@inheritDoc}
@@ -337,23 +336,29 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     public void processRequestQueue(String data, MessageHeaders headers) {
-        Logger.logInfo("Processing request queue");
         Long traceId = Long.valueOf(headers.get(Constants.FIELD_TRACE_ID).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
+        Logger.logInfo(StringUtil.concatString("Processing request queue - ", String.valueOf(traceId),
+                " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         try {
             processRequestData(data, offlineSync);
         } catch (Exception e) {
-            Logger.logError("Error while processing request queue", e);
+            String errorMessage = e instanceof FeignException.FeignClientException ?
+                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
+            Logger.logError("Error while processing request queue", errorMessage);
+            offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
                 offlineSync.setStatus(Constants.OFFLINE_STATUS_FAILED);
+                updateOfflineChildRecords(offlineSync, String.valueOf(headers.get(Constants.FIELD_CHILD_TRACE_ID)));
+                offlineSyncRepository.save(offlineSync);
             } else {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
-                constructAndSendRetryQueue(data, headers, retryAttempts);
                 offlineSync.setRetryAttempts(retryAttempts);
+                updateOfflineChildRecords(offlineSync, String.valueOf(headers.get(Constants.FIELD_CHILD_TRACE_ID)));
+                offlineSyncRepository.save(offlineSync);
+                scheduler.schedule(() -> constructAndSendRetryQueue(data, headers, retryAttempts),
+                        Constants.TEN, TimeUnit.SECONDS);
             }
-            offlineSync.setErrorMessage(e.getMessage());
-            updateOfflineChildRecords(offlineSync, String.valueOf(headers.get(Constants.FIELD_CHILD_TRACE_ID)));
-            offlineSyncRepository.save(offlineSync);
         }
     }
 
@@ -648,8 +653,28 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         offlineSyncResponse.setFollowUpList(spiceServiceApiInterface.getFollowUpList(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
-        offlineSyncResponse.setFollowUpCallAttempts(callAttempts);
-        offlineSyncResponse.setReferredFollowUpDays(referredFollowUpDays);
+        offlineSyncResponse.setFollowUpCriteria(spiceServiceApiInterface.getFollowUpCriteria(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
         return offlineSyncResponse;
+    }
+
+
+    /**
+     * Shut down the scheduler during pre destroy event
+     */
+    @PreDestroy
+    public void shutdownScheduler() {
+        scheduler.shutdown();
+        try {
+            if (!scheduler.awaitTermination(Constants.SIXTY, TimeUnit.SECONDS)) {
+                scheduler.shutdownNow();
+                if (!scheduler.awaitTermination(Constants.SIXTY, TimeUnit.SECONDS)) {
+                    Logger.logInfo("Scheduler did not terminate");
+                }
+            }
+        } catch (InterruptedException e) {
+            scheduler.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
     }
 }

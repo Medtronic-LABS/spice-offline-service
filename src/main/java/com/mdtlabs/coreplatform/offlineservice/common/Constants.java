@@ -11,6 +11,7 @@ public class Constants {
 
     // Offline service
     public static final int TEN = 10;
+    public static final int SIXTY = 60;
     public static final String TYPE = "type";
     public static final String IN_PROGRESS = "InProgress";
     public static final int ONE = 1;

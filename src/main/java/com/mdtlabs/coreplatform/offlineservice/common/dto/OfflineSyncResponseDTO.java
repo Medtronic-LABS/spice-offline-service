@@ -24,8 +24,6 @@ public class OfflineSyncResponseDTO {
 
     private List<FollowUpDTO> followUpList;
 
-    private long followUpCallAttempts;
-
-    private long referredFollowUpDays;
+    private FollowUpCriteria followUpCriteria;
 
 }

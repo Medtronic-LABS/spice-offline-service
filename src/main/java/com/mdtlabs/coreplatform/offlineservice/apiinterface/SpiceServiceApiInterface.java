@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
 import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
@@ -179,6 +180,20 @@ public interface SpiceServiceApiInterface {
     public List<FollowUpDTO> getFollowUpList(@RequestHeader("Authorization") String token,
                                              @RequestHeader("client") String client,
                                              @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Get followup criteria.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpCriteria
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/criteria")
+    public FollowUpCriteria getFollowUpCriteria(@RequestHeader("Authorization") String token,
+                                                @RequestHeader("client") String client,
+                                                @RequestBody RequestDTO requestDTO) throws FeignException;
 
 
     /**

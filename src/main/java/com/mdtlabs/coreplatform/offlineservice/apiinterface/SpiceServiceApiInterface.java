@@ -1,11 +1,13 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
+import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 
@@ -22,7 +24,7 @@ import java.util.List;
  *
  * @author Nandhakumar
  */
-@FeignClient(name = "spice-service", url = "${app.spice-service}")
+@FeignClient(name = "spice-service", url = "${app.spice-service}", configuration = FeignConfig.class)
 public interface SpiceServiceApiInterface {
 
     /**
@@ -178,5 +180,19 @@ public interface SpiceServiceApiInterface {
                                              @RequestHeader("client") String client,
                                              @RequestBody RequestDTO requestDTO) throws FeignException;
 
+
+    /**
+     * Get patient pregnancy information by villages
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return PregnancyInfo List
+     * @throws FeignException
+     */
+    @PostMapping("/patient/pregnancy/info")
+    public List<PregnancyInfo> getPregnancyInfoByVillages(@RequestHeader("Authorization") String token,
+                                                          @RequestHeader("client") String client,
+                                                          @RequestBody RequestDTO requestDTO) throws FeignException;
 
 }

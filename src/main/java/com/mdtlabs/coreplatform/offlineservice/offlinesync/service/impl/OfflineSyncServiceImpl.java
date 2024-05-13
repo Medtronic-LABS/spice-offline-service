@@ -1,4 +1,4 @@
- package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -87,6 +87,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.jobUserPassword}")
     private String encryptedPassword;
+
+    @Value("${app.jobUserName}")
+    private String username;
 
     @Value("${app.followup-call-attempts}")
     private long callAttempts;
@@ -317,12 +320,15 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     public String getAccessToken() {
         String bearerToken;
-        String authToken = redisTemplate.opsForValue().get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
-        if (null != authToken && isTokenExpired(authToken)) {
-            bearerToken = StringUtil.concatString(Constants.BEARER, authToken);
+        String authToken = redisTemplate.opsForValue().get(username);
+        if (null != authToken) {
+            bearerToken = authToken;
         } else {
-            List<String> authorizationHeaders = getJobUserHeaders(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER, encryptedPassword);
+            List<String> authorizationHeaders = getJobUserHeaders(username, encryptedPassword);
             bearerToken = authorizationHeaders.getFirst();
+            redisTemplate.opsForValue().set(username, bearerToken);
+            redisTemplate.expire(username,
+                    com.mdtlabs.coreplatform.commonservice.common.Constants.AUTH_TOKEN_EXPIRY_MINUTES - Constants.TEN, TimeUnit.MINUTES);
         }
         return bearerToken;
     }
@@ -439,17 +445,23 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 String householdMemberId = householdMemberResponse.getId();
                 memberOfflineSync.setFhirId(householdMemberId);
                 memberOfflineSync.setStatus(Constants.SUCCESS);
-                offlineSyncRepository.save(memberOfflineSync);
                 if (Objects.nonNull(householdMember.getAssessments())) {
                     householdMember.getAssessments().forEach(assessment -> {
                         assessment.getEncounter().setHouseholdId(householdId);
                         assessment.getEncounter().setMemberId(householdMemberId);
                         assessmentDTOS.add(assessment);
                     });
+                    householdMember.setAssessments(null);
+                    memberOfflineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
+                    }));
                 }
+                offlineSyncRepository.save(memberOfflineSync);
             });
             createOfflineAssessmentFromMember(assessmentDTOS, offlineSync);
         }
+        householdDTO.setHouseholdMembers(null);
+        offlineSync.setRequestData(objectMapper.convertValue(householdDTO, new TypeReference<>() {
+        }));
     }
 
     /**
@@ -472,6 +484,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 assessment.getEncounter().setMemberId(householdMemberResponse.getId());
                 assessmentDTOS.add(assessment);
             });
+            householdMemberDTO.setAssessments(null);
+            offlineSync.setRequestData(objectMapper.convertValue(householdMemberDTO, new TypeReference<>() {
+            }));
         }
         createOfflineAssessmentFromMember(assessmentDTOS, offlineSync);
     }
@@ -529,17 +544,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * Checking whether token is expired or not
-     *
-     * @param token - String Token
-     * @return - boolean value
-     */
-    private boolean isTokenExpired(String token) {
-        Long isExpired = redisTemplate.getExpire(token, TimeUnit.SECONDS);
-        return isExpired != null && isExpired <= 0;
-    }
-
-    /**
      * {@inheritDoc}
      */
     public void generateResponse(RequestDTO request) {
@@ -574,7 +578,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Long traceId = Long.valueOf(headers.get(Constants.FIELD_TRACE_ID).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
         try {
-            SqsResponseDTO sqsResponseDTO =  new SqsResponseDTO();
+            SqsResponseDTO sqsResponseDTO = new SqsResponseDTO();
             String jsonData = objectMapper.writeValueAsString(sqsResponseDTO);
             String fileName = StringUtil.concatString(offlineSync.getRequestId(), Constants.FILE_EXTENSION_JSON);
             File jsonFile = new File(fileName);
@@ -638,6 +642,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setHouseholdMemberSequence(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
+        if (Objects.isNull(request.getLastSyncedTime())) {
+            offlineSyncResponse.setPregnancyInfos(spiceServiceApiInterface.getPregnancyInfoByVillages(CommonUtil.getAuthToken(),
+                    CommonUtil.getClient(), request));
+        }
         offlineSyncResponse.setFollowUpList(spiceServiceApiInterface.getFollowUpList(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setFollowUpCallAttempts(callAttempts);

@@ -41,6 +41,8 @@ springdoc:
 
 app:
   url: http://localhost
+  connectionTimeOut: 300000
+  readTimeOut: 300000
   shedlock:
     outbound:
       start: ${SHEDLOCK_OUTBOUND_START}
@@ -48,6 +50,7 @@ app:
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
   jobUserPassword: ${JOB_USER_PASSWORD}
+  jobUserName: ${JOB_USER_NAME}
   followup-call-attempts: ${FOLLOWUP_CALL_ATTEMPTS:5}
   referred-followup-days: ${REFERRED_FOLLOWUP_DAYS:5}
 

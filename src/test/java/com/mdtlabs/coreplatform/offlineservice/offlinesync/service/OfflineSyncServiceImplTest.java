@@ -271,8 +271,9 @@ public class OfflineSyncServiceImplTest {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
-        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
+        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
         MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
         responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
@@ -280,7 +281,7 @@ public class OfflineSyncServiceImplTest {
 
         //when
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(null);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(null);
         when(authServiceApiInterface.login(requestData, Constants.CLIENT)).thenReturn(response);
         String bearerTokenResponse = offlineSyncService.getAccessToken();
 
@@ -293,10 +294,11 @@ public class OfflineSyncServiceImplTest {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
 
         //when
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(redisTemplate.getExpire(accessToken, TimeUnit.SECONDS)).thenReturn(TestConstants.ZERO);
 
         //then
@@ -310,8 +312,9 @@ public class OfflineSyncServiceImplTest {
         String accessToken = TestConstants.ACCESS_TOKEN;
         String newAccessToken = TestConstants.ACCESS_TOKEN + TestConstants.HASH_STRING;
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
-        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER);
+        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
         MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
         responseHeaders.add(HttpHeaders.AUTHORIZATION, newAccessToken);
@@ -319,7 +322,7 @@ public class OfflineSyncServiceImplTest {
 
         //when
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(redisTemplate.getExpire(accessToken, TimeUnit.SECONDS)).thenReturn(TestConstants.ONE);
         when(authServiceApiInterface.login(requestData, Constants.CLIENT)).thenReturn(response);
 
@@ -363,6 +366,7 @@ public class OfflineSyncServiceImplTest {
         offlineSync.setChildTrackId(List.of(TestConstants.ONE));
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
@@ -373,7 +377,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
         when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenReturn(response);
         when(offlineSyncRepository.findByRequestIdAndReferenceIdAndType(offlineSync.getRequestId(),
@@ -396,6 +400,7 @@ public class OfflineSyncServiceImplTest {
         offlineSync.setChildTrackId(List.of(TestConstants.ONE));
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
@@ -405,7 +410,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
         when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(FeignException.class);
         when(offlineSyncRepository.findByIds(offlineSync.getChildTrackId())).thenReturn(List.of(memberOfflineSync));
@@ -433,6 +438,7 @@ public class OfflineSyncServiceImplTest {
         List<OfflineSync> assessmentOfflineSyncList = List.of(assessmentOfflineSync);
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
@@ -443,7 +449,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
         when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenReturn(response);
         when(offlineSyncRepository.findByRequestIdAndReferenceIdAndType(offlineSync.getRequestId(),
@@ -471,6 +477,7 @@ public class OfflineSyncServiceImplTest {
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         ResponseEntity<HouseholdDTO> response = new ResponseEntity<>(householdDTO, HttpStatus.OK);
@@ -478,7 +485,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
         when(spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenReturn(response);
 
@@ -495,6 +502,7 @@ public class OfflineSyncServiceImplTest {
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         HouseholdMemberDTO householdMemberResponse = TestDataProvider.getHouseHoldMember();
@@ -504,7 +512,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdMemberData, HouseholdMemberDTO.class)).thenReturn(householdMemberDTO);
         when(spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO)).thenReturn(response);
 
@@ -529,7 +537,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdMemberData, HouseholdMemberDTO.class)).thenReturn(householdMemberDTO);
         when(spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO)).thenReturn(response);
 
@@ -546,6 +554,7 @@ public class OfflineSyncServiceImplTest {
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         AssessmentDTO assessmentResponse = TestDataProvider.getAssessmentData();
@@ -555,7 +564,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
         when(spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment)).thenReturn(response);
 
@@ -580,7 +589,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
         when(spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment)).thenThrow(FeignException.FeignClientException.class);
 
@@ -599,6 +608,7 @@ public class OfflineSyncServiceImplTest {
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         offlineSync.setRetryAttempts(TestConstants.THREE);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
         AssessmentDTO assessmentResponse = TestDataProvider.getAssessmentData();
@@ -607,7 +617,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(com.mdtlabs.coreplatform.commonservice.common.Constants.JOB_USER)).thenReturn(accessToken);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
         when(spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment)).thenThrow(FeignException.FeignClientException.class);
 

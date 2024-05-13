@@ -23,6 +23,8 @@ public class TestConstants {
     public static final String ICCM = "ICCM";
     public static final String ENCRYPTED_PASSWORD = "Sp@h";
     public static final String ENCRYPTED_PASSWORD_KEY = "encryptedPassword";
+    public static final String USERNAME = "jobuser@test.com";
+    public static final String USERNAME_KEY = "username";
     public static final String HASH_STRING = "skiffle133";
     public static final String ACCESS_TOKEN = "REMOVED";
     public static final String AWS_REGION_KEY= "awsRegion";

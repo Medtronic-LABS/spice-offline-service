@@ -33,5 +33,6 @@ public class HouseholdMemberDTO {
     private Boolean isChild;
     private String motherPatientId;
     private ProvenanceDTO provenance;
+    private Boolean isPregnant;
 
 }

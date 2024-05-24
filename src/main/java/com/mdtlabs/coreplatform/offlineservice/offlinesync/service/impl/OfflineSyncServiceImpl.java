@@ -128,8 +128,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (Objects.nonNull(request.getAssessments())) {
             offlineSyncs.addAll(constructOfflineAssessmentData(request.getAssessments(), request.getRequestId()));
         }
-        if (Objects.nonNull(request.getFollowUpList())) {
-            offlineSyncs.addAll(constructOfflineFollowUpData(request.getFollowUpList(), request.getRequestId()));
+        if (Objects.nonNull(request.getFollowUps())) {
+            offlineSyncs.addAll(constructOfflineFollowUpData(request.getFollowUps(), request.getRequestId()));
         }
         return offlineSyncRepository.saveAll(offlineSyncs);
     }
@@ -216,12 +216,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * Construct follow up request.
      *
-     * @param followUpList - List of FollowUpDTO
+     * @param followUps - List of FollowUpDTO
      * @return - offline Sync
      */
-    private List<OfflineSync> constructOfflineFollowUpData(List<FollowUpDTO> followUpList, String requestId) {
+    private List<OfflineSync> constructOfflineFollowUpData(List<FollowUpDTO> followUps, String requestId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
-        followUpList.forEach(followUp -> {
+        followUps.forEach(followUp -> {
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.FOLLOW_UP);
             offlineSync.setRequestData(objectMapper.convertValue(followUp, new TypeReference<>() {
@@ -651,7 +651,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncResponse.setPregnancyInfos(spiceServiceApiInterface.getPregnancyInfoByVillages(CommonUtil.getAuthToken(),
                     CommonUtil.getClient(), request));
         }
-        offlineSyncResponse.setFollowUpList(spiceServiceApiInterface.getFollowUpList(CommonUtil.getAuthToken(),
+        offlineSyncResponse.setFollowUps(spiceServiceApiInterface.getFollowUpList(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setFollowUpCriteria(spiceServiceApiInterface.getFollowUpCriteria(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));

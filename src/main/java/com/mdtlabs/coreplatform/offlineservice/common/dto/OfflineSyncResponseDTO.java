@@ -22,7 +22,7 @@ public class OfflineSyncResponseDTO {
 
     private List<PregnancyInfo> pregnancyInfos;
 
-    private List<FollowUpDTO> followUpList;
+    private List<FollowUpDTO> followUps;
 
     private FollowUpCriteria followUpCriteria;
 

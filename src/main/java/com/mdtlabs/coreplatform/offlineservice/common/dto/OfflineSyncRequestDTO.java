@@ -17,7 +17,7 @@ public class OfflineSyncRequestDTO {
     private List<HouseholdDTO> households;
     private List<HouseholdMemberDTO> householdMembers;
     private List<AssessmentDTO> assessments;
-    private List<FollowUpDTO> followUpList;
+    private List<FollowUpDTO> followUps;
     private long villageId;
     private long userId;
     private String requestId;

@@ -11,6 +11,7 @@ import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
@@ -80,6 +81,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private SpiceServiceApiInterface spiceServiceApiInterface;
 
     @Autowired
+    private CqlApiInterface cqlApiInterface;
+
+    @Autowired
     private AuthServiceApiInterface authServiceApiInterface;
 
     @Autowired
@@ -96,6 +100,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.jobUserName}")
     private String username;
+
+    @Value("${app.smart-anc}")
+    private Boolean isSmartAnc;
 
     /**
      * {@inheritDoc}
@@ -655,6 +662,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setFollowUpCriteria(spiceServiceApiInterface.getFollowUpCriteria(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
+        if (Boolean.TRUE.equals(isSmartAnc)) {
+            offlineSyncResponse.setAncResults(cqlApiInterface.getAncResultByVillages(CommonUtil.getAuthToken(),
+                    CommonUtil.getClient(), request));
+        }
         return offlineSyncResponse;
     }
 

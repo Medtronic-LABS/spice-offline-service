@@ -24,6 +24,8 @@ public class OfflineSyncResponseDTO {
 
     private List<FollowUpDTO> followUps;
 
+    private List<AncResultDTO> ancResults;
+
     private FollowUpCriteria followUpCriteria;
 
 }

@@ -49,8 +49,10 @@ app:
       stop: ${SHEDLOCK_OUTBOUND_STOP}
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
+  cql-service: ${CQL_SERVICE}
   jobUserPassword: ${JOB_USER_PASSWORD}
   jobUserName: ${JOB_USER_NAME}
+  smart-anc: ${SMART_ANC_ENABLED}
 
 cloud:
   aws:

@@ -14,10 +14,15 @@ import java.util.Map;
 public class OfflineSyncDTO {
 
     private String type;
+
     private Map<String, Object> data;
+
     private String requestId;
+
     private String referenceId;
+
     private String fhirId;
+
     private String status;
 
 }

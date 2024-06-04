@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
 
+import java.io.Serializable;
 import java.util.Date;
 
 /**
@@ -12,7 +13,7 @@ import java.util.Date;
  * @author Maria Antony Created on May 07, 2024.
  */
 @Data
-public class PregnancyInfo {
+public class PregnancyInfo implements Serializable {
 
     private String householdMemberId;
 

@@ -18,6 +18,7 @@ public class Constants {
     public static final String FIELD_TRACE_ID = "traceID";
     public static final String FIELD_CHILD_TRACE_ID = "childTraceID";
     public static final int ZERO = 0;
+    public static final int BUFFER_SIZE = 1024;
     public static final String HASH_ALGORITHM_SHA_256 = "SHA-256";
     public static final int SIXTEENTH = 16;
     public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
@@ -30,6 +31,8 @@ public class Constants {
     public static final String BEARER="Bearer ";
     public static final String CONTENT_DISPOSITION_HEADER = "Content-Disposition";
     public static final String CONTENT_LENGTH_HEADER = "Content-Length";
+    public static final String CONTENT_ENCODING_HEADER = "Content-Encoding";
+    public static final String GZIP = "gzip";
     public static final String HOUSEHOLD = "Household";
     public static final String HOUSEHOLD_MEMBER = "HouseholdMember";
     public static final String ASSESSMENT = "Assessment";

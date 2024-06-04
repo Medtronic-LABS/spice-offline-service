@@ -2,7 +2,6 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
 
-import java.util.Date;
 import java.util.List;
 
 /**
@@ -15,11 +14,17 @@ import java.util.List;
 public class OfflineSyncRequestDTO {
 
     private List<HouseholdDTO> households;
+
     private List<HouseholdMemberDTO> householdMembers;
+
     private List<AssessmentDTO> assessments;
+
     private List<FollowUpDTO> followUps;
+
     private long villageId;
+
     private long userId;
+
     private String requestId;
 
 }

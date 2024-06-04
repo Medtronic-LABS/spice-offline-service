@@ -14,7 +14,9 @@ import java.util.Date;
 public class ProvenanceDTO {
 
     private String userId;
+
     private String organizationId;
+
     private Date createdAt;
 
 }

@@ -2,6 +2,8 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
 
+import java.io.Serializable;
+
 /**
  * <p>
  * This is a DTO class for follow up criteria.
@@ -10,7 +12,7 @@ import lombok.Data;
  * @author Maria Antony Created on May 16, 2024.
  */
 @Data
-public class FollowUpCriteria {
+public class FollowUpCriteria implements Serializable {
 
     private int malaria;
 

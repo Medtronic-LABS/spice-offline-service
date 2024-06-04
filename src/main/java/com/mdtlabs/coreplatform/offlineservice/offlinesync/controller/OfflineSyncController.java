@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
@@ -23,6 +24,10 @@ import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.zip.GZIPOutputStream;
+
 
 /**
  * <p>
@@ -34,6 +39,9 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncSe
 @RestController
 @RequestMapping(value = "/offline-sync")
 public class OfflineSyncController {
+
+    @Autowired
+    ObjectMapper objectMapper;
 
     @Autowired
     private OfflineSyncService offlineSyncService;
@@ -93,12 +101,19 @@ public class OfflineSyncController {
     /**
      * Fetch synced data for Household, Household Member, ...etc.
      *
-     * @param request - Request DTO
+     * @param response - HTTP Servlet response
+     * @param request  - Request DTO
      * @return - Success message of synced data
      */
     @PostMapping("/fetch-synced-data")
-    public SuccessResponse<OfflineSyncResponseDTO> fetchSyncedData(@RequestBody RequestDTO request) {
-        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_FETCH_SYNCED_DATA,
-                offlineSyncService.fetchSyncedData(request), HttpStatus.OK);
+    public void fetchSyncedData(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        OfflineSyncResponseDTO data = offlineSyncService.fetchSyncedData(request);
+        response.setHeader(Constants.CONTENT_ENCODING_HEADER, Constants.GZIP);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+
+        try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(response.getOutputStream());
+             OutputStream outputStream = gzipOutputStream) {
+            objectMapper.writeValue(outputStream, data);
+        }
     }
 }

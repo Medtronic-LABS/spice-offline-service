@@ -7,6 +7,7 @@ import io.swagger.v3.oas.models.security.SecurityRequirement;
 import io.swagger.v3.oas.models.security.SecurityScheme;
 import net.javacrumbs.shedlock.core.LockProvider;
 import net.javacrumbs.shedlock.provider.jdbctemplate.JdbcTemplateLockProvider;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -42,6 +43,19 @@ public class SecurityConfiguration {
 		return new JdbcTemplateLockProvider(dataSource);
 	}
 
+	/**
+	 * This method is used to configure filter registration for GzipDecompressingFilter.
+	 *
+	 * @return FilterRegistrationBean - filter registration
+	 */
+	@Bean
+	public FilterRegistrationBean<GzipDecompressingFilter> gzipDecompressingFilter() {
+		FilterRegistrationBean<GzipDecompressingFilter> registrationBean = new FilterRegistrationBean<>();
+		registrationBean.setFilter(new GzipDecompressingFilter());
+		registrationBean.addUrlPatterns("/*");
+		registrationBean.setOrder(Constants.ONE);
+		return registrationBean;
+	}
 	/**
 	 * This method is used to configure cors.
 	 *

@@ -3,6 +3,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 import com.mdtlabs.coreplatform.offlineservice.common.enumeration.AppointmentType;
 import lombok.Data;
 
+import java.io.Serializable;
 import java.util.Date;
 import java.util.List;
 
@@ -14,7 +15,7 @@ import java.util.List;
  * @author Maria Antony Created on April 29, 2024.
  */
 @Data
-public class FollowUpDTO {
+public class FollowUpDTO implements Serializable {
 
     private Long id;
 

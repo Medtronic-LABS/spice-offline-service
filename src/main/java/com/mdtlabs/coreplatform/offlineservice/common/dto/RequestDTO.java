@@ -16,15 +16,25 @@ import java.util.List;
 public class RequestDTO {
 
     private String requestId;
+
     private List<String> villageIds;
+
     private String villageId;
+
     private List<String> types;
+
     private List<String> statuses;
+
     private Long userId;
+
     private int skip;
+
     private int limit;
+
     private boolean isDataRequired;
+
     private Date lastSyncedTime;
+
     private UserDTO lastSyncedUser;
 
 }

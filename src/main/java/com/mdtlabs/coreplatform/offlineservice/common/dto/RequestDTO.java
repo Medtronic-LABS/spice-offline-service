@@ -17,6 +17,8 @@ public class RequestDTO {
 
     private String requestId;
 
+    private String patientId;
+
     private List<String> villageIds;
 
     private String villageId;
@@ -36,5 +38,7 @@ public class RequestDTO {
     private Date lastSyncedTime;
 
     private UserDTO lastSyncedUser;
+
+    private ProvenanceDTO provenance;
 
 }

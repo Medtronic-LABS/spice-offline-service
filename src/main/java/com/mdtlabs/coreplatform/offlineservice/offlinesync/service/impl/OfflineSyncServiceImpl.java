@@ -116,6 +116,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (!offlineSyncs.isEmpty()) {
             processMessageEntries(constructMessageEntries(offlineSyncs));
         }
+        processAssessmentEntries(request.getAssessments(), request.getRequestId());
     }
 
     /**
@@ -131,9 +132,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         if (Objects.nonNull(request.getHouseholdMembers())) {
             offlineSyncs.addAll(constructOfflineHouseholdMemberData(request.getHouseholdMembers(), request.getRequestId()));
-        }
-        if (Objects.nonNull(request.getAssessments())) {
-            offlineSyncs.addAll(constructOfflineAssessmentData(request.getAssessments(), request.getRequestId()));
         }
         if (Objects.nonNull(request.getFollowUps())) {
             offlineSyncs.addAll(constructOfflineFollowUpData(request.getFollowUps(), request.getRequestId()));
@@ -200,27 +198,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * Construct assessment member request.
-     *
-     * @param assessments - List of assessments DTO
-     * @return - offline Sync
-     */
-    private List<OfflineSync> constructOfflineAssessmentData(List<AssessmentDTO> assessments, String requestId) {
-        List<OfflineSync> offlineSyncs = new ArrayList<>();
-        assessments.forEach(assessment -> {
-            OfflineSync offlineSync = new OfflineSync();
-            offlineSync.setType(Constants.ASSESSMENT);
-            offlineSync.setRequestData(objectMapper.convertValue(assessment, new TypeReference<>() {
-            }));
-            offlineSync.setRequestId(requestId);
-            offlineSync.setReferenceId(assessment.getReferenceId());
-            offlineSync.setStatus(Constants.IN_PROGRESS);
-            offlineSyncs.add(offlineSync);
-        });
-        return offlineSyncs;
-    }
-
-    /**
      * Construct follow up request.
      *
      * @param followUps - List of FollowUpDTO
@@ -239,6 +216,36 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         });
         return offlineSyncs;
     }
+
+    /**
+     * Process assessment entries to push the data to queue.
+     *
+     * @param assessmentDTOS - List of AssessmentDTO objects to be processed
+     * @param requestId      - The request ID associated with these assessments
+     */
+    private void processAssessmentEntries(List<AssessmentDTO> assessmentDTOS, String requestId) {
+        if (Objects.nonNull(assessmentDTOS)) {
+            assessmentDTOS.forEach(assessment -> {
+                if (assessment.getEncounter().isReferred()) {
+                    String bearerToken = getAccessToken();
+                    RequestDTO patientRequest = new RequestDTO();
+                    patientRequest.setPatientId(assessment.getEncounter().getPatientId());
+                    patientRequest.setProvenance(assessment.getEncounter().getProvenance());
+                    assessment.getEncounter().setPatientReference(spiceServiceApiInterface.createPatientByPatientId(bearerToken,
+                            Constants.CLIENT, patientRequest).getBody());
+                }
+                OfflineSync offlineSync = new OfflineSync();
+                offlineSync.setType(Constants.ASSESSMENT);
+                offlineSync.setRequestData(objectMapper.convertValue(assessment, new TypeReference<>() {
+                }));
+                offlineSync.setRequestId(requestId);
+                offlineSync.setReferenceId(assessment.getReferenceId());
+                offlineSync.setStatus(Constants.IN_PROGRESS);
+                processMessageEntries(constructMessageEntries(List.of(offlineSyncRepository.save(offlineSync))));
+            });
+        }
+    }
+
 
     /**
      * Construct message entries.
@@ -546,8 +553,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 UserDTO userDTO = new UserDTO();
                 userDTO.setId(parentOfflineSync.getCreatedBy());
                 UserContextHolder.setUserDto(userDTO);
-                List<OfflineSync> offlineSyncs = constructOfflineAssessmentData(assessments, parentOfflineSync.getRequestId());
-                processMessageEntries(constructMessageEntries(offlineSyncRepository.saveAll(offlineSyncs)));
+                processAssessmentEntries(assessments, parentOfflineSync.getRequestId());
             } catch (Exception e) {
                 Logger.logInfo("Error constructing assessment request data from household member");
                 Logger.logInfo(e.getMessage());

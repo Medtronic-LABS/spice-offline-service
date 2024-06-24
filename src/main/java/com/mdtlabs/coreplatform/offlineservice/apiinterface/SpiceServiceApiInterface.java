@@ -84,6 +84,18 @@ public interface SpiceServiceApiInterface {
     public ResponseEntity<AssessmentDTO> createAssessment(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody AssessmentDTO assessmentDTO) throws FeignException;
 
     /**
+     * Creates a Patient resource in a FHIR Bundle by using patient id.
+     *
+     * @param token   auth token
+     * @param client  auth client
+     * @param request Request DTO
+     * @return The ID of the created Patient resource.
+     * @throws FeignException
+     */
+    @PostMapping("/patient/create")
+    public ResponseEntity<String> createPatientByPatientId(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody RequestDTO request) throws FeignException;
+
+    /**
      * Retrieve household list
      *
      * @param token      auth token

@@ -660,10 +660,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setHouseholdMemberSequence(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
-        if (Objects.isNull(request.getLastSyncedTime())) {
-            offlineSyncResponse.setPregnancyInfos(spiceServiceApiInterface.getPregnancyInfoByVillages(CommonUtil.getAuthToken(),
-                    CommonUtil.getClient(), request));
-        }
+        offlineSyncResponse.setPregnancyInfos(spiceServiceApiInterface.getPregnancyInfoByVillages(CommonUtil.getAuthToken(),
+                CommonUtil.getClient(), request));
         offlineSyncResponse.setFollowUps(spiceServiceApiInterface.getFollowUpList(CommonUtil.getAuthToken(),
                 CommonUtil.getClient(), request));
         offlineSyncResponse.setFollowUpCriteria(spiceServiceApiInterface.getFollowUpCriteria(CommonUtil.getAuthToken(),

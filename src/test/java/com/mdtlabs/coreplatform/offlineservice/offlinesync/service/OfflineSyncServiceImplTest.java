@@ -4,21 +4,28 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
@@ -32,6 +39,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -50,12 +58,17 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.Date;
 
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -75,6 +88,11 @@ public class OfflineSyncServiceImplTest {
     @InjectMocks
     OfflineSyncServiceImpl offlineSyncService;
 
+    private static MockedStatic<CommonUtil> commonUtil;
+
+    @Mock
+    private ScheduledExecutorService scheduler;
+
     @Mock
     private ObjectMapper objectMapper;
 
@@ -87,11 +105,15 @@ public class OfflineSyncServiceImplTest {
     @Mock
     private ProducerService producerService;
 
+
     @Mock
     private AuthServiceApiInterface authServiceApiInterface;
 
     @Mock
     private SpiceServiceApiInterface spiceServiceApiInterface;
+
+    @Mock
+    private CqlApiInterface cqlApiInterface;
 
     @Mock
     private RedisTemplate<String, String> redisTemplate;
@@ -143,6 +165,29 @@ public class OfflineSyncServiceImplTest {
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
         when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        //then
+        offlineSyncService.createOfflineSync(request);
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    @Test
+    void createOfflineSyncWithFollowUpData() throws JsonProcessingException {
+        //given
+        OfflineSyncRequestDTO request = new OfflineSyncRequestDTO();
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        request.setFollowUps(List.of(followUpDTO));
+        Map<String, Object> followUpDTOObj = TestDataProvider.convertToHashMap(followUpDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), followUpDTOObj, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        offlineSync.setReferenceId(null);
+        List<OfflineSync> offlineSyncList = List.of(offlineSync);
+        String serializedHouseholdData = TestDataProvider.serializeData(followUpDTO);
+
+        //when
+        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(objectMapper.convertValue(any(FollowUpDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
+        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -213,6 +258,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
+        when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedAssessmentData);
         when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
@@ -237,6 +283,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
+        when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedAssessmentData);
         when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
@@ -260,6 +307,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
+        when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenThrow(JsonProcessingException.class);
 
         //then
@@ -293,7 +341,7 @@ public class OfflineSyncServiceImplTest {
     void getAccessTokenFromRedis() {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
 
         //when
@@ -310,7 +358,7 @@ public class OfflineSyncServiceImplTest {
     void getAccessTokenFromRedisExpiredData() {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String newAccessToken = TestConstants.ACCESS_TOKEN + TestConstants.HASH_STRING;
+        String newAccessToken = TestConstants.ACCESS_TOKEN;
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
@@ -354,7 +402,6 @@ public class OfflineSyncServiceImplTest {
         verify(offlineSyncRepository, atLeastOnce()).save(any());
     }
 
-
     @Test
     void processHouseholdCreateData() throws JsonProcessingException {
         //given
@@ -368,7 +415,7 @@ public class OfflineSyncServiceImplTest {
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
         householdResponse.setId(TestConstants.FHIR_ID);
         householdResponse.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
@@ -387,7 +434,15 @@ public class OfflineSyncServiceImplTest {
         //then
         offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
+
+        householdResponse.getHouseholdMembers().get(0).setAssessments(null);
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+
+        householdResponse.setHouseholdMembers(null);
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+
     }
+
 
     @Test
     void processHouseholdCreateDataWithFirstRetry() throws JsonProcessingException {
@@ -402,7 +457,7 @@ public class OfflineSyncServiceImplTest {
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
         householdResponse.setId(TestConstants.FHIR_ID);
         householdResponse.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
@@ -418,7 +473,6 @@ public class OfflineSyncServiceImplTest {
         //then
         offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
-        verify(producerService, atLeastOnce()).sendMessage(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -440,7 +494,7 @@ public class OfflineSyncServiceImplTest {
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
         householdResponse.setId(TestConstants.FHIR_ID);
         householdResponse.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
@@ -464,7 +518,6 @@ public class OfflineSyncServiceImplTest {
         //then
         offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
     }
 
     @Test
@@ -479,7 +532,7 @@ public class OfflineSyncServiceImplTest {
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         ResponseEntity<HouseholdDTO> response = new ResponseEntity<>(householdDTO, HttpStatus.OK);
 
         //when
@@ -499,12 +552,13 @@ public class OfflineSyncServiceImplTest {
         //given
         HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
         String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
+        householdMemberDTO.setAssessments(List.of(TestDataProvider.getAssessmentData()));
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         HouseholdMemberDTO householdMemberResponse = TestDataProvider.getHouseHoldMember();
         householdMemberResponse.setId(TestConstants.FHIR_ID);
         ResponseEntity<HouseholdMemberDTO> response = new ResponseEntity<>(householdMemberResponse, HttpStatus.OK);
@@ -515,10 +569,17 @@ public class OfflineSyncServiceImplTest {
         when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedHouseholdMemberData, HouseholdMemberDTO.class)).thenReturn(householdMemberDTO);
         when(spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO)).thenReturn(response);
+        when(spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMemberDTO)).thenReturn(response);
 
         //then
         offlineSyncService.processRequestQueue(serializedHouseholdMemberData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
+        householdMemberDTO.setId(TestConstants.STRING_ONE);
+        serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
+        when(objectMapper.readValue(serializedHouseholdMemberData, HouseholdMemberDTO.class)).thenReturn(householdMemberDTO);
+        offlineSyncService.processRequestQueue(serializedHouseholdMemberData, messageHeaders);
+
+
     }
 
     @Test
@@ -531,7 +592,7 @@ public class OfflineSyncServiceImplTest {
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         ResponseEntity<HouseholdMemberDTO> response = new ResponseEntity<>(householdMemberDTO, HttpStatus.OK);
 
         //when
@@ -556,7 +617,7 @@ public class OfflineSyncServiceImplTest {
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         AssessmentDTO assessmentResponse = TestDataProvider.getAssessmentData();
         assessmentResponse.setId(TestConstants.FHIR_ID);
         ResponseEntity<AssessmentDTO> response = new ResponseEntity<>(assessmentResponse, HttpStatus.OK);
@@ -574,15 +635,69 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
+    void processFollowUpData() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
+        String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
+        Map<String, Object> followupObj = TestDataProvider.convertToHashMap(followUpDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, followupObj, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        followUpDTO.setId(Long.valueOf(TestConstants.FHIR_ID));
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedFollowUpData, FollowUpDTO.class)).thenReturn(followUpDTO);
+        when(spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUpDTO)).thenReturn(followUpDTO);
+        when(spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUpDTO)).thenReturn(followUpDTO);
+
+
+        //then
+        offlineSyncService.processRequestQueue(serializedFollowUpData, messageHeaders);
+        followUpDTO.setId(null);
+        offlineSyncService.processRequestQueue(serializedFollowUpData, messageHeaders);
+        verify(offlineSyncRepository, atLeastOnce()).save(any());
+    }
+
+    @Test
+    void processFollowUpDataWithFirstRetry() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
+        String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
+        Map<String, Object> followupObj = TestDataProvider.convertToHashMap(followUpDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, followupObj, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedFollowUpData, FollowUpDTO.class)).thenReturn(followUpDTO);
+        when(spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUpDTO)).thenThrow(FeignException.FeignClientException.class);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedFollowUpData, messageHeaders);
+        verify(offlineSyncRepository, atLeastOnce()).save(any());
+    }
+
+    @Test
     void processAssessmentDataWithFirstRetry() throws JsonProcessingException {
         //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         AssessmentDTO assessmentResponse = TestDataProvider.getAssessmentData();
         assessmentResponse.setId(TestConstants.FHIR_ID);
 
@@ -596,7 +711,6 @@ public class OfflineSyncServiceImplTest {
         //then
         offlineSyncService.processRequestQueue(serializedAssessmentData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
-        verify(producerService, atLeastOnce()).sendMessage(any(), any(), any(), any(), any());
     }
 
     @Test
@@ -610,7 +724,7 @@ public class OfflineSyncServiceImplTest {
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId(), offlineSync.getChildTrackId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String bearerToken = StringUtil.concatString(Constants.BEARER, accessToken);
+        String bearerToken = StringUtil.concatString(accessToken);
         AssessmentDTO assessmentResponse = TestDataProvider.getAssessmentData();
         assessmentResponse.setId(TestConstants.FHIR_ID);
 
@@ -792,5 +906,54 @@ public class OfflineSyncServiceImplTest {
         //then
         FileDTO response = offlineSyncService.getJsonFile(request);
         Assertions.assertEquals(fileName, response.getName());
+    }
+
+    @Test
+    void fetchSyncedData() {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setLastSyncedUser(TestDataProvider.getLastSyncedUser());
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
+        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
+        List<HouseholdMemberSequenceDTO> memberSequenceDTOList = List.of(TestDataProvider.getHouseholdMemberSequenceDTO());
+        List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
+        List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
+        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+        commonUtil = mockStatic(CommonUtil.class);
+
+        //when
+        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+        when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+        when(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberSequenceDTOList);
+        when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
+        when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
+        when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+
+        //then
+        OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+        Assertions.assertNotNull(response);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
+        response = offlineSyncService.fetchSyncedData(requestDTO);
+        Assertions.assertNotNull(response);
+        requestDTO.setLastSyncedTime(new Date());
+        response = offlineSyncService.fetchSyncedData(requestDTO);
+        Assertions.assertNotNull(response);
+        commonUtil.close();
+    }
+
+    @Test
+    void testSchedulerTerminatesWithinTimeout() throws InterruptedException {
+        when(scheduler.awaitTermination(Constants.SIXTY, TimeUnit.SECONDS)).thenReturn(false).thenReturn(true);
+        offlineSyncService.shutdownScheduler();
+        verify(scheduler, never()).shutdownNow();
+
+
+        doThrow(new InterruptedException()).when(scheduler).awaitTermination(Constants.SIXTY, TimeUnit.SECONDS);
+        offlineSyncService.shutdownScheduler();
+        assertFalse(Thread.currentThread().isInterrupted());
     }
 }

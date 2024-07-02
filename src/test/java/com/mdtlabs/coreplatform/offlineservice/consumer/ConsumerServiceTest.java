@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.consumer;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
@@ -17,6 +18,8 @@ import java.util.ArrayList;
 import java.util.HashMap;
 
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -45,6 +48,9 @@ public class ConsumerServiceTest {
         //then
         consumerService.loadMessagesFromRequestQueue(serializedData, messageHeaders);
         verify(offlineSyncService, atLeastOnce()).processRequestQueue(serializedData, messageHeaders);
+        doThrow(new RuntimeException(TestConstants.EXCEPTION)).when(offlineSyncService).processRequestQueue(serializedData, messageHeaders);
+        consumerService.loadMessagesFromRequestQueue(serializedData, messageHeaders);
+        verify(offlineSyncService, times(2)).processRequestQueue(serializedData, messageHeaders);
     }
 
     @Test
@@ -56,6 +62,9 @@ public class ConsumerServiceTest {
         //then
         consumerService.loadMessagesFromResponseQueue(serializedData, messageHeaders);
         verify(offlineSyncService, atLeastOnce()).processResponseQueue(serializedData, messageHeaders);
+        doThrow(new RuntimeException(TestConstants.EXCEPTION)).when(offlineSyncService).processResponseQueue(serializedData, messageHeaders);
+        consumerService.loadMessagesFromResponseQueue(serializedData, messageHeaders);
+        verify(offlineSyncService, times(2)).processResponseQueue(serializedData, messageHeaders);
     }
 
 }

@@ -38,5 +38,18 @@ public class TestConstants {
     public static final String QUEUE_URL= "requestQueue";
     public static final String GROUP_ID= "groupId";
     public static final String DEDUPLICATION_ID= "deduplicationId";
+    public static final String TOKEN = "token";
+    public static final String CLIENT = "client";
+    public static final String EXCEPTION = "Test exception";
+    public static final String READ_TIME_OUT =  "readTimeOut";
+    public static final String CONNECTION_TIME_OUT =  "connectionTimeOut";
+    public static final String IS_SMART_ANC = "isSmartAnc";
+    public static final String STRING_ONE = "1";
+    public static final int INT_ONE = 1;
+    public static final int INT_ZERO = 0;
+    public static final String REFERRED = "Referred";
+    public static final String MALARIA = "Malaria";
+    public static final String ON_TREATMENT = "OnTreatment";
+
 
 }

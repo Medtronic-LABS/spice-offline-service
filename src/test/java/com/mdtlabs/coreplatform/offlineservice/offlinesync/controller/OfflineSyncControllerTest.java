@@ -11,6 +11,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import jakarta.servlet.http.HttpServletResponse;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.http.HttpStatus;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
@@ -23,9 +25,12 @@ import org.mockito.quality.Strictness;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import java.io.IOException;
 import java.util.List;
 
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -43,6 +48,9 @@ public class OfflineSyncControllerTest {
 
     @Mock
     OfflineSyncService offlineSyncService;
+
+    @Mock
+    private ObjectMapper objectMapper;
 
     @Test
     void createOfflineSync() {
@@ -107,5 +115,17 @@ public class OfflineSyncControllerTest {
         //then
         InputStreamResource actualResponse = offlineSyncController.getFile(httpServletResponse, request);
         Assertions.assertNotNull(actualResponse);
+    }
+
+    @Test
+    void fetchSyncedData() throws IOException {
+        //given
+        RequestDTO request = new RequestDTO();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        HttpServletResponse httpServletResponse = new MockHttpServletResponse();
+
+        //then
+        offlineSyncController.fetchSyncedData(httpServletResponse, request);
+        verify(offlineSyncService, atLeastOnce()).fetchSyncedData(request);
     }
 }

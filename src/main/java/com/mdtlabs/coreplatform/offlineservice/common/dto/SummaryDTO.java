@@ -1,8 +1,8 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import lombok.Data;
-
 import java.util.Date;
+
+import lombok.Data;
 
 /**
  * <p>
@@ -24,4 +24,11 @@ public class SummaryDTO {
 
     private Boolean isTakenToClinic;
 
+    private String malnutritionCondition;
+
+    private String coughCondition;
+
+    private String feverCondition;
+
+    private String diarrheaCondition;
 }

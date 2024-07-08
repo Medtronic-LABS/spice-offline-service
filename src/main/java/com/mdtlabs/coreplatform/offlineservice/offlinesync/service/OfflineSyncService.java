@@ -9,6 +9,8 @@ import org.springframework.messaging.MessageHeaders;
 
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 
+import java.util.concurrent.ExecutionException;
+
 public interface OfflineSyncService {
 
     /**
@@ -63,6 +65,6 @@ public interface OfflineSyncService {
      * @param request - Request DTO
      * @return - synced data response
      */
-    public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request);
+    public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) throws ExecutionException, InterruptedException;
 
 }

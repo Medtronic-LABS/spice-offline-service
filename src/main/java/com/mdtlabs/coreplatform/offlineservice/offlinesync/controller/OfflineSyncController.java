@@ -26,6 +26,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncSe
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPOutputStream;
 
 
@@ -106,7 +107,7 @@ public class OfflineSyncController {
      * @return - Success message of synced data
      */
     @PostMapping("/fetch-synced-data")
-    public void fetchSyncedData(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+    public void fetchSyncedData(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException, ExecutionException, InterruptedException {
         OfflineSyncResponseDTO data = offlineSyncService.fetchSyncedData(request);
         response.setHeader(Constants.CONTENT_ENCODING_HEADER, Constants.GZIP);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);

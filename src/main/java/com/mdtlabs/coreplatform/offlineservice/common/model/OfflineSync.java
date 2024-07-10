@@ -12,6 +12,7 @@ import lombok.Data;
 import org.hibernate.annotations.Type;
 
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 
@@ -32,6 +33,9 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.REQUEST_ID)
     private String requestId;
 
+    @Column(name = FieldConstants.REQUEST_TIME)
+    private Date requestTime;
+
     @Column(name = FieldConstants.REFERENCE_ID)
     private String referenceId;
 
@@ -46,6 +50,9 @@ public class OfflineSync extends BaseEntity {
 
     @Column(name = FieldConstants.ERROR_MESSAGE)
     private String errorMessage;
+
+    @Column(name = FieldConstants.APP_VERSION)
+    private String appVersion;
 
     @Transient
     private List<Long> childTrackId = new ArrayList<>();

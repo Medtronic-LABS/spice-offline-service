@@ -58,6 +58,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.Date;
@@ -909,7 +910,7 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void fetchSyncedData() {
+    void fetchSyncedData() throws ExecutionException, InterruptedException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
         RequestDTO requestDTO = new RequestDTO();

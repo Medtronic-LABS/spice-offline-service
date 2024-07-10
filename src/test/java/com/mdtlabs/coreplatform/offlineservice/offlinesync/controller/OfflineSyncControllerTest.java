@@ -27,6 +27,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.concurrent.ExecutionException;
 
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
@@ -118,7 +119,7 @@ public class OfflineSyncControllerTest {
     }
 
     @Test
-    void fetchSyncedData() throws IOException {
+    void fetchSyncedData() throws IOException, ExecutionException, InterruptedException {
         //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);

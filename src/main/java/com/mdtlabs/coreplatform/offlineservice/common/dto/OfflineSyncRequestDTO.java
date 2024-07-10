@@ -27,4 +27,8 @@ public class OfflineSyncRequestDTO {
 
     private String requestId;
 
+    private String appVersionName;
+
+    private String appVersionCode;
+
 }

@@ -57,6 +57,8 @@ public class FollowUpDTO implements Serializable {
 
     private String villageId;
 
+    private Long calledAt;
+
     private ProvenanceDTO provenance;
 
 }

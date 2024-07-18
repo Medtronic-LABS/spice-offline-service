@@ -17,7 +17,6 @@ public class Constants {
     public static final String IN_PROGRESS = "InProgress";
     public static final int ONE = 1;
     public static final String FIELD_TRACE_ID = "traceID";
-    public static final String FIELD_CHILD_TRACE_ID = "childTraceID";
     public static final int ZERO = 0;
     public static final int BUFFER_SIZE = 1024;
     public static final String HASH_ALGORITHM_SHA_256 = "SHA-256";
@@ -37,6 +36,7 @@ public class Constants {
     public static final String HOUSEHOLD = "Household";
     public static final String HOUSEHOLD_MEMBER = "HouseholdMember";
     public static final String ASSESSMENT = "Assessment";
+    public static final String MEMBER_ASSESSMENT_FOLLOW_UP = "MemberAssessmentFollowUp";
     public static final String FOLLOW_UP = "FollowUp";
     public static final String IDS = "ids";
     public static final String COMMA = ",";

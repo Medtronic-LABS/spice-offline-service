@@ -39,6 +39,8 @@ public class RequestDTO {
 
     private UserDTO lastSyncedUser;
 
+    private String appVersionName;
+
     private ProvenanceDTO provenance;
 
 }

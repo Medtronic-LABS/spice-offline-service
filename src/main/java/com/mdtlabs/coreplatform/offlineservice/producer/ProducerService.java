@@ -19,10 +19,9 @@ public class ProducerService {
     private SqsTemplate sqsTemplate;
 
     public void sendMessage(String messageBody, String messageGroupId,
-                                           Map<String, Object> messageAttributes,
-                                           String messageDuplicationId, String requestQueueURL) {
+                            Map<String, Object> messageAttributes, String requestQueueURL) {
         sqsTemplate.send(sqsSendOptions -> sqsSendOptions.queue(requestQueueURL).payload(messageBody)
-                .messageDeduplicationId(messageDuplicationId).messageGroupId(messageGroupId)
+                .messageGroupId(messageGroupId)
                 .headers(messageAttributes));
     }
 

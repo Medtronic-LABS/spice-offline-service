@@ -143,17 +143,12 @@ public class TestDataProvider {
      * Get message headers For Test Data
      *
      * @param trackId      - Track ID
-     * @param childTraceId - child Track ID
      * @return MessageHeaders
      */
-    public static MessageHeaders getMessageHeader(Long trackId, List<Long> childTraceId) {
+    public static MessageHeaders getMessageHeader(Long trackId) {
         Map<String, Object> headerParams = new HashMap<>();
-        headerParams.put(Constants.FIELD_CHILD_TRACE_ID, !childTraceId.isEmpty() ?
-                String.join(Constants.COMMA, childTraceId.stream().map(id -> id.toString()).toList())
-                : String.valueOf(Constants.ZERO));
         headerParams.put(Constants.FIELD_TRACE_ID, trackId);
         headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, TestConstants.ONE);
-        headerParams.put(Constants.FIELD_MESSAGE_DEDUPLICATION_ID, TestConstants.HASH_STRING);
         return new MessageHeaders(headerParams);
     }
 

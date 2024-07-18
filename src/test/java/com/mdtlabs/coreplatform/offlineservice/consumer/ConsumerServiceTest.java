@@ -42,7 +42,7 @@ public class ConsumerServiceTest {
     @Test
     void loadMessagesFromRequestQueue() throws JsonProcessingException {
         //given
-        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE, new ArrayList<>());
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE);
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
 
         //then
@@ -56,7 +56,7 @@ public class ConsumerServiceTest {
     @Test
     void loadMessagesFromResponseQueue() throws JsonProcessingException {
         //given
-        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE, new ArrayList<>());
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE);
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
 
         //then

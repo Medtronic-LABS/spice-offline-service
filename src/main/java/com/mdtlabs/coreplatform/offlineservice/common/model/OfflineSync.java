@@ -54,7 +54,4 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.APP_VERSION)
     private String appVersion;
 
-    @Transient
-    private List<Long> childTrackId = new ArrayList<>();
-
 }

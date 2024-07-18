@@ -36,4 +36,6 @@ public class AssessmentDTO {
 
     private String villageId;
 
+    private long updatedAt;
+
 }

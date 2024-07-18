@@ -54,7 +54,7 @@ public class ProducerServiceTest {
 
         //then
         producerService.sendMessage(serializedData, TestConstants.GROUP_ID,
-                messageAttributes, TestConstants.DEDUPLICATION_ID, TestConstants.QUEUE_URL);
+                messageAttributes, TestConstants.QUEUE_URL);
         verify(sqsTemplate, atLeastOnce()).send(any());
     }
 
@@ -64,7 +64,7 @@ public class ProducerServiceTest {
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Message<String> message = MessageBuilder
                 .withPayload(serializedData)
-                .copyHeaders(TestDataProvider.getMessageHeader(TestConstants.ONE, new ArrayList<>()))
+                .copyHeaders(TestDataProvider.getMessageHeader(TestConstants.ONE))
                 .build();
         List<Message<String>> messageEntries = List.of(message);
 

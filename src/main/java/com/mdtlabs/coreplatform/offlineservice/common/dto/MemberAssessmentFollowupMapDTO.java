@@ -4,7 +4,6 @@ import lombok.Data;
 
 import java.io.Serializable;
 import java.util.ArrayList;
-import java.util.Date;
 import java.util.List;
 
 /**
@@ -12,10 +11,10 @@ import java.util.List;
  * This is a DTO class for HouseholdMember entity.
  * </p>
  *
- * @author Gopinath Created on Feb 14, 2024.
+ * @author Praveen Created on July 22, 2024.
  */
 @Data
-public class MemberAssessmentFollowupDTO implements Serializable {
+public class MemberAssessmentFollowupMapDTO implements Serializable {
 
     private String householdMemberId;
 

@@ -36,7 +36,8 @@ public class Constants {
     public static final String HOUSEHOLD = "Household";
     public static final String HOUSEHOLD_MEMBER = "HouseholdMember";
     public static final String ASSESSMENT = "Assessment";
-    public static final String MEMBER_ASSESSMENT_FOLLOW_UP = "MemberAssessmentFollowUp";
+    public static final String MEMBER_ASSESSMENT_FOLLOW_UP_MAP = "MemberAssessmentFollowUpMap";
+    public static final String HOUSEHOLD_MEMBER_MAP = "HouseholdMemberMap";
     public static final String FOLLOW_UP = "FollowUp";
     public static final String IDS = "ids";
     public static final String COMMA = ",";

@@ -50,6 +50,10 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String motherPatientId;
 
+    private String version;
+
+    private Date lastUpdated;
+
     private ProvenanceDTO provenance;
 
     private Boolean isPregnant;

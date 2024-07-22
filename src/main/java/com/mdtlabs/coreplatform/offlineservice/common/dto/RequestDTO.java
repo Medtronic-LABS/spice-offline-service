@@ -35,9 +35,9 @@ public class RequestDTO {
 
     private boolean isDataRequired;
 
-    private Date lastSyncedTime;
+    private Date currentSyncTime;
 
-    private UserDTO lastSyncedUser;
+    private Date lastSyncTime;
 
     private String appVersionName;
 

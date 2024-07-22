@@ -233,16 +233,6 @@ public class TestDataProvider {
         return followUpDetailDTOS;
     }
 
-    /**
-     * Get getLastSyncedUser for TestData
-     *
-     * @return getLastSyncedUser data
-     */
-    public static UserDTO getLastSyncedUser() {
-        UserDTO userDTO = new UserDTO();
-        userDTO.setFhirId(TestConstants.STRING_ONE);
-        return userDTO;
-    }
 
     /**
      * Get HouseholdMemberSequenceDTO Member for TestData

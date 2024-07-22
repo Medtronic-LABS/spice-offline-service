@@ -909,7 +909,6 @@ public class OfflineSyncServiceImplTest {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
         RequestDTO requestDTO = new RequestDTO();
-        requestDTO.setLastSyncedUser(TestDataProvider.getLastSyncedUser());
         requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
         List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
         List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
@@ -935,7 +934,7 @@ public class OfflineSyncServiceImplTest {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
         response = offlineSyncService.fetchSyncedData(requestDTO);
         Assertions.assertNotNull(response);
-        requestDTO.setLastSyncedTime(new Date());
+        requestDTO.setLastSyncTime(new Date());
         response = offlineSyncService.fetchSyncedData(requestDTO);
         Assertions.assertNotNull(response);
         commonUtil.close();

@@ -41,8 +41,8 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -551,16 +551,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private void processMemberAssessmentFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         Logger.logInfo("Push member assessment followup to fhir server");
         MemberAssessmentFollowupDTO memberAssessmentFollowup = objectMapper.readValue(data, MemberAssessmentFollowupDTO.class);
-        if (Objects.nonNull(memberAssessmentFollowup.getAssessments()) && !memberAssessmentFollowup.getAssessments().isEmpty()) {
-            processMultipleAssessments(memberAssessmentFollowup.getAssessments(), offlineSync.getRequestId(),
-                    offlineSync.getAppVersion(), offlineSync.getCreatedBy());
-        }
         if (Objects.nonNull(memberAssessmentFollowup.getFollowUps()) && !memberAssessmentFollowup.getFollowUps().isEmpty()) {
             processMultipleFollowUps(memberAssessmentFollowup.getFollowUps(), offlineSync.getRequestId(),
                     offlineSync.getAppVersion(), offlineSync.getCreatedBy());
         }
+        if (Objects.nonNull(memberAssessmentFollowup.getAssessments()) && !memberAssessmentFollowup.getAssessments().isEmpty()) {
+            processMultipleAssessments(memberAssessmentFollowup.getAssessments(), offlineSync.getRequestId(),
+                    offlineSync.getAppVersion(), offlineSync.getCreatedBy());
+        }
+        memberAssessmentFollowup.setFollowUps(null);
+        memberAssessmentFollowup.setAssessments(null);
+        offlineSync.setRequestData(objectMapper.convertValue(memberAssessmentFollowup, new TypeReference<>() {
+        }));
+        offlineSync.setReferenceId(memberAssessmentFollowup.getHouseholdMemberId());
     }
-
 
     /**
      * Process multiple assessments.
@@ -763,6 +767,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         logUserSyncStatus(request);
         String authToken = CommonUtil.getAuthToken();
         String client = CommonUtil.getClient();
+        request.setCurrentSyncTime(new Date());
         ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
         CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                 client, request), executor);
@@ -805,6 +810,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
         }).get();
         executor.shutdown();
+        offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
         return offlineSyncResponse;
     }
 
@@ -816,7 +822,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private void logUserSyncStatus(RequestDTO request) {
         OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
         offlineSyncLog.setUserId(request.getUserId());
-        offlineSyncLog.setLastSyncTime(request.getLastSyncedTime());
+        offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
         offlineSyncLog.setAppVersion(request.getAppVersionName());
         offlineSyncLogRepository.save(offlineSyncLog);
     }

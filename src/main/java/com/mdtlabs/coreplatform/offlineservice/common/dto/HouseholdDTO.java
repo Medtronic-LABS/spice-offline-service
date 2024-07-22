@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import java.io.Serializable;
+import java.util.Date;
 import java.util.List;
 
 import lombok.Data;
@@ -43,6 +44,10 @@ public class HouseholdDTO implements Serializable {
     private List<HouseholdMemberDTO> householdMembers;
 
     private String type;
+
+    private String version;
+
+    private Date lastUpdated;
 
     private ProvenanceDTO provenance;
 

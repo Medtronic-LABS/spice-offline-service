@@ -49,6 +49,8 @@ public class FollowUpDTO implements Serializable {
 
     private AppointmentType type;
 
+    private Boolean isWrongNumber;
+
     private Date nextVisitDate;
 
     private Date encounterDate;

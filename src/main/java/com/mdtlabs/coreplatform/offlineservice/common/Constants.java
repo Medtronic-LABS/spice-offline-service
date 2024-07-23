@@ -24,7 +24,7 @@ public class Constants {
     public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
     public static final String SUCCESS = "Success";
     public static final long THREE = 3;
-    public static final String OFFLINE_STATUS_FAILED = "Failed";
+    public static final String FAILED = "Failed";
     public static final String FILE_EXTENSION_JSON = ".json";
     public static final String FIELD_MESSAGE_DEDUPLICATION_ID = "MessageDeduplicationId";
     public static final String CLIENT= "admin";

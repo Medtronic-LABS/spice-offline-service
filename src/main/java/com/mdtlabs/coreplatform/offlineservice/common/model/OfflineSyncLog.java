@@ -3,12 +3,15 @@ package com.mdtlabs.coreplatform.offlineservice.common.model;
 import com.mdtlabs.coreplatform.commonservice.common.FieldConstants;
 import com.mdtlabs.coreplatform.commonservice.common.TableConstants;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
+import com.vladmihalcea.hibernate.type.json.JsonBinaryType;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Data;
+import org.hibernate.annotations.Type;
 
 import java.util.Date;
+import java.util.Map;
 
 /**
  * <p>
@@ -24,11 +27,21 @@ public class OfflineSyncLog extends BaseEntity {
 
     private static final long serialVersionUID = 1L;
 
+    @Column(name = FieldConstants.REQUEST_DATA, columnDefinition = "jsonb")
+    @Type(value = JsonBinaryType.class)
+    private Map<String, Object> requestData;
+
     @Column(name = FieldConstants.USER_ID)
     private Long userId;
 
     @Column(name = FieldConstants.APP_VERSION)
     private String appVersion;
+
+    @Column(name = FieldConstants.STATUS)
+    private String status;
+
+    @Column(name = FieldConstants.ERROR_MESSAGE)
+    private String errorMessage;
 
     @Column(name = FieldConstants.LAST_SYNC_TIME)
     private Date lastSyncTime;

@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -442,7 +443,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             Logger.logError("Error while processing request queue", errorMessage);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
-                offlineSync.setStatus(Constants.OFFLINE_STATUS_FAILED);
+                offlineSync.setStatus(Constants.FAILED);
                 offlineSyncRepository.save(offlineSync);
             } else {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
@@ -609,7 +610,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructMemberData(householdMembers, requestId, appVersion, userId));
         offlineSyncs.forEach(offlineSync -> {
             try {
-                processMemberData(objectMapper.writeValueAsString(offlineSync.getRequestData()), offlineSync);
+                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.HOUSEHOLD_MEMBER, offlineSync);
                 offlineSync.setStatus(Constants.SUCCESS);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
@@ -631,7 +632,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructAssessmentData(assessments, requestId, appVersion, userId));
         offlineSyncs.forEach(offlineSync -> {
             try {
-                processAssessmentData(objectMapper.writeValueAsString(offlineSync.getRequestData()), offlineSync);
+                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.ASSESSMENT, offlineSync);
                 offlineSync.setStatus(Constants.SUCCESS);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
@@ -653,7 +654,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructFollowUpData(followUps, requestId, appVersion, userId));
         offlineSyncs.forEach(offlineSync -> {
             try {
-                processFollowUpData(objectMapper.writeValueAsString(offlineSync.getRequestData()), offlineSync);
+                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.FOLLOW_UP, offlineSync);
                 offlineSync.setStatus(Constants.SUCCESS);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
@@ -663,35 +664,63 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * Process member data.
+     * Process member, assessment, followup.
      *
-     * @param data        - household member data
+     * @param data        - household member / assessment / followup data
+     * @param type        - type of the data
      * @param offlineSync - offline sync
+     * @
      */
-    private void processMemberData(String data, OfflineSync offlineSync) {
+    private void processMemberAssessmentFollowup(String data, String type, OfflineSync offlineSync) {
         try {
-            Logger.logInfo(StringUtil.concatString("Processing Member - ", String.valueOf(offlineSync.getId()),
-                    " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
-            HouseholdMemberDTO householdMember = objectMapper.readValue(data, HouseholdMemberDTO.class);
-            String bearerToken = getAccessToken();
-            HouseholdMemberDTO householdMemberResponse = Objects.isNull(householdMember.getId()) ?
-                    spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody() :
-                    spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
-            offlineSync.setFhirId(householdMemberResponse.getId());
+            if (Constants.HOUSEHOLD_MEMBER.equals(type)) {
+                processMemberData(data, offlineSync);
+            } else if (Constants.FOLLOW_UP.equals(type)) {
+                processFollowUpData(data, offlineSync);
+            } else if (Constants.ASSESSMENT.equals(type)) {
+                processAssessmentData(data, offlineSync);
+            }
         } catch (Exception e) {
             String errorMessage = e instanceof FeignException.FeignClientException ?
                     ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
-            Logger.logError("Error while processing member request", errorMessage);
+            Logger.logError(StringUtil.concatString("Error while processing request ", type), errorMessage);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
-                offlineSync.setStatus(Constants.OFFLINE_STATUS_FAILED);
+                offlineSync.setStatus(Constants.FAILED);
                 offlineSyncRepository.save(offlineSync);
             } else {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
                 offlineSync.setRetryAttempts(retryAttempts);
                 offlineSyncRepository.save(offlineSync);
-                processMemberData(data, offlineSync);
+                processMemberAssessmentFollowup(data, type, offlineSync);
             }
+        }
+    }
+
+    /**
+     * Process member data.
+     *
+     * @param data        - household member data
+     * @param offlineSync - offline sync
+     */
+    private void processMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo(StringUtil.concatString("Processing Member - ", String.valueOf(offlineSync.getId()),
+                " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
+        HouseholdMemberDTO householdMember = objectMapper.readValue(data, HouseholdMemberDTO.class);
+        String bearerToken = getAccessToken();
+        HouseholdMemberDTO householdMemberResponse = Objects.isNull(householdMember.getId()) ?
+                spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody() :
+                spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
+        offlineSync.setFhirId(householdMemberResponse.getId());
+        if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
+            householdMember.getAssessments().forEach(assessment -> {
+                assessment.getEncounter().setMemberId(offlineSync.getFhirId());
+            });
+            processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
+                    offlineSync.getAppVersion(), offlineSync.getCreatedBy());
+            householdMember.setAssessments(null);
+            offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
+            }));
         }
     }
 
@@ -701,29 +730,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - assessment data
      * @param offlineSync - offline sync
      */
-    private void processAssessmentData(String data, OfflineSync offlineSync) {
-        try {
-            Logger.logInfo(StringUtil.concatString("Processing Assessment - ", String.valueOf(offlineSync.getId()),
-                    " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
-            AssessmentDTO assessment = objectMapper.readValue(data, AssessmentDTO.class);
-            String bearerToken = getAccessToken();
-            AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
-            offlineSync.setFhirId(assessmentResponse.getId());
-        } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException ?
-                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
-            Logger.logError("Error while processing assessment request", errorMessage);
-            offlineSync.setErrorMessage(errorMessage);
-            if (Constants.THREE <= offlineSync.getRetryAttempts()) {
-                offlineSync.setStatus(Constants.OFFLINE_STATUS_FAILED);
-                offlineSyncRepository.save(offlineSync);
-            } else {
-                int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
-                offlineSync.setRetryAttempts(retryAttempts);
-                offlineSyncRepository.save(offlineSync);
-                processAssessmentData(data, offlineSync);
-            }
-        }
+    private void processAssessmentData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo(StringUtil.concatString("Processing Assessment - ", String.valueOf(offlineSync.getId()),
+                " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
+        AssessmentDTO assessment = objectMapper.readValue(data, AssessmentDTO.class);
+        String bearerToken = getAccessToken();
+        AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
+        offlineSync.setFhirId(assessmentResponse.getId());
     }
 
     /**
@@ -732,31 +745,15 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - followup data
      * @param offlineSync - offline sync
      */
-    private void processFollowUpData(String data, OfflineSync offlineSync) {
-        try {
-            Logger.logInfo(StringUtil.concatString("Processing followup - ", String.valueOf(offlineSync.getId()),
-                    " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
-            FollowUpDTO followUp = objectMapper.readValue(data, FollowUpDTO.class);
-            String bearerToken = getAccessToken();
-            FollowUpDTO followUpResponse = Objects.isNull(followUp.getId()) ?
-                    spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
-                    spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
-            offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
-        } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException ?
-                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
-            Logger.logError("Error while processing followup request", errorMessage);
-            offlineSync.setErrorMessage(errorMessage);
-            if (Constants.THREE <= offlineSync.getRetryAttempts()) {
-                offlineSync.setStatus(Constants.OFFLINE_STATUS_FAILED);
-                offlineSyncRepository.save(offlineSync);
-            } else {
-                int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
-                offlineSync.setRetryAttempts(retryAttempts);
-                offlineSyncRepository.save(offlineSync);
-                processFollowUpData(data, offlineSync);
-            }
-        }
+    private void processFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo(StringUtil.concatString("Processing followup - ", String.valueOf(offlineSync.getId()),
+                " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
+        FollowUpDTO followUp = objectMapper.readValue(data, FollowUpDTO.class);
+        String bearerToken = getAccessToken();
+        FollowUpDTO followUpResponse = Objects.isNull(followUp.getId()) ?
+                spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
+                spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
+        offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
     }
 
     /**
@@ -803,7 +800,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setStatus(Constants.SUCCESS);
         } catch (Exception e) {
             Logger.logInfo(e.getMessage());
-            offlineSync.setStatus(Constants.OFFLINE_STATUS_FAILED);
+            offlineSync.setStatus(Constants.FAILED);
             offlineSync.setErrorMessage(e.getMessage());
         } finally {
             offlineSyncRepository.save(offlineSync);
@@ -846,55 +843,63 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * {@inheritDoc}
      */
-    public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) throws ExecutionException, InterruptedException {
+    public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) {
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
-        logUserSyncStatus(request);
-        String authToken = CommonUtil.getAuthToken();
-        String client = CommonUtil.getClient();
-        request.setCurrentSyncTime(new Date());
-        ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
-        CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
-                client, request), executor);
-        CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
-                client, request), executor);
-        CompletableFuture<List<HouseholdSequenceDTO>> householdSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdSequenceByVillages(authToken,
-                client, request), executor);
-        CompletableFuture<List<HouseholdMemberSequenceDTO>> householdMemberSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(authToken,
-                client, request), executor);
-        CompletableFuture<List<PregnancyInfo>> pregnancyInfos = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken,
-                client, request), executor);
-        CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
-                client, request), executor);
-        CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpCriteria(authToken,
-                client, request), executor);
-        CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
-        if (Boolean.TRUE.equals(isSmartAnc)) {
-            ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
+        OfflineSyncLog offlineSyncLog = logUserSyncStatus(request);
+        try {
+            String authToken = CommonUtil.getAuthToken();
+            String client = CommonUtil.getClient();
+            request.setCurrentSyncTime(new Date());
+            ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
+            CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                     client, request), executor);
-        }
-        CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, followUpCriteria, ancResults);
-        CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
-        allOf.thenRun(() -> {
-            try {
-                offlineSyncResponse.setHouseholds(households.get());
-                offlineSyncResponse.setMembers(members.get());
-                offlineSyncResponse.setHouseholdSequence(householdSequences.get());
-                offlineSyncResponse.setHouseholdMemberSequence(householdMemberSequences.get());
-                offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
-                offlineSyncResponse.setFollowUps(followUps.get());
-                offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
-                if (Boolean.TRUE.equals(isSmartAnc)) {
-                    offlineSyncResponse.setAncResults(finalAncResults.get());
-                }
-
-            } catch (InterruptedException | ExecutionException e) {
-                Logger.logInfo(e.getMessage());
-                Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
-                throw new ServicesException(1006);
+            CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
+                    client, request), executor);
+            CompletableFuture<List<HouseholdSequenceDTO>> householdSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdSequenceByVillages(authToken,
+                    client, request), executor);
+            CompletableFuture<List<HouseholdMemberSequenceDTO>> householdMemberSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(authToken,
+                    client, request), executor);
+            CompletableFuture<List<PregnancyInfo>> pregnancyInfos = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken,
+                    client, request), executor);
+            CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
+                    client, request), executor);
+            CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpCriteria(authToken,
+                    client, request), executor);
+            CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
+            if (Boolean.TRUE.equals(isSmartAnc)) {
+                ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
+                        client, request), executor);
             }
-        }).get();
-        executor.shutdown();
-        offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
+            CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, followUpCriteria, ancResults);
+            CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
+            allOf.thenRun(() -> {
+                try {
+                    offlineSyncResponse.setHouseholds(households.get());
+                    offlineSyncResponse.setMembers(members.get());
+                    offlineSyncResponse.setHouseholdSequence(householdSequences.get());
+                    offlineSyncResponse.setHouseholdMemberSequence(householdMemberSequences.get());
+                    offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
+                    offlineSyncResponse.setFollowUps(followUps.get());
+                    offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+                    if (Boolean.TRUE.equals(isSmartAnc)) {
+                        offlineSyncResponse.setAncResults(finalAncResults.get());
+                    }
+
+                } catch (InterruptedException | ExecutionException e) {
+                    throw new ServicesException(1006, e.getMessage());
+                }
+            }).get();
+            executor.shutdown();
+            offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+        } catch (Exception e) {
+            offlineSyncLog.setStatus(Constants.FAILED);
+            offlineSyncLog.setErrorMessage(e.getMessage());
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            throw new ServicesException(1006, e.getMessage());
+        } finally {
+            offlineSyncLogRepository.save(offlineSyncLog);
+        }
         return offlineSyncResponse;
     }
 
@@ -902,12 +907,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * This method is used to log the user sync status
      *
      * @param request - Request DTO
+     * @return offline sync log
      */
-    private void logUserSyncStatus(RequestDTO request) {
+    private OfflineSyncLog logUserSyncStatus(RequestDTO request) {
+        ObjectMapper objectMapper = new ObjectMapper();
+        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
         OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
         offlineSyncLog.setUserId(request.getUserId());
         offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
+        offlineSyncLog.setStatus(Constants.IN_PROGRESS);
         offlineSyncLog.setAppVersion(request.getAppVersionName());
-        offlineSyncLogRepository.save(offlineSyncLog);
+        offlineSyncLog.setRequestData(objectMapper.convertValue(request, new TypeReference<>() {
+        }));
+        return offlineSyncLogRepository.save(offlineSyncLog);
     }
 }

@@ -737,6 +737,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String bearerToken = getAccessToken();
         AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
         offlineSync.setFhirId(assessmentResponse.getId());
+        offlineSync.setReferenceId(assessment.getReferenceId());
     }
 
     /**

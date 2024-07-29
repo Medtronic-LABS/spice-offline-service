@@ -490,7 +490,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             default:
                 break;
         }
-        offlineSync.setStatus(Constants.SUCCESS);
         offlineSyncRepository.save(offlineSync);
     }
 
@@ -508,6 +507,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, household).getBody() :
                 spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, household).getBody();
         offlineSync.setFhirId(householdResponse.getId());
+        offlineSync.setStatus(Constants.SUCCESS);
         if (Objects.nonNull(household.getHouseholdMembers())) {
             updateHouseholdMemberData(household.getHouseholdMembers(), householdResponse, offlineSync);
         }
@@ -571,6 +571,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         householdMemberMap.setHouseholdMembers(null);
         offlineSync.setRequestData(objectMapper.convertValue(householdMemberMap, new TypeReference<>() {
         }));
+        offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setReferenceId(householdMemberMap.getHouseholdId());
     }
 
@@ -595,6 +596,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         memberAssessmentFollowup.setAssessments(null);
         offlineSync.setRequestData(objectMapper.convertValue(memberAssessmentFollowup, new TypeReference<>() {
         }));
+        offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setReferenceId(memberAssessmentFollowup.getHouseholdMemberId());
     }
 
@@ -611,7 +613,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSyncs.forEach(offlineSync -> {
             try {
                 processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.HOUSEHOLD_MEMBER, offlineSync);
-                offlineSync.setStatus(Constants.SUCCESS);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
                 Logger.logError("Error while processing member request", e.getMessage());
@@ -633,7 +634,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSyncs.forEach(offlineSync -> {
             try {
                 processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.ASSESSMENT, offlineSync);
-                offlineSync.setStatus(Constants.SUCCESS);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
                 Logger.logError("Error while processing assessment request", e.getMessage());
@@ -655,7 +655,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSyncs.forEach(offlineSync -> {
             try {
                 processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.FOLLOW_UP, offlineSync);
-                offlineSync.setStatus(Constants.SUCCESS);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
                 Logger.logError("Error while processing followup request", e.getMessage());
@@ -712,6 +711,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody() :
                 spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
+        offlineSync.setStatus(Constants.SUCCESS);
         if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
             householdMember.getAssessments().forEach(assessment -> {
                 assessment.getEncounter().setMemberId(offlineSync.getFhirId());
@@ -737,6 +737,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String bearerToken = getAccessToken();
         AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
         offlineSync.setFhirId(assessmentResponse.getId());
+        offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setReferenceId(assessment.getReferenceId());
     }
 
@@ -754,6 +755,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         FollowUpDTO followUpResponse = Objects.isNull(followUp.getId()) ?
                 spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
                 spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
+        offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
     }
 

@@ -18,20 +18,12 @@ import com.amazonaws.services.s3.AmazonS3ClientBuilder;
  */
 @Configuration
 public class AwsS3Config {
-    @Value("${cloud.aws.credentials.access-key}")
-    private String awsAccessKeyId;
-
-    @Value("${cloud.aws.credentials.secret-key}")
-    private String awsSecretKeyId;
 
     @Value("${cloud.aws.region.static}")
     private String awsRegion;
 
     @Bean
     public AmazonS3 getS3Client() {
-        BasicAWSCredentials awsCredentials = new BasicAWSCredentials(awsAccessKeyId, awsSecretKeyId);
-        return AmazonS3ClientBuilder.standard().withRegion(awsRegion).withCredentials(
-                new AWSStaticCredentialsProvider(awsCredentials))
-                .build();
+        return AmazonS3ClientBuilder.standard().withRegion(awsRegion).build();
     }
 }

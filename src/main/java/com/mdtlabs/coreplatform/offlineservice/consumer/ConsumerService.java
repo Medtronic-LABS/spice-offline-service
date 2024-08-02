@@ -37,19 +37,19 @@ public class ConsumerService {
         }
     }
 
-    /**
-     * Load response queue based on the name of the request queue.
-     *
-     * @param message - Content of the message
-     * @param headers - Request headers
-     */
-    @SqsListener(value = "${cloud.aws.sqs.name.responseQueue}")
-    public void loadMessagesFromResponseQueue(String message, @Headers MessageHeaders headers) {
-        try {
-            Logger.logInfo("Listening response queue");
-            offlineSyncService.processResponseQueue(message, headers);
-        } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Error processing message from response queue: ", e.getMessage()));
-        }
-    }
+//    /**
+//     * Load response queue based on the name of the request queue.
+//     *
+//     * @param message - Content of the message
+//     * @param headers - Request headers
+//     */
+//    @SqsListener(value = "${cloud.aws.sqs.name.responseQueue}")
+//    public void loadMessagesFromResponseQueue(String message, @Headers MessageHeaders headers) {
+//        try {
+//            Logger.logInfo("Listening response queue");
+//            offlineSyncService.processResponseQueue(message, headers);
+//        } catch (Exception e) {
+//            Logger.logError(StringUtil.concatString("Error processing message from response queue: ", e.getMessage()));
+//        }
+//    }
 }

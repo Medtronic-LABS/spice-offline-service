@@ -28,16 +28,11 @@ public class TestConstants {
     public static final String HASH_STRING = "skiffle133";
     public static final String ACCESS_TOKEN = "REMOVED";
     public static final String AWS_REGION_KEY= "awsRegion";
-    public static final String AWS_ACCESS_ID_KEY= "awsAccessKeyId";
-    public static final String AWS_SECRET_ID_KEY= "awsSecretKeyId";
     public static final String S3_BUCKET_KEY= "s3Bucket";
     public static final String AWS_REGION= "ap-south-1";
-    public static final String AWS_ACCESS_ID= "AK";
-    public static final String AWS_SECRET_KEY= "AS";
     public static final String S3_BUCKET= "sl-data";
     public static final String QUEUE_URL= "requestQueue";
     public static final String GROUP_ID= "groupId";
-    public static final String DEDUPLICATION_ID= "deduplicationId";
     public static final String TOKEN = "token";
     public static final String CLIENT = "client";
     public static final String EXCEPTION = "Test exception";

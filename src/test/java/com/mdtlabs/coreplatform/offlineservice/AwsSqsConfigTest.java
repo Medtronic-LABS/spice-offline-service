@@ -32,8 +32,6 @@ public class AwsSqsConfigTest {
     void sqsAsyncClient() {
         //given
         ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
-        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_ACCESS_ID_KEY, TestConstants.AWS_ACCESS_ID);
-        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_SECRET_ID_KEY, TestConstants.AWS_SECRET_KEY);
 
         //then
         SqsAsyncClient asyncClient = awsSqsConfig.sqsAsyncClient();
@@ -44,8 +42,6 @@ public class AwsSqsConfigTest {
     void sqsTemplate() {
         //given
         ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
-        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_ACCESS_ID_KEY, TestConstants.AWS_ACCESS_ID);
-        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_SECRET_ID_KEY, TestConstants.AWS_SECRET_KEY);
         SqsAsyncClient sqsAsyncClient = awsSqsConfig.sqsAsyncClient();
 
         //then
@@ -57,8 +53,6 @@ public class AwsSqsConfigTest {
     void defaultSqsListenerContainerFactory() {
         //given
         ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
-        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_ACCESS_ID_KEY, TestConstants.AWS_ACCESS_ID);
-        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_SECRET_ID_KEY, TestConstants.AWS_SECRET_KEY);
         SqsAsyncClient sqsAsyncClient = awsSqsConfig.sqsAsyncClient();
 
         //then

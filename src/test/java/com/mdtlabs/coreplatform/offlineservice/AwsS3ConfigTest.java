@@ -30,8 +30,6 @@ public class AwsS3ConfigTest {
     void getS3Client() {
         //given
         ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
-        ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_ACCESS_ID_KEY, TestConstants.AWS_ACCESS_ID);
-        ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_SECRET_ID_KEY, TestConstants.AWS_SECRET_KEY);
 
         //then
         AmazonS3 amazonS3 = awsS3Config.getS3Client();

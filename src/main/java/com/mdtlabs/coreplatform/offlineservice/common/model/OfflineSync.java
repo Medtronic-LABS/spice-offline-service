@@ -54,4 +54,7 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.APP_VERSION)
     private String appVersion;
 
+    @Column(name = FieldConstants.DEVICE_ID)
+    private String deviceId;
+
 }

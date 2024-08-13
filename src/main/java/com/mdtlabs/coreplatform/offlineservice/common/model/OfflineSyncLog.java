@@ -46,4 +46,7 @@ public class OfflineSyncLog extends BaseEntity {
     @Column(name = FieldConstants.LAST_SYNC_TIME)
     private Date lastSyncTime;
 
+    @Column(name = FieldConstants.DEVICE_ID)
+    private String deviceId;
+
 }

@@ -41,6 +41,8 @@ public class RequestDTO {
 
     private String appVersionName;
 
+    private String deviceId;
+
     private ProvenanceDTO provenance;
 
 }

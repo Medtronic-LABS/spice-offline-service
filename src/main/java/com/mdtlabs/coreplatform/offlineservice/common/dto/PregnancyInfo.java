@@ -29,6 +29,8 @@ public class PregnancyInfo implements Serializable {
 
     private Integer noOfNeonates;
 
+    private String neonatePatientId;
+
     private Integer childVisitNo;
 
 }

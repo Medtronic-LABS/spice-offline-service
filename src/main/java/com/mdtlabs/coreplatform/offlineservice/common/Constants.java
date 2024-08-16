@@ -45,6 +45,7 @@ public class Constants {
     public static final String USER_ID = "userId";
     public static final String TYPES = "types";
     public static final String STATUSES = "statuses";
+    public static final String AWS_ENVIRONMENT_EKS = "eks";
     private Constants() {
 
     }

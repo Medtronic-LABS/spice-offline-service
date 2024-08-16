@@ -73,6 +73,7 @@ cloud:
     s3:
       bucket:
         name: ${S3_BUCKET_NAME}
+    environment: ${AWS_ENVIRONMENT}
 
 spicelog:
   fileName: './log/SpiceApplicationLog.log'

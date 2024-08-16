@@ -24,14 +24,29 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 public class AwsSqsConfig {
 
     @Value("${cloud.aws.region.static}")
-    private String awsRegion;
+    private String region;
 
+    @Value("${cloud.aws.environment}")
+    private String aws_environment;
+
+     /**
+     * Generates an Amazon SQS client based on the environment.
+     * For EKS, it uses WebIdentityTokenCredentialsProvider.
+     * For EC2, it uses region from the application properties.
+     *
+     * @return The Amazon S!S client.
+     */
     @Bean
     public SqsAsyncClient sqsAsyncClient() {
-        return SqsAsyncClient.builder()
-                .region(Region.of(awsRegion))
+        if (Constants.AWS_ENVIRONMENT_EKS.equalsIgnoreCase(aws_environment)) {
+            return SqsAsyncClient.builder()
+                .region(Region.of(region))
                 .credentialsProvider(DefaultCredentialsProvider.create())
                 .build();
+        }
+        return SqsAsyncClient.builder()
+            .region(Region.of(region))
+            .build();
     }
 
     @Bean

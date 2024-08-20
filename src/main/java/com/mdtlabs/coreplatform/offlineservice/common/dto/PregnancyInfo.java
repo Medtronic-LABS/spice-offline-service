@@ -27,6 +27,8 @@ public class PregnancyInfo implements Serializable {
 
     private Date dateOfDelivery;
 
+    private Boolean isDeliveryAtHome;
+
     private Integer noOfNeonates;
 
     private String neonatePatientId;

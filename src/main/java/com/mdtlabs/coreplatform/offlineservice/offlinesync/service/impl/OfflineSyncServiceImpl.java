@@ -13,6 +13,7 @@ import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsentFormSignatureDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
@@ -69,6 +70,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyn
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
+import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class OfflineSyncServiceImpl implements OfflineSyncService {
@@ -950,5 +952,31 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSyncLog.setRequestData(objectMapper.convertValue(request, new TypeReference<>() {
         }));
         return offlineSyncLogRepository.save(offlineSyncLog);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    public List<ConsentFormSignatureDTO> uploadSignatures(List<MultipartFile> signatureFiles) {
+        List<ConsentFormSignatureDTO> signatureDTOS = new ArrayList<>();
+        List<CompletableFuture<Void>> futures = signatureFiles.stream()
+                .map(file -> helperService.uploadConsentFormFileToS3(file)
+                        .thenAccept(url -> {
+                            String filename = file.getOriginalFilename();
+                            int lastIndexOfDot = filename.lastIndexOf(Constants.DOT);
+                            if (lastIndexOfDot != -Constants.ONE) {
+                                filename = filename.substring(Constants.ZERO, lastIndexOfDot);
+                            }
+                            synchronized (signatureDTOS) {
+                                signatureDTOS.add(new ConsentFormSignatureDTO(filename, url));
+                            }
+                        })).toList();
+        CompletableFuture<Void> allUploads = CompletableFuture.allOf(futures.toArray(new CompletableFuture[Constants.ZERO]));
+        try {
+            allUploads.get();
+            return signatureDTOS;
+        } catch (InterruptedException | ExecutionException e) {
+            throw new ServicesException(1006, e.getMessage());
+        }
     }
 }

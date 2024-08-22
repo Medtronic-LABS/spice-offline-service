@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsentFormSignatureDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
@@ -17,15 +18,18 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPOutputStream;
 
@@ -117,4 +121,17 @@ public class OfflineSyncController {
             objectMapper.writeValue(outputStream, data);
         }
     }
+
+    /**
+     * Upload the signature files to the S3 bucket.
+     *
+     * @param signatureFiles - Signature files
+     * @return - Success message of uploaded signatures
+     */
+    @PostMapping("/upload-signatures")
+    public SuccessResponse<ConsentFormSignatureDTO> uploadSignatures(@RequestParam(Constants.SIGNATURE_FILE) List<MultipartFile> signatureFiles) {
+        List<ConsentFormSignatureDTO> signatureDTOS = offlineSyncService.uploadSignatures(signatureFiles);
+        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, signatureDTOS, Long.valueOf(signatureDTOS.size()), HttpStatus.OK);
+    }
+
 }

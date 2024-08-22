@@ -34,6 +34,10 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String gender;
 
+    private String initial;
+
+    private String signature;
+
     private String village;
 
     private String villageId;

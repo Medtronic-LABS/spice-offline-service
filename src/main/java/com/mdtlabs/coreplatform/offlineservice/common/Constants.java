@@ -18,6 +18,7 @@ public class Constants {
     public static final int ONE = 1;
     public static final String FIELD_TRACE_ID = "traceID";
     public static final int ZERO = 0;
+    public static final String DOT = ".";
     public static final int BUFFER_SIZE = 1024;
     public static final String HASH_ALGORITHM_SHA_256 = "SHA-256";
     public static final int SIXTEENTH = 16;
@@ -46,6 +47,8 @@ public class Constants {
     public static final String TYPES = "types";
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
+    public static final String SIGNATURE_FILE = "signatureFile";
+    public static final String SIGNATURE_FILE_EXT = ".jpeg";
     private Constants() {
 
     }

@@ -18,7 +18,7 @@ spring:
   servlet:
     multipart:
       max-file-size: 15MB
-      max-request-size: 15MB
+      max-request-size: 150MB
   jackson:
     serialization:
       FAIL_ON_EMPTY_BEANS: false
@@ -73,6 +73,7 @@ cloud:
     s3:
       bucket:
         name: ${S3_BUCKET_NAME}
+        consent-form-folder: ${CONSENT_FORM_BUCKET_FOLDER}
     environment: ${AWS_ENVIRONMENT}
 
 spicelog:

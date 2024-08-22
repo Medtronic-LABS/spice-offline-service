@@ -10,11 +10,17 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.math.BigInteger;
+import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * <p>
@@ -29,6 +35,9 @@ public class HelperService {
     @Value("${cloud.aws.s3.bucket.name}")
     private String s3Bucket;
 
+    @Value("${cloud.aws.s3.bucket.consent-form-folder}")
+    private String consentFormBucketFolder;
+
     @Autowired
     AwsS3Config awsS3Config;
 
@@ -41,6 +50,44 @@ public class HelperService {
     public void uploadFileToS3(String path, File data) {
         Logger.logInfo(StringUtil.concatString("Upload response file to S3: ", path));
         awsS3Config.getS3Client().putObject(s3Bucket, path, data);
+    }
+
+    /**
+     * Upload consent form file into s3
+     *
+     * @param file - Signature file
+     * @return path
+     */
+    public CompletableFuture<String> uploadConsentFormFileToS3(MultipartFile file) {
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                File fileObj = convertMultipartFileToFile(file);
+                String fileName = StringUtil.concatString(consentFormBucketFolder, file.getOriginalFilename(), Constants.SIGNATURE_FILE_EXT);
+                awsS3Config.getS3Client().putObject(s3Bucket, fileName, fileObj);
+                String url = awsS3Config.getS3Client().getUrl(s3Bucket, fileName).toString();
+                Files.delete(fileObj.toPath());
+                return url;
+            } catch (IOException e) {
+                throw new RuntimeException(e);
+            }
+        });
+    }
+
+    /**
+     * To convert the multipart file to file object.
+     *
+     * @param file - multipart file
+     * @return File
+     */
+    private File convertMultipartFileToFile(MultipartFile file) {
+        File convertedFile = new File(Objects.requireNonNull(file.getOriginalFilename()));
+        try (FileOutputStream fos = new FileOutputStream(convertedFile)) {
+            fos.write(file.getBytes());
+        } catch (IOException e) {
+            Logger.logError(e);
+            throw new SpiceValidation(1514, e.getMessage());
+        }
+        return convertedFile;
     }
 
     /**

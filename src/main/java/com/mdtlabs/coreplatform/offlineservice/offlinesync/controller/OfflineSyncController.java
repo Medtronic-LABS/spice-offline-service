@@ -21,7 +21,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
@@ -30,6 +29,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPOutputStream;
 
@@ -58,7 +58,7 @@ public class OfflineSyncController {
      * @return - Success message
      */
     @PostMapping("/create")
-    public SuccessResponse<OfflineSyncRequestDTO> createOfflineSync(@RequestBody OfflineSyncRequestDTO request) {
+    public SuccessResponse<Boolean> createOfflineSync(@RequestBody Map<String, Object> request) {
         offlineSyncService.createOfflineSync(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_REQUEST_SAVE, HttpStatus.CREATED);
     }
@@ -70,7 +70,7 @@ public class OfflineSyncController {
      * @return - Success message
      */
     @PostMapping("/generate-response")
-    public SuccessResponse<OfflineSyncRequestDTO> createResponse(@RequestBody RequestDTO request) {
+    public SuccessResponse<Boolean> createResponse(@RequestBody RequestDTO request) {
         offlineSyncService.generateResponse(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_GENERATE_RESPONSE, HttpStatus.CREATED);
     }

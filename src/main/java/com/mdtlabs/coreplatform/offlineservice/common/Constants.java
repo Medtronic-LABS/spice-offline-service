@@ -22,6 +22,7 @@ public class Constants {
     public static final int BUFFER_SIZE = 1024;
     public static final String HASH_ALGORITHM_SHA_256 = "SHA-256";
     public static final int SIXTEENTH = 16;
+    public static final int TWELVE = 12;
     public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
     public static final String SUCCESS = "Success";
     public static final long THREE = 3;
@@ -43,12 +44,25 @@ public class Constants {
     public static final String IDS = "ids";
     public static final String COMMA = ",";
     public static final String REQUEST_ID = "requestId";
+    public static final String APP_VERSION_NAME="appVersionName";
+    public static final String DEVICE_ID="deviceId";
+    public static final String HOUSEHOLD_ID  ="householdId";
+    public static final String HOUSEHOLDS="households";
+    public static final String HOUSEHOLD_MEMBERS ="householdMembers";
+    public static final String HOUSEHOLD_MEMBER_ID ="householdMemberId";
+    public static final String ASSESSMENTS ="assessments";
+    public static final String FOLLOW_UPS  ="followUps";
+    public static final String REFERENCE_ID ="referenceId";
+    public static final String UPDATED_AT="updatedAt";
+    public static final String ENCOUNTER  ="encounter";
+    public static final String MEMBER_ID ="memberId";
+    public static final String PROVENANCE  ="provenance";
+    public static final String MODIFIED_DATE   ="modifiedDate";
     public static final String USER_ID = "userId";
     public static final String TYPES = "types";
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
     public static final String SIGNATURE_FILE = "signatureFile";
-    public static final String SIGNATURE_FILE_EXT = ".jpeg";
     private Constants() {
 
     }

@@ -2,10 +2,10 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
 import com.mdtlabs.coreplatform.commonservice.common.SuccessMessage;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
@@ -26,7 +26,9 @@ import org.springframework.core.io.InputStreamResource;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 import static org.mockito.Mockito.atLeastOnce;
@@ -56,14 +58,14 @@ public class OfflineSyncControllerTest {
     @Test
     void createOfflineSync() {
         //given
-        OfflineSyncRequestDTO offlineSyncDTO = new OfflineSyncRequestDTO();
-        offlineSyncDTO.setHouseholds(List.of(TestDataProvider.getHouseholdData()));
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.HOUSEHOLDS, List.of(TestDataProvider.getHouseholdData()));
 
         //when
-        doNothing().when(offlineSyncService).createOfflineSync(offlineSyncDTO);
+        doNothing().when(offlineSyncService).createOfflineSync(request);
 
         //then
-        SuccessResponse<OfflineSyncRequestDTO> actualResponse = offlineSyncController.createOfflineSync(offlineSyncDTO);
+        SuccessResponse<Boolean> actualResponse = offlineSyncController.createOfflineSync(request);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
     }
 
@@ -77,7 +79,7 @@ public class OfflineSyncControllerTest {
         doNothing().when(offlineSyncService).generateResponse(request);
 
         //then
-        SuccessResponse<OfflineSyncRequestDTO> actualResponse = offlineSyncController.createResponse(request);
+        SuccessResponse<Boolean> actualResponse = offlineSyncController.createResponse(request);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
     }
 

@@ -62,7 +62,7 @@ public class HelperService {
         return CompletableFuture.supplyAsync(() -> {
             try {
                 File fileObj = convertMultipartFileToFile(file);
-                String fileName = StringUtil.concatString(consentFormBucketFolder, file.getOriginalFilename(), Constants.SIGNATURE_FILE_EXT);
+                String fileName = StringUtil.concatString(consentFormBucketFolder, file.getOriginalFilename());
                 awsS3Config.getS3Client().putObject(s3Bucket, fileName, fileObj);
                 String url = awsS3Config.getS3Client().getUrl(s3Bucket, fileName).toString();
                 Files.delete(fileObj.toPath());

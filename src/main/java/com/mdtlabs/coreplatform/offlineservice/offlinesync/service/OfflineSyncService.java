@@ -8,10 +8,10 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.springframework.messaging.MessageHeaders;
 
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncRequestDTO;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ExecutionException;
 
 public interface OfflineSyncService {
@@ -21,7 +21,7 @@ public interface OfflineSyncService {
      *
      * @param request - Offline sync DTO
      */
-    public void createOfflineSync(OfflineSyncRequestDTO request);
+    public void createOfflineSync(Map<String, Object> request);
 
     /**
      * Process request queue

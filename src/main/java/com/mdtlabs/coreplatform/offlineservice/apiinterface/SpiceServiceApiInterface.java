@@ -152,6 +152,21 @@ public interface SpiceServiceApiInterface {
                                                                                  @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
+     * Update Household member signature
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return HouseholdMemberDTO
+     * @throws FeignException
+     */
+    @PostMapping("/household/member/update-signature")
+    public HouseholdMemberDTO updateSignature(@RequestHeader("Authorization") String token,
+                                              @RequestHeader("client") String client,
+                                              @RequestBody RequestDTO requestDTO) throws FeignException;
+
+
+    /**
      * Create followup for household members
      *
      * @param token    auth token

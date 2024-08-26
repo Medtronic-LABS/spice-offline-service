@@ -1,12 +1,13 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsentFormSignatureDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import jakarta.servlet.http.HttpServletResponse;
@@ -125,13 +126,16 @@ public class OfflineSyncController {
     /**
      * Upload the signature files to the S3 bucket.
      *
+     * @param provenance     - Provenance
      * @param signatureFiles - Signature files
-     * @return - Success message of uploaded signatures
      */
     @PostMapping("/upload-signatures")
-    public SuccessResponse<ConsentFormSignatureDTO> uploadSignatures(@RequestParam(Constants.SIGNATURE_FILE) List<MultipartFile> signatureFiles) {
-        List<ConsentFormSignatureDTO> signatureDTOS = offlineSyncService.uploadSignatures(signatureFiles);
-        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, signatureDTOS, Long.valueOf(signatureDTOS.size()), HttpStatus.OK);
+    public SuccessResponse<Boolean> uploadSignatures(@RequestParam(Constants.PROVENANCE) String provenanceRequest,
+                                                     @RequestParam(Constants.SIGNATURE_FILE) List<MultipartFile> signatureFiles) throws JsonProcessingException {
+        ObjectMapper mapper = new ObjectMapper();
+        ProvenanceDTO provenance = mapper.readValue(provenanceRequest, ProvenanceDTO.class);
+        offlineSyncService.uploadSignatures(signatureFiles, provenance);
+        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, HttpStatus.OK);
     }
 
 }

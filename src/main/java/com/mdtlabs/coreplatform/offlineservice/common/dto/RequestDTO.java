@@ -19,6 +19,8 @@ public class RequestDTO {
 
     private String patientId;
 
+    private String memberId;
+
     private List<String> villageIds;
 
     private String villageId;
@@ -42,6 +44,8 @@ public class RequestDTO {
     private String appVersionName;
 
     private String deviceId;
+
+    private String signature;
 
     private ProvenanceDTO provenance;
 

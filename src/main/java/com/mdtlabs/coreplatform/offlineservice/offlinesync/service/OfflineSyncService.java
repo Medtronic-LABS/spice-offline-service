@@ -1,9 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsentFormSignatureDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import org.springframework.messaging.MessageHeaders;
@@ -74,8 +74,8 @@ public interface OfflineSyncService {
      * Upload the signature files to the S3 bucket.
      *
      * @param signatureFiles - Signature files
-     * @return - List of signature DTO
+     * @param provenance - Provenance DTO
      */
-    public List<ConsentFormSignatureDTO> uploadSignatures(List<MultipartFile> signatureFiles);
+    public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance);
 
 }

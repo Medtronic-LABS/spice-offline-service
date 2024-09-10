@@ -236,8 +236,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<OfflineSync> constructOfflineMemberAssessmentFollowupMapData(List<Map<String, Object>> assessments, List<Map<String, Object>> followUps,
                                                                               String requestId, String appVersion, String deviceId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
-        assessments.sort(Comparator.comparingLong(assessment -> (Long) assessment.get(Constants.UPDATED_AT)));
-        followUps.sort(Comparator.comparingLong(followUp -> (Long) followUp.get(Constants.UPDATED_AT)));
+        assessments.sort(Comparator.comparingLong(assessment -> assessment.get(Constants.UPDATED_AT) instanceof Long ?
+                (Long) assessment.get(Constants.UPDATED_AT) :
+                Long.parseLong(String.valueOf(assessment.get(Constants.UPDATED_AT)))));
+        followUps.sort(Comparator.comparingLong(followUp -> followUp.get(Constants.UPDATED_AT) instanceof Long ?
+                (Long) followUp.get(Constants.UPDATED_AT) :
+                Long.parseLong(String.valueOf(followUp.get(Constants.UPDATED_AT)))));
         Map<String, Map<String, Object>> memberAssessmentFollowUpMap = new HashMap<>();
 
         assessments.forEach(assessment -> {

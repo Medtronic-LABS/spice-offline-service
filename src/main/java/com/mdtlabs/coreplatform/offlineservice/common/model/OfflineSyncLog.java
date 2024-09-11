@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.model;
 
 import com.mdtlabs.coreplatform.commonservice.common.FieldConstants;
 import com.mdtlabs.coreplatform.commonservice.common.TableConstants;
+import com.mdtlabs.coreplatform.commonservice.common.audit.RestrictAudit;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
 import com.vladmihalcea.hibernate.type.json.JsonBinaryType;
 import jakarta.persistence.Column;
@@ -22,6 +23,7 @@ import java.util.Map;
  */
 @Data
 @Entity
+@RestrictAudit
 @Table(name = TableConstants.TABLE_OFFLINE_SYNC_LOG)
 public class OfflineSyncLog extends BaseEntity {
 

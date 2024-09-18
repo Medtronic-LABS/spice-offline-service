@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.mdtlabs.coreplatform.commonservice.common.SuccessMessage;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
@@ -24,6 +25,7 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.util.HashMap;
@@ -130,5 +132,16 @@ public class OfflineSyncControllerTest {
         //then
         offlineSyncController.fetchSyncedData(httpServletResponse, request);
         verify(offlineSyncService, atLeastOnce()).fetchSyncedData(request);
+    }
+
+    @Test
+    void uploadSignatures() throws JsonProcessingException {
+        //given
+        List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
+        String provenanceRequest = TestDataProvider.getProvenanceString();
+
+        //then
+        SuccessResponse<Boolean> actualResponse = offlineSyncController.uploadSignatures(provenanceRequest, signatureFiles);
+        Assertions.assertEquals(HttpStatus.SC_OK, actualResponse.getStatusCode().value());
     }
 }

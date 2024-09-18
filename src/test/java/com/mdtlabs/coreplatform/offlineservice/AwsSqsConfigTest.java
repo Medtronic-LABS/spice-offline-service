@@ -29,9 +29,21 @@ public class AwsSqsConfigTest {
 
 
     @Test
+    void sqsAsyncClientForEks() {
+        //given
+        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
+        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_ENVIRONMENT_KEY, TestConstants.EKS);
+
+        //then
+        SqsAsyncClient asyncClient = awsSqsConfig.sqsAsyncClient();
+        Assertions.assertNotNull(asyncClient);
+    }
+
+    @Test
     void sqsAsyncClient() {
         //given
         ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
+        ReflectionTestUtils.setField(awsSqsConfig, TestConstants.AWS_ENVIRONMENT_KEY, TestConstants.DEV);
 
         //then
         SqsAsyncClient asyncClient = awsSqsConfig.sqsAsyncClient();

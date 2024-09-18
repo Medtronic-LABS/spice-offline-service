@@ -14,7 +14,6 @@ import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.messaging.MessageHeaders;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 
 import static org.mockito.Mockito.atLeastOnce;
@@ -52,19 +51,4 @@ public class ConsumerServiceTest {
         consumerService.loadMessagesFromRequestQueue(serializedData, messageHeaders);
         verify(offlineSyncService, times(2)).processRequestQueue(serializedData, messageHeaders);
     }
-
-//    @Test
-//    void loadMessagesFromResponseQueue() throws JsonProcessingException {
-//        //given
-//        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE);
-//        String serializedData = TestDataProvider.serializeData(new HashMap<>());
-//
-//        //then
-//        consumerService.loadMessagesFromResponseQueue(serializedData, messageHeaders);
-//        verify(offlineSyncService, atLeastOnce()).processResponseQueue(serializedData, messageHeaders);
-//        doThrow(new RuntimeException(TestConstants.EXCEPTION)).when(offlineSyncService).processResponseQueue(serializedData, messageHeaders);
-//        consumerService.loadMessagesFromResponseQueue(serializedData, messageHeaders);
-//        verify(offlineSyncService, times(2)).processResponseQueue(serializedData, messageHeaders);
-//    }
-
 }

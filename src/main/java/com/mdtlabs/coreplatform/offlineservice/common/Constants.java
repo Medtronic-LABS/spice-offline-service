@@ -12,7 +12,6 @@ public class Constants {
     // Offline service
     public static final int TEN = 10;
     public static final int EIGHT = 8;
-    public static final int SIXTY = 60;
     public static final String TYPE = "type";
     public static final String IN_PROGRESS = "InProgress";
     public static final int ONE = 1;
@@ -28,9 +27,7 @@ public class Constants {
     public static final long THREE = 3;
     public static final String FAILED = "Failed";
     public static final String FILE_EXTENSION_JSON = ".json";
-    public static final String FIELD_MESSAGE_DEDUPLICATION_ID = "MessageDeduplicationId";
     public static final String CLIENT= "job";
-    public static final String BEARER="Bearer ";
     public static final String CONTENT_DISPOSITION_HEADER = "Content-Disposition";
     public static final String CONTENT_LENGTH_HEADER = "Content-Length";
     public static final String CONTENT_ENCODING_HEADER = "Content-Encoding";
@@ -42,7 +39,6 @@ public class Constants {
     public static final String HOUSEHOLD_MEMBER_MAP = "HouseholdMemberMap";
     public static final String FOLLOW_UP = "FollowUp";
     public static final String IDS = "ids";
-    public static final String COMMA = ",";
     public static final String REQUEST_ID = "requestId";
     public static final String APP_VERSION_NAME="appVersionName";
     public static final String DEVICE_ID="deviceId";

@@ -1,10 +1,12 @@
 package com.mdtlabs.coreplatform.offlineservice.common;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.util.StdDateFormat;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -20,10 +22,13 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.enumeration.AppointmentType;
 import com.mdtlabs.coreplatform.offlineservice.common.enumeration.CallStatus;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import org.springframework.messaging.MessageHeaders;
+import org.springframework.mock.web.MockMultipartFile;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -46,6 +51,7 @@ public class TestDataProvider {
         householdDTO.setReferenceId(TestConstants.ONE.toString());
         householdDTO.setHeadPhoneNumber(TestConstants.PHONE_NUMBER);
         householdDTO.setHouseholdMembers(List.of(getHouseHoldMember()));
+        householdDTO.setProvenance(getProvenance());
         return householdDTO;
     }
 
@@ -57,10 +63,12 @@ public class TestDataProvider {
     public static HouseholdMemberDTO getHouseHoldMember() {
         HouseholdMemberDTO householdMemberDTO = new HouseholdMemberDTO();
         householdMemberDTO.setGender(TestConstants.GENDER);
+        householdMemberDTO.setHouseholdId(TestConstants.ONE.toString());
         householdMemberDTO.setName(TestConstants.NAME);
         householdMemberDTO.setReferenceId(TestConstants.ONE.toString());
         householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
+        householdMemberDTO.setProvenance(getProvenance());
         return householdMemberDTO;
     }
 
@@ -124,25 +132,42 @@ public class TestDataProvider {
      *
      * @param requestId   - Request ID
      * @param requestData - Request Data
+     * @param requestTime - Request Time
      * @param type        - Type
      * @param status      - Status
      * @return OfflineSync
      */
-    public static OfflineSync getOfflineSync(String requestId, Map<String, Object> requestData, String type, String status) {
+    public static OfflineSync getOfflineSync(String requestId, Map<String, Object> requestData,
+                                             Date requestTime, String type, String status) {
         OfflineSync offlineSync = new OfflineSync();
         offlineSync.setId(TestConstants.ONE);
         offlineSync.setRequestId(requestId);
         offlineSync.setReferenceId(TestConstants.ONE.toString());
         offlineSync.setType(type);
         offlineSync.setRequestData(requestData);
+        offlineSync.setRequestTime(requestTime);
         offlineSync.setStatus(status);
         return offlineSync;
     }
 
     /**
+     * Get offline sync log For Test Data
+     *
+     * @param requestData - Request Data
+     * @return OfflineSyncLog
+     */
+    public static OfflineSyncLog getOfflineSyncLog(Map<String, Object> requestData) {
+        OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
+        offlineSyncLog.setUserId(TestConstants.ONE);
+        offlineSyncLog.setStatus(Constants.IN_PROGRESS);
+        offlineSyncLog.setRequestData(requestData);
+        return offlineSyncLog;
+    }
+
+    /**
      * Get message headers For Test Data
      *
-     * @param trackId      - Track ID
+     * @param trackId - Track ID
      * @return MessageHeaders
      */
     public static MessageHeaders getMessageHeader(Long trackId) {
@@ -171,6 +196,23 @@ public class TestDataProvider {
      */
     public static Map<String, Object> convertToHashMap(Object data) {
         ObjectMapper objectMapper = new ObjectMapper();
+        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        objectMapper.setDateFormat(new StdDateFormat());
+        return objectMapper.convertValue(data, new TypeReference<>() {
+        });
+    }
+
+    /**
+     * Convert non-null fields to Hashmap
+     *
+     * @param data - Object data
+     * @return String
+     */
+    public static Map<String, Object> convertNonNullFieldsToHashMap(Object data) {
+        ObjectMapper objectMapper = new ObjectMapper();
+        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
+        objectMapper.setDateFormat(new StdDateFormat());
         return objectMapper.convertValue(data, new TypeReference<>() {
         });
     }
@@ -200,7 +242,7 @@ public class TestDataProvider {
         followUpDTO.setReferredSiteId(TestConstants.STRING_ONE);
         followUpDTO.setSuccessfulAttempts(1);
         followUpDTO.setType(AppointmentType.HH_VISIT);
-        followUpDTO.setVillageId("1");
+        followUpDTO.setVillageId(String.valueOf(Constants.ONE));
         return followUpDTO;
     }
 
@@ -211,10 +253,26 @@ public class TestDataProvider {
      */
     public static ProvenanceDTO getProvenance() {
         ProvenanceDTO provenanceDTO = new ProvenanceDTO();
-        provenanceDTO.setModifiedDate(new Date());
+        provenanceDTO.setModifiedDate(getFixedDate());
         provenanceDTO.setUserId(TestConstants.STRING_ONE);
         provenanceDTO.setOrganizationId(TestConstants.STRING_ONE);
         return provenanceDTO;
+    }
+
+    /**
+     * Get fixed calender date
+     *
+     * @return Date
+     */
+    public static Date getFixedDate() {
+        Calendar calendar = Calendar.getInstance();
+        calendar.set(2024, Calendar.JUNE, Constants.ONE, Constants.ONE, Constants.ONE, Constants.ONE);
+        calendar.set(Calendar.MILLISECOND, 100);
+        return calendar.getTime();
+    }
+
+    public static String getProvenanceString() {
+        return "{\"userId\":\"1\",\"organizationId\":\"1\",\"modifiedDate\":\"2021-09-01T00:00:00.000+00:00\"}";
     }
 
     /**
@@ -280,11 +338,24 @@ public class TestDataProvider {
         pregnancyInfo.setHouseholdMemberId(TestConstants.STRING_ONE);
         pregnancyInfo.setAncVisitNo(TestConstants.INT_ONE);
         pregnancyInfo.setLastMenstrualPeriod(date);
-        pregnancyInfo.getPncVisitNo();
         pregnancyInfo.setEstimatedDeliveryDate(date);
         pregnancyInfo.setNoOfNeonates(TestConstants.INT_ONE);
         pregnancyInfo.setChildVisitNo(TestConstants.INT_ONE);
         pregnancyInfo.setDateOfDelivery(date);
         return pregnancyInfo;
+    }
+
+    /**
+     * Get Mocked Signature File
+     *
+     * @return MockMultipartFile
+     */
+    public static MockMultipartFile getMockedSignatureFile() {
+        return new MockMultipartFile(
+                "signatureFiles",
+                "signature.jpeg",
+                "text/plain",
+                "Sample Signature Data".getBytes()
+        );
     }
 }

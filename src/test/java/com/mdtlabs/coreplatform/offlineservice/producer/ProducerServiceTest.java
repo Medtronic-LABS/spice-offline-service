@@ -15,7 +15,6 @@ import org.mockito.quality.Strictness;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -48,6 +47,8 @@ public class ProducerServiceTest {
         //given
         Map<String, Object> messageAttributes = new HashMap<>();
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
+
+
 
         //when
         when(sqsTemplate.send(any())).thenReturn(mock(SendResult.class));

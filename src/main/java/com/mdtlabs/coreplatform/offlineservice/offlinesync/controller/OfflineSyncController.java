@@ -28,7 +28,6 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncSe
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
-import java.io.OutputStream;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -117,17 +116,16 @@ public class OfflineSyncController {
         response.setHeader(Constants.CONTENT_ENCODING_HEADER, Constants.GZIP);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
 
-        try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(response.getOutputStream());
-             OutputStream outputStream = gzipOutputStream) {
-            objectMapper.writeValue(outputStream, data);
+        try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(response.getOutputStream())) {
+            objectMapper.writeValue(gzipOutputStream, data);
         }
     }
 
     /**
      * Upload the signature files to the S3 bucket.
      *
-     * @param provenance     - Provenance
-     * @param signatureFiles - Signature files
+     * @param provenanceRequest - Provenance
+     * @param signatureFiles    - Signature files
      */
     @PostMapping("/upload-signatures")
     public SuccessResponse<Boolean> uploadSignatures(@RequestParam(Constants.PROVENANCE) String provenanceRequest,

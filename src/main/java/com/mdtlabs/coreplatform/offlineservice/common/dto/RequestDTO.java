@@ -1,6 +1,5 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserDTO;
 import lombok.Data;
 
 import java.util.Date;

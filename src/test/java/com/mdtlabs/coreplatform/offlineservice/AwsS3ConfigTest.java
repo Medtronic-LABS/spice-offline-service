@@ -10,6 +10,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
+import software.amazon.awssdk.services.sqs.SqsAsyncClient;
 
 /**
  * <p>
@@ -25,11 +26,22 @@ public class AwsS3ConfigTest {
     @InjectMocks
     AwsS3Config awsS3Config;
 
+    @Test
+    void getS3ClientForEks() {
+        //given
+        ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
+        ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_ENVIRONMENT_KEY, TestConstants.EKS);
+
+        //then
+        AmazonS3 amazonS3 = awsS3Config.getS3Client();
+        Assertions.assertNotNull(amazonS3);
+    }
 
     @Test
     void getS3Client() {
         //given
         ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_REGION_KEY, TestConstants.AWS_REGION);
+        ReflectionTestUtils.setField(awsS3Config, TestConstants.AWS_ENVIRONMENT_KEY, TestConstants.DEV);
 
         //then
         AmazonS3 amazonS3 = awsS3Config.getS3Client();

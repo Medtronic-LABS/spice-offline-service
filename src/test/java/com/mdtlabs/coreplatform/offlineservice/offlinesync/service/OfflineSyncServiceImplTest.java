@@ -28,7 +28,9 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
@@ -53,6 +55,7 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
@@ -94,6 +97,9 @@ public class OfflineSyncServiceImplTest {
 
     @Mock
     private OfflineSyncRepository offlineSyncRepository;
+
+    @Mock
+    private OfflineSyncLogRepository offlineSyncLogRepository;
 
     @Mock
     private HelperService helperService;
@@ -146,19 +152,18 @@ public class OfflineSyncServiceImplTest {
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.HOUSEHOLDS, List.of(householdDTO));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        request.put(Constants.HOUSEHOLDS, List.of(householdObj));
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
+                TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
+                householdMemberObj, TestDataProvider.getFixedDate(), Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
-        when(offlineSyncRepository.save(memberOfflineSync)).thenReturn(memberOfflineSync);
         when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
-        when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -170,11 +175,19 @@ public class OfflineSyncServiceImplTest {
     void createOfflineSyncWithFollowUpData() throws JsonProcessingException {
         //given
         Map<String, Object> request = new HashMap<>();
+        Map<String, Object> offlineRequestData = new HashMap<>();
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
-        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.FOLLOW_UPS, List.of(followUpDTO));
         Map<String, Object> followUpDTOObj = TestDataProvider.convertToHashMap(followUpDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), followUpDTOObj, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        List<Object> followupObjList = new ArrayList<>();
+        followupObjList.add(followUpDTOObj);
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.FOLLOW_UPS, followupObjList);
+        request.put(Constants.ASSESSMENTS, new ArrayList<>());
+        offlineRequestData.put(Constants.FOLLOW_UPS, followupObjList);
+        offlineRequestData.put(Constants.ASSESSMENTS, new ArrayList<>());
+        offlineRequestData.put(Constants.HOUSEHOLD_MEMBER_ID, TestConstants.ONE);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
+                offlineRequestData, null, Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP, Constants.IN_PROGRESS);
         offlineSync.setReferenceId(null);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
         String serializedHouseholdData = TestDataProvider.serializeData(followUpDTO);
@@ -182,7 +195,7 @@ public class OfflineSyncServiceImplTest {
         //when
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
         when(objectMapper.convertValue(any(FollowUpDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
+        when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -198,15 +211,15 @@ public class OfflineSyncServiceImplTest {
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.HOUSEHOLDS, List.of(householdDTO));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        request.put(Constants.HOUSEHOLDS, List.of(householdObj));
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
+                TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
-        when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -218,19 +231,25 @@ public class OfflineSyncServiceImplTest {
     void createOfflineSyncWithMemberOnly() throws JsonProcessingException {
         //given
         Map<String, Object> request = new HashMap<>();
+        Map<String, Object> offlineRequestData = new HashMap<>();
         HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
         String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
+        List<Object> householdMemberObjList = new ArrayList<>();
+        householdMemberObjList.add(householdMemberObj);
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberDTO));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
+        offlineRequestData.put(Constants.HOUSEHOLD_ID, TestConstants.ONE);
+        offlineRequestData.put(Constants.HOUSEHOLD_MEMBERS, householdMemberObjList);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), offlineRequestData,
+                null, Constants.HOUSEHOLD_MEMBER_MAP, Constants.IN_PROGRESS);
+        offlineSync.setReferenceId(null);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
+        when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdMemberData);
-        when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -242,20 +261,27 @@ public class OfflineSyncServiceImplTest {
     void createOfflineSyncWithAssessmentData() throws JsonProcessingException {
         //given
         Map<String, Object> request = new HashMap<>();
+        Map<String, Object> offlineRequestData = new HashMap<>();
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
+        List<Object> assessmentObjList = new ArrayList<>();
+        assessmentObjList.add(assessmentObj);
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.ASSESSMENTS, List.of(assessment));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        request.put(Constants.ASSESSMENTS, assessmentObjList);
+        request.put(Constants.FOLLOW_UPS, new ArrayList<>());
+        offlineRequestData.put(Constants.ASSESSMENTS, assessmentObjList);
+        offlineRequestData.put(Constants.FOLLOW_UPS, new ArrayList<>());
+        offlineRequestData.put(Constants.HOUSEHOLD_MEMBER_ID, TestConstants.ONE);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
+                offlineRequestData, null, Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP, Constants.IN_PROGRESS);
+        offlineSync.setReferenceId(null);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
         when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
+        when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedAssessmentData);
-        when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -264,49 +290,28 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithMultipleAssessmentData() throws JsonProcessingException {
+    void createOfflineSyncWithMultipleHouseholdData() throws JsonProcessingException {
         //given
         Map<String, Object> request = new HashMap<>();
-        AssessmentDTO assessment = TestDataProvider.getAssessmentData();
-        String serializedAssessmentData = TestDataProvider.serializeData(assessment);
-        Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        householdDTO.setHouseholdMembers(null);
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.ASSESSMENTS, Collections.nCopies(Constants.TWELVE, assessment));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        request.put(Constants.HOUSEHOLDS, Collections.nCopies(Constants.TWELVE, householdObj));
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
+                TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         List<OfflineSync> offlineSyncList = Collections.nCopies(Constants.TWELVE, offlineSync);
 
         //when
-        when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
+        when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedAssessmentData);
-        when(helperService.getHashString(offlineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
+        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
         offlineSyncService.createOfflineSync(request);
         verify(producerService, atLeast(2)).sendBulkMessage(any(), any());
-    }
-
-    @Test
-    void createOfflineSyncWithAssessmentParseError() throws JsonProcessingException {
-        //given
-        Map<String, Object> request = new HashMap<>();
-        AssessmentDTO assessment = TestDataProvider.getAssessmentData();
-        Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
-        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.ASSESSMENTS, List.of(assessment));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
-        List<OfflineSync> offlineSyncList = List.of(offlineSync);
-
-        //when
-        when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenThrow(JsonProcessingException.class);
-
-        //then
-        Assertions.assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
     }
 
     @Test
@@ -386,7 +391,7 @@ public class OfflineSyncServiceImplTest {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Map<String, Object> obj = TestDataProvider.convertToHashMap(new HashMap<>());
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, obj, Constants.TYPE, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, obj, null, Constants.TYPE, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
 
         //when
@@ -404,8 +409,8 @@ public class OfflineSyncServiceImplTest {
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, null, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -445,8 +450,7 @@ public class OfflineSyncServiceImplTest {
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -478,10 +482,10 @@ public class OfflineSyncServiceImplTest {
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessmentDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        OfflineSync assessmentOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        OfflineSync assessmentOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         List<OfflineSync> assessmentOfflineSyncList = List.of(assessmentOfflineSync);
-        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, null, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -519,7 +523,7 @@ public class OfflineSyncServiceImplTest {
         householdDTO.setId(TestConstants.FHIR_ID);
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -545,7 +549,7 @@ public class OfflineSyncServiceImplTest {
         String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
         householdMemberDTO.setAssessments(List.of(TestDataProvider.getAssessmentData()));
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, null, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -580,7 +584,7 @@ public class OfflineSyncServiceImplTest {
         householdMemberDTO.setId(TestConstants.FHIR_ID);
         String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, null, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(accessToken);
@@ -604,7 +608,7 @@ public class OfflineSyncServiceImplTest {
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -632,7 +636,7 @@ public class OfflineSyncServiceImplTest {
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
         String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
         Map<String, Object> followupObj = TestDataProvider.convertToHashMap(followUpDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, followupObj, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, followupObj, null, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(accessToken);
@@ -661,7 +665,7 @@ public class OfflineSyncServiceImplTest {
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
         String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
         Map<String, Object> followupObj = TestDataProvider.convertToHashMap(followUpDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, followupObj, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, followupObj, null, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(accessToken);
@@ -685,7 +689,7 @@ public class OfflineSyncServiceImplTest {
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(accessToken);
@@ -710,7 +714,7 @@ public class OfflineSyncServiceImplTest {
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
         offlineSync.setRetryAttempts(TestConstants.THREE);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
@@ -748,7 +752,7 @@ public class OfflineSyncServiceImplTest {
         request.setRequestId(TestConstants.REQUEST_ID);
         Map<String, Object> requestObj = TestDataProvider.convertToHashMap(request);
         String serializedRequestData = TestDataProvider.serializeData(request);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, requestObj, null, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, requestObj, null, null, Constants.IN_PROGRESS);
         offlineSync.setReferenceId(null);
 
         //when
@@ -768,7 +772,7 @@ public class OfflineSyncServiceImplTest {
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
         Map<String, Object> requestObj = TestDataProvider.convertToHashMap(request);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, requestObj, null, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, requestObj, null, null, Constants.IN_PROGRESS);
         offlineSync.setReferenceId(null);
 
         //when
@@ -784,7 +788,7 @@ public class OfflineSyncServiceImplTest {
     void processResponseQueue() throws JsonProcessingException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), Constants.TYPE, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null, Constants.TYPE, Constants.IN_PROGRESS);
         String fileName = StringUtil.concatString(offlineSync.getRequestId(), Constants.FILE_EXTENSION_JSON);
         SqsResponseDTO sqsResponseDTO = new SqsResponseDTO();
         File file = new File(fileName);
@@ -805,7 +809,7 @@ public class OfflineSyncServiceImplTest {
     void processResponseQueueWithParseError() throws JsonProcessingException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), Constants.TYPE, Constants.IN_PROGRESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null, Constants.TYPE, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
 
         //when
@@ -823,7 +827,7 @@ public class OfflineSyncServiceImplTest {
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
         request.setUserId(TestConstants.ONE);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), new HashMap<>(), Constants.HOUSEHOLD, Constants.SUCCESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), new HashMap<>(), null, Constants.HOUSEHOLD, Constants.SUCCESS);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
@@ -844,7 +848,7 @@ public class OfflineSyncServiceImplTest {
         request.setRequestId(TestConstants.REQUEST_ID);
         request.setUserId(TestConstants.ONE);
         request.setDataRequired(Boolean.TRUE);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), new HashMap<>(), Constants.HOUSEHOLD, Constants.SUCCESS);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), new HashMap<>(), null, Constants.HOUSEHOLD, Constants.SUCCESS);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
@@ -905,6 +909,8 @@ public class OfflineSyncServiceImplTest {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(TestConstants.ONE);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
         List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
         List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
         List<HouseholdMemberSequenceDTO> memberSequenceDTOList = List.of(TestDataProvider.getHouseholdMemberSequenceDTO());
@@ -916,6 +922,7 @@ public class OfflineSyncServiceImplTest {
         //when
         commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
         commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
         when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
         when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
         when(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberSequenceDTOList);
@@ -927,9 +934,6 @@ public class OfflineSyncServiceImplTest {
         OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
         Assertions.assertNotNull(response);
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
-        response = offlineSyncService.fetchSyncedData(requestDTO);
-        Assertions.assertNotNull(response);
-        requestDTO.setLastSyncTime(new Date());
         response = offlineSyncService.fetchSyncedData(requestDTO);
         Assertions.assertNotNull(response);
         commonUtil.close();

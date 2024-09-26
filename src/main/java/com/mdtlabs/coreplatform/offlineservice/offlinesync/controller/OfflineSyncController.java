@@ -2,14 +2,20 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
@@ -28,8 +34,11 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncSe
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.ArrayList;
 import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPOutputStream;
 
@@ -51,6 +60,9 @@ public class OfflineSyncController {
     @Autowired
     private OfflineSyncService offlineSyncService;
 
+    @Autowired
+    private AdminServiceApiInterface adminServiceApiInterface;
+
     /**
      * Push the request to the request queue.
      *
@@ -59,6 +71,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/create")
     public SuccessResponse<Boolean> createOfflineSync(@RequestBody Map<String, Object> request) {
+        updateOrganization(request);
         offlineSyncService.createOfflineSync(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_REQUEST_SAVE, HttpStatus.CREATED);
     }
@@ -136,4 +149,108 @@ public class OfflineSyncController {
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, HttpStatus.OK);
     }
 
+    /**
+     * Upload organization data in provenance
+     *
+     * @param request - Request object
+     */
+    private void updateOrganization(Map<String, Object> request) {
+        try {
+            Map<Long, String> villageFacilityMap = new HashMap<>();
+            List<Long> organizationIds = Objects.isNull(UserContextHolder.getUserDto().getOrganizations()) ? new ArrayList<>() :
+                    UserContextHolder.getUserDto().getOrganizations().stream().map(BaseEntity::getId).toList();
+            List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
+                    CommonUtil.getClient(), organizationIds);
+            healthFacilities.forEach(healthFacility -> {
+                healthFacility.getLinkedVillages().forEach(village -> villageFacilityMap.put(village.getId(), healthFacility.getFhirId()));
+            });
+            List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
+            updateOrganizationForHouseholds(households, villageFacilityMap);
+            List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
+            updateOrganizationForHouseholdMembers(householdMembers, villageFacilityMap);
+            List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
+            updateOrganizationForAssessments(assessments, villageFacilityMap);
+            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+            updateOrganizationForFollowups(followUps, villageFacilityMap);
+        } catch (Exception e) {
+            Logger.logError("Error occurred while updating organization");
+            Logger.logError(e);
+        }
+    }
+
+    /**
+     * Upload organization data for household in provenance
+     *
+     * @param households         - households object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForHouseholds(List<Map<String, Object>> households, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(households)) {
+            households.forEach(household -> {
+                Map<String, Object> provenance = (Map<String, Object>) household.get(Constants.PROVENANCE);
+                provenance.put(Constants.ORGANIZATION_ID, villageFacilityMap.get(parseVillageId(household.get(Constants.VILLAGE_ID))));
+                List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS);
+                updateOrganizationForHouseholdMembers(householdMembers, villageFacilityMap);
+            });
+        }
+    }
+
+    /**
+     * Upload organization data for householdMember in provenance
+     *
+     * @param householdMembers   - householdMembers object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForHouseholdMembers(List<Map<String, Object>> householdMembers, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(householdMembers)) {
+            householdMembers.forEach(householdMember -> {
+                Map<String, Object> provenance = (Map<String, Object>) householdMember.get(Constants.PROVENANCE);
+                provenance.put(Constants.ORGANIZATION_ID, villageFacilityMap.get(parseVillageId(householdMember.get(Constants.VILLAGE_ID))));
+                List<Map<String, Object>> assessments = (List<Map<String, Object>>) householdMember.get(Constants.ASSESSMENTS);
+                updateOrganizationForAssessments(assessments, villageFacilityMap);
+            });
+        }
+    }
+
+    /**
+     * Upload organization data for assessment in provenance
+     *
+     * @param assessments        - assessments object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForAssessments(List<Map<String, Object>> assessments, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(assessments)) {
+            assessments.forEach(assessment -> {
+                Map<String, Object> provenance = (Map<String, Object>) ((Map<String, Object>) assessment.get(Constants.ENCOUNTER)).get(Constants.PROVENANCE);
+                provenance.put(Constants.ORGANIZATION_ID, villageFacilityMap.get(parseVillageId(assessment.get(Constants.VILLAGE_ID))));
+            });
+        }
+    }
+
+    /**
+     * Upload organization data for followUp in provenance
+     *
+     * @param followUps          - followUps object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForFollowups(List<Map<String, Object>> followUps, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(followUps)) {
+            followUps.forEach(followUp -> {
+                Map<String, Object> provenance = (Map<String, Object>) followUp.get(Constants.PROVENANCE);
+                provenance.put(Constants.ORGANIZATION_ID, villageFacilityMap.get(parseVillageId(followUp.get(Constants.VILLAGE_ID))));
+            });
+        }
+    }
+
+    /**
+     * Parse village id object
+     *
+     * @param villageObject - village object
+     * @return village Id
+     */
+    private Long parseVillageId(Object villageObject) {
+        return villageObject instanceof Long ?
+                (Long) villageObject :
+                Long.parseLong(String.valueOf(villageObject));
+    }
 }

@@ -27,7 +27,7 @@ public class Constants {
     public static final long THREE = 3;
     public static final String FAILED = "Failed";
     public static final String FILE_EXTENSION_JSON = ".json";
-    public static final String CLIENT= "job";
+    public static final String CLIENT = "job";
     public static final String CONTENT_DISPOSITION_HEADER = "Content-Disposition";
     public static final String CONTENT_LENGTH_HEADER = "Content-Length";
     public static final String CONTENT_ENCODING_HEADER = "Content-Encoding";
@@ -40,25 +40,28 @@ public class Constants {
     public static final String FOLLOW_UP = "FollowUp";
     public static final String IDS = "ids";
     public static final String REQUEST_ID = "requestId";
-    public static final String APP_VERSION_NAME="appVersionName";
-    public static final String DEVICE_ID="deviceId";
-    public static final String HOUSEHOLD_ID  ="householdId";
-    public static final String HOUSEHOLDS="households";
-    public static final String HOUSEHOLD_MEMBERS ="householdMembers";
-    public static final String HOUSEHOLD_MEMBER_ID ="householdMemberId";
-    public static final String ASSESSMENTS ="assessments";
-    public static final String FOLLOW_UPS  ="followUps";
-    public static final String REFERENCE_ID ="referenceId";
-    public static final String UPDATED_AT="updatedAt";
-    public static final String ENCOUNTER  ="encounter";
-    public static final String MEMBER_ID ="memberId";
-    public static final String PROVENANCE  ="provenance";
-    public static final String MODIFIED_DATE   ="modifiedDate";
+    public static final String APP_VERSION_NAME = "appVersionName";
+    public static final String DEVICE_ID = "deviceId";
+    public static final String HOUSEHOLD_ID = "householdId";
+    public static final String HOUSEHOLDS = "households";
+    public static final String HOUSEHOLD_MEMBERS = "householdMembers";
+    public static final String HOUSEHOLD_MEMBER_ID = "householdMemberId";
+    public static final String ASSESSMENTS = "assessments";
+    public static final String FOLLOW_UPS = "followUps";
+    public static final String REFERENCE_ID = "referenceId";
+    public static final String UPDATED_AT = "updatedAt";
+    public static final String VILLAGE_ID = "villageId";
+    public static final String ORGANIZATION_ID = "organizationId";
+    public static final String ENCOUNTER = "encounter";
+    public static final String MEMBER_ID = "memberId";
+    public static final String PROVENANCE = "provenance";
+    public static final String MODIFIED_DATE = "modifiedDate";
     public static final String USER_ID = "userId";
     public static final String TYPES = "types";
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
     public static final String SIGNATURE_FILE = "signatureFile";
+
     private Constants() {
 
     }

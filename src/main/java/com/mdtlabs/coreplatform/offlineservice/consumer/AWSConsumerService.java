@@ -5,6 +5,7 @@ import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import io.awspring.cloud.sqs.annotation.SqsListener;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.handler.annotation.Headers;
 import org.springframework.stereotype.Service;
@@ -17,7 +18,8 @@ import org.springframework.stereotype.Service;
  * @author Gopinath created on Feb 14, 2024
  */
 @Service
-public class ConsumerService {
+@ConditionalOnProperty(name = "app.is-aws-sqs-enabled", havingValue = "true", matchIfMissing = false)
+public class AWSConsumerService {
     @Autowired
     OfflineSyncService offlineSyncService;
 
@@ -30,7 +32,7 @@ public class ConsumerService {
     @SqsListener(value = "${cloud.aws.sqs.name.requestQueue}")
     public void loadMessagesFromRequestQueue(String message, @Headers MessageHeaders headers) {
         try {
-            Logger.logInfo("Listening request queue");
+            Logger.logInfo("Listening request queue from AWS");
             offlineSyncService.processRequestQueue(message, headers);
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString("Error processing message from request queue: ", e.getMessage()));

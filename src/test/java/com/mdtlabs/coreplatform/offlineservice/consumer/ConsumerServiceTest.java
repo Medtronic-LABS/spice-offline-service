@@ -33,7 +33,7 @@ import static org.mockito.Mockito.verify;
 public class ConsumerServiceTest {
 
     @InjectMocks
-    ConsumerService consumerService;
+    AWSConsumerService consumerService;
 
     @Mock
     private OfflineSyncService offlineSyncService;

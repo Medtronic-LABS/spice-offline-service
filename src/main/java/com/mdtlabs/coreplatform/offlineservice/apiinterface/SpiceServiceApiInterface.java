@@ -10,6 +10,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenc
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 
 import feign.FeignException;
@@ -237,4 +238,17 @@ public interface SpiceServiceApiInterface {
                                                           @RequestHeader("client") String client,
                                                           @RequestBody RequestDTO requestDTO) throws FeignException;
 
+    /**
+     * Get MemberList to link with household
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return PregnancyInfo List
+     * @throws FeignException
+     */
+    @PostMapping("/household-member-link/list")
+    List<HouseholdMemberLinkDTO> getHouseholdMemberLinkList(@RequestHeader("Authorization") String token,
+                                                            @RequestHeader("client") String client,
+                                                            @RequestBody RequestDTO requestDTO) throws FeignException;
 }

@@ -64,4 +64,6 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Boolean isActive;
 
+    private Boolean assignHousehold;
+
 }

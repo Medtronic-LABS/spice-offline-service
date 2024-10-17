@@ -26,6 +26,8 @@ public class OfflineSyncResponseDTO implements Serializable {
 
     private List<FollowUpDTO> followUps;
 
+    private List<HouseholdMemberLinkDTO> householdMemberLinks;
+
     private List<AncResultDTO> ancResults;
 
     private FollowUpCriteria followUpCriteria;

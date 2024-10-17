@@ -16,6 +16,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
@@ -906,6 +907,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     client, request), executor);
             CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
                     client, request), executor);
+            CompletableFuture<List<HouseholdMemberLinkDTO>> householdMemberLinks = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberLinkList(authToken,
+                    client, request), executor);
             CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpCriteria(authToken,
                     client, request), executor);
             CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
@@ -913,7 +916,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
                         client, request), executor);
             }
-            CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, followUpCriteria, ancResults);
+            CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults);
             CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
             allOf.thenRun(() -> {
                 try {
@@ -923,6 +926,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     offlineSyncResponse.setHouseholdMemberSequence(householdMemberSequences.get());
                     offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
                     offlineSyncResponse.setFollowUps(followUps.get());
+                    offlineSyncResponse.setHouseholdMemberLinks(householdMemberLinks.get());
                     offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
                     if (Boolean.TRUE.equals(isSmartAnc)) {
                         offlineSyncResponse.setAncResults(finalAncResults.get());

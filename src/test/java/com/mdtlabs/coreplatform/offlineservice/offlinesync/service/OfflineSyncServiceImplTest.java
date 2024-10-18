@@ -925,7 +925,6 @@ public class OfflineSyncServiceImplTest {
         when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
         when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
         when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
-        when(spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberSequenceDTOList);
         when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
         when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
         when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);

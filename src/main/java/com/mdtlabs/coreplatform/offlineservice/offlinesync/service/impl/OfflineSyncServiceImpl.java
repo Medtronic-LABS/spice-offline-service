@@ -1,46 +1,5 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
-import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
-import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
-import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
-import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
-import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
-import feign.FeignException;
-import org.modelmapper.ModelMapper;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.data.redis.core.RedisTemplate;
-import org.springframework.http.HttpHeaders;
-import org.springframework.messaging.Message;
-import org.springframework.messaging.MessageHeaders;
-import org.springframework.messaging.support.MessageBuilder;
-import org.springframework.stereotype.Service;
-import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
-
 import java.io.File;
 import java.io.FileOutputStream;
 import java.time.Instant;
@@ -57,20 +16,59 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import feign.FeignException;
+import org.modelmapper.ModelMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.core.RedisTemplate;
+import org.springframework.http.HttpHeaders;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.stereotype.Service;
+import org.springframework.util.LinkedMultiValueMap;
+import org.springframework.util.MultiValueMap;
+import org.springframework.web.multipart.MultipartFile;
+
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
-import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.ErrorConstants;
+import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
+import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
+import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
-import org.springframework.web.multipart.MultipartFile;
 
 @Service
 public class OfflineSyncServiceImpl implements OfflineSyncService {
@@ -578,6 +576,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
                 householdMember.getAssessments().forEach(assessment -> {
                     assessment.getEncounter().setHouseholdId(householdOfflineSync.getFhirId());
+                    assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
                     assessment.getEncounter().setMemberId(offlineSync.getFhirId());
                 });
                 processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
@@ -756,6 +755,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
             householdMember.getAssessments().forEach(assessment -> {
                 assessment.getEncounter().setMemberId(offlineSync.getFhirId());
+                assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
             });
             processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
                     offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
@@ -894,14 +894,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             String authToken = CommonUtil.getAuthToken();
             String client = CommonUtil.getClient();
             request.setCurrentSyncTime(new Date());
-            ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
+            ExecutorService executor = Executors.newFixedThreadPool(Constants.SEVEN);
             CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                     client, request), executor);
             CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
-                    client, request), executor);
-            CompletableFuture<List<HouseholdSequenceDTO>> householdSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdSequenceByVillages(authToken,
-                    client, request), executor);
-            CompletableFuture<List<HouseholdMemberSequenceDTO>> householdMemberSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(authToken,
                     client, request), executor);
             CompletableFuture<List<PregnancyInfo>> pregnancyInfos = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken,
                     client, request), executor);
@@ -916,14 +912,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
                         client, request), executor);
             }
-            CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults);
+            CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults);
             CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
             allOf.thenRun(() -> {
                 try {
                     offlineSyncResponse.setHouseholds(households.get());
                     offlineSyncResponse.setMembers(members.get());
-                    offlineSyncResponse.setHouseholdSequence(householdSequences.get());
-                    offlineSyncResponse.setHouseholdMemberSequence(householdMemberSequences.get());
                     offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
                     offlineSyncResponse.setFollowUps(followUps.get());
                     offlineSyncResponse.setHouseholdMemberLinks(householdMemberLinks.get());

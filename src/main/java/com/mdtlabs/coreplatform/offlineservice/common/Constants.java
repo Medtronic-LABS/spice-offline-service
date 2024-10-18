@@ -11,7 +11,6 @@ public class Constants {
 
     // Offline service
     public static final int TEN = 10;
-    public static final int EIGHT = 8;
     public static final String TYPE = "type";
     public static final String IN_PROGRESS = "InProgress";
     public static final int ONE = 1;
@@ -61,6 +60,7 @@ public class Constants {
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
     public static final String SIGNATURE_FILE = "signatureFile";
+    public static final int SEVEN = 7;
 
     private Constants() {
 

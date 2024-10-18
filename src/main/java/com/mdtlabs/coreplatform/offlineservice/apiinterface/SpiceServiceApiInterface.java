@@ -1,25 +1,23 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
+import java.util.List;
+
+import feign.FeignException;
+import org.springframework.cloud.openfeign.FeignClient;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
+
 import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
-import org.springframework.cloud.openfeign.FeignClient;
-
-import feign.FeignException;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
-
-import java.util.List;
 
 /**
  * This API interface used to interact with FHIR mapper
@@ -44,7 +42,7 @@ public interface SpiceServiceApiInterface {
      * Create new Household Member in FHIR DB
      * @param token  auth token
      * @param client auth client
-     * @param HouseholdMemberDTO Request DTO
+     * @param householdMemberDTO Request DTO
      * @return HouseholdMemberDTO Object
      * @throws FeignException
      */
@@ -55,7 +53,7 @@ public interface SpiceServiceApiInterface {
      * Update  Household in FHIR DB
      * @param token  auth token
      * @param client auth client
-     * @param HouseholdDTO Request DTO
+     * @param householdDTO Request DTO
      * @return HouseholdDTO Object
      * @throws FeignException
      */
@@ -66,7 +64,7 @@ public interface SpiceServiceApiInterface {
      * Update  Household Member in FHIR DB
      * @param token  auth token
      * @param client auth client
-     * @param HouseholdMemberDTO Request DTO
+     * @param householdMemberDTO Request DTO
      * @return HouseholdMemberDTO Object
      * @throws FeignException
      */
@@ -124,33 +122,6 @@ public interface SpiceServiceApiInterface {
                                                            @RequestHeader("client") String client,
                                                            @RequestBody RequestDTO requestDTO) throws FeignException;
 
-    /**
-     * Get Household sequence by villages
-     *
-     * @param token      auth token
-     * @param client     auth client
-     * @param requestDTO Request DTO
-     * @return HouseholdSequenceDTO List
-     * @throws FeignException
-     */
-    @PostMapping("/household/sequence")
-    public List<HouseholdSequenceDTO> getHouseholdSequenceByVillages(@RequestHeader("Authorization") String token,
-                                                                     @RequestHeader("client") String client,
-                                                                     @RequestBody RequestDTO requestDTO) throws FeignException;
-
-    /**
-     * Get Household member sequence by villages
-     *
-     * @param token      auth token
-     * @param client     auth client
-     * @param requestDTO Request DTO
-     * @return HouseholdMemberSequenceDTO List
-     * @throws FeignException
-     */
-    @PostMapping("/household/member/sequence")
-    public List<HouseholdMemberSequenceDTO> getHouseholdMemberSequenceByVillages(@RequestHeader("Authorization") String token,
-                                                                                 @RequestHeader("client") String client,
-                                                                                 @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
      * Update Household member signature

@@ -144,6 +144,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
         List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
         List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+        List<Map<String, Object>> householdMemberLinks = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINK);
         if (Objects.nonNull(households)) {
             offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
         }
@@ -152,6 +153,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         if (Objects.nonNull(assessments) || Objects.nonNull(followUps)) {
             offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(assessments, followUps, requestId, appVersion, deviceId));
+        }
+        if (Objects.nonNull(householdMemberLinks)) {
+            offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
         }
         return offlineSyncRepository.saveAll(offlineSyncs);
     }
@@ -267,6 +271,33 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP);
             offlineSync.setRequestData(memberAssessmentFollowupDTO);
+            offlineSync.setRequestId(requestId);
+            offlineSync.setAppVersion(appVersion);
+            offlineSync.setDeviceId(deviceId);
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
+    }
+
+    /**
+     * Construct householdMemberLinks request.
+     *
+     * @param householdMemberLinks - List of Household DTO
+     * @param requestId            - Request ID
+     * @param appVersion           - App version
+     * @param deviceId             - Device Id
+     * @return - offline Sync
+     */
+    private List<OfflineSync> constructOfflineHouseholdMemberLinksData(List<Map<String, Object>> householdMemberLinks,
+                                                                       String requestId, String appVersion, String deviceId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        householdMemberLinks.forEach(householdMemberLink -> {
+            Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) householdMemberLink.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.HOUSEHOLD_MEMBER_LINK);
+            offlineSync.setRequestData(householdMemberLink);
+            offlineSync.setRequestTime(Date.from(modifiedDateInstant));
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
@@ -519,6 +550,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             case Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP:
                 processMemberAssessmentFollowUpData(data, offlineSync);
                 break;
+            case Constants.HOUSEHOLD_MEMBER_LINK:
+                processHouseholdMemberLink(data, offlineSync);
+                break;
             default:
                 break;
         }
@@ -542,10 +576,38 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSync.setStatus(Constants.SUCCESS);
         if (Objects.nonNull(household.getHouseholdMembers())) {
             updateHouseholdMemberData(household.getHouseholdMembers(), householdResponse, offlineSync);
+            updateMemberLink(householdResponse.getHouseholdMembers(), bearerToken);
         }
         household.setHouseholdMembers(null);
         offlineSync.setRequestData(objectMapper.convertValue(household, new TypeReference<>() {
         }));
+    }
+
+    /**
+     * update HouseholdMemberLink data.
+     *
+     * @param householdMembersList - household member data
+     * @param bearerToken          - token
+     */
+    private void updateMemberLink(List<HouseholdMemberDTO> householdMembersList, String bearerToken) {
+        List<HouseholdMemberDTO> householdMembers = householdMembersList.stream().filter(householdMember -> Boolean.TRUE.equals(householdMember.getAssignHousehold())).toList();
+        if (!householdMembers.isEmpty()) {
+            spiceServiceApiInterface.updateMemberLink(bearerToken, Constants.CLIENT, householdMembers);
+        }
+    }
+
+    /**
+     * Process HouseholdMemberLink data.
+     *
+     * @param data        - household and household member data
+     * @param offlineSync - offline sync
+     */
+    private void processHouseholdMemberLink(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo("Push HouseholdMemberLink Notification");
+        String bearerToken = getAccessToken();
+        HouseholdMemberLinkDTO householdMemberLinks = objectMapper.readValue(data, HouseholdMemberLinkDTO.class);
+        spiceServiceApiInterface.updateHouseholdMemberLink(bearerToken, Constants.CLIENT, householdMemberLinks);
+        offlineSync.setStatus(Constants.SUCCESS);
     }
 
     /**
@@ -763,6 +825,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
             }));
         }
+        updateMemberLink(List.of(householdMemberResponse), bearerToken);
     }
 
     /**

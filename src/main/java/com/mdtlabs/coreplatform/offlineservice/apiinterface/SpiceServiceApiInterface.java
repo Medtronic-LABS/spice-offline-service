@@ -222,4 +222,27 @@ public interface SpiceServiceApiInterface {
     List<HouseholdMemberLinkDTO> getHouseholdMemberLinkList(@RequestHeader("Authorization") String token,
                                                             @RequestHeader("client") String client,
                                                             @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Create Household member Notification
+     *
+     * @param token                  auth token
+     * @param client                 auth client
+     * @param householdMemberLinkDTO Request DTO
+     * @throws FeignException
+     */
+    @PostMapping("/household-member-link/update")
+    public void updateHouseholdMemberLink(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberLinkDTO householdMemberLinkDTO) throws FeignException;
+
+    /**
+     * Update member with household details
+     *
+     * @param token            auth token
+     * @param client           auth client
+     * @param householdMembers Request DTO
+     * @throws FeignException
+     */
+    @PostMapping("/household-member-link/update-member")
+    public void updateMemberLink(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody List<HouseholdMemberDTO> householdMembers) throws FeignException;
+
 }

@@ -44,6 +44,7 @@ public class Constants {
     public static final String HOUSEHOLD_ID = "householdId";
     public static final String HOUSEHOLDS = "households";
     public static final String HOUSEHOLD_MEMBER_LINK = "householdMemberLink";
+    public static final String HOUSEHOLD_MEMBER_LINKS = "householdMemberLinks";
     public static final String HOUSEHOLD_MEMBERS = "householdMembers";
     public static final String HOUSEHOLD_MEMBER_ID = "householdMemberId";
     public static final String ASSESSMENTS = "assessments";

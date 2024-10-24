@@ -144,7 +144,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
         List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
         List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
-        List<Map<String, Object>> householdMemberLinks = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINK);
+        List<Map<String, Object>> householdMemberLinks = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINKS);
         if (Objects.nonNull(households)) {
             offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
         }

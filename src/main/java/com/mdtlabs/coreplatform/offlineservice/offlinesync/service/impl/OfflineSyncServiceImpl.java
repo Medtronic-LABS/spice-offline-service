@@ -121,7 +121,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     public void createOfflineSync(Map<String, Object> request) {
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.CREATE_METHOD);
-        offlineSyncLog.setStatus(Constants.SUCCESS);
         try {
             if (Objects.isNull(request) || Objects.isNull(request.get(Constants.REQUEST_ID))) {
                 throw new DataNotAcceptableException(1003);
@@ -132,11 +131,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 processMessageEntries(constructMessageEntries(offlineSyncs));
             }
             Map<String, Object> responseMap = new LinkedHashMap<>();
-            responseMap.put("message", "Offline Sync Created");
-            offlineSyncLog.setSyncMode((String) request.get(Constants.SYNC_MODE));
-            offlineSyncLog.setResponse(responseMap);
+            responseMap.put(Constants.MESSAGE, Constants.OFFLINE_CREATE_MESSAGE);
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            offlineSyncLog.setResponseData(responseMap);
         } catch (Exception e) {
-            offlineSyncLog.setMethodName(Constants.CREATE_METHOD);
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
             Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
@@ -936,7 +934,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public ResponseListDTO<OfflineSyncDTO> getOfflineSyncStatusList(RequestDTO request) throws ServicesException {
         ResponseListDTO<OfflineSyncDTO> response = new ResponseListDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.STATUS_METHOD);
-        offlineSyncLog.setStatus(Constants.SUCCESS);
         try {
             ModelMapper mapper = new ModelMapper();
             List<OfflineSyncDTO> offlineSyncList = offlineSyncRepository.getOfflineSync(request.getRequestId(),
@@ -948,9 +945,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     }).toList();
             response.setData(offlineSyncList);
             response.setTotalCount(Long.valueOf(offlineSyncList.size()));
-            offlineSyncLog.setResponse(objectMapper.convertValue(response, Map.class));
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            offlineSyncLog.setResponseData(objectMapper.convertValue(response, Map.class));
         } catch (Exception e) {
-            offlineSyncLog.setMethodName(Constants.STATUS_METHOD);
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
             Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
@@ -982,7 +979,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) {
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
-        offlineSyncLog.setStatus(Constants.SUCCESS);
         try {
             String authToken = CommonUtil.getAuthToken();
             String client = CommonUtil.getClient();
@@ -1025,10 +1021,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }).get();
             executor.shutdown();
             offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
-            offlineSyncLog.setResponse(objectMapper.convertValue(offlineSyncResponse, Map.class));
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            offlineSyncLog.setResponseData(objectMapper.convertValue(offlineSyncResponse, Map.class));
         } catch (Exception e) {
             offlineSyncLog.setStatus(Constants.FAILED);
-            offlineSyncLog.setMethodName(Constants.FETCH_METHOD);
             offlineSyncLog.setErrorMessage(e.getMessage());
             Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
             throw new ServicesException(1006, e.getMessage());
@@ -1102,9 +1098,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
         offlineSyncLog.setRequestData(requestData);
         offlineSyncLog.setMethodName(methodName);
+        offlineSyncLog.setSyncMode((String) requestData.get(Constants.SYNC_MODE));
         offlineSyncLog.setAppVersion((String) requestData.get(Constants.APP_VERSION_NAME));
         offlineSyncLog.setDeviceId((String) requestData.get(Constants.DEVICE_ID));
-        return offlineSyncLog;
+        return offlineSyncLogRepository.save(offlineSyncLog);
     }
 
 }

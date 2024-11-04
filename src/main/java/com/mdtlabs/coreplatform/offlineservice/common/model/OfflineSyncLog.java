@@ -5,7 +5,6 @@ import com.mdtlabs.coreplatform.commonservice.common.TableConstants;
 import com.mdtlabs.coreplatform.commonservice.common.audit.RestrictAudit;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
 import com.vladmihalcea.hibernate.type.json.JsonBinaryType;
-import io.swagger.v3.core.util.Json;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
@@ -51,7 +50,7 @@ public class OfflineSyncLog extends BaseEntity {
 
     @Column(name = FieldConstants.RESPONSE)
     @Type(value = JsonBinaryType.class)
-    private Map<String, Object> response;
+    private Map<String, Object> responseData;
 
     @Column(name = FieldConstants.METHOD_NAME)
     private String methodName;

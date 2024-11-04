@@ -1097,7 +1097,6 @@ public class OfflineSyncServiceImplTest {
         ServicesException thrownException = assertThrows(ServicesException.class, () ->
                 offlineSyncService.uploadSignatures(signatureFiles, provenance)
         );
-        assertThrows(ServicesException.class, () -> offlineSyncService.uploadSignatures(signatureFiles, provenance));
         commonUtil.close();
     }
 

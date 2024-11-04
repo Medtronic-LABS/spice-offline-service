@@ -63,10 +63,12 @@ public class Constants {
     public static final String AWS_ENVIRONMENT_EKS = "eks";
     public static final String SIGNATURE_FILE = "signatureFile";
     public static final int SEVEN = 7;
-    public static final String CREATE_METHOD = "Offline sync created";
-    public static final String FETCH_METHOD = "Fetched synced data";
+    public static final String CREATE_METHOD = "Offline sync create";
+    public static final String FETCH_METHOD = "Offline sync fetch";
     public static final String STATUS_METHOD = "Offline sync status";
     public static final String SYNC_MODE = "syncMode";
+    public static final String MESSAGE = "message";
+    public static final String OFFLINE_CREATE_MESSAGE = "Offline Sync Created Successfully";
 
     private Constants() {
 

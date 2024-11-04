@@ -48,7 +48,7 @@ public class OfflineSyncLog extends BaseEntity {
     @Column(name = FieldConstants.DEVICE_ID)
     private String deviceId;
 
-    @Column(name = FieldConstants.RESPONSE)
+    @Column(name = FieldConstants.RESPONSE_DATA)
     @Type(value = JsonBinaryType.class)
     private Map<String, Object> responseData;
 

@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.fasterxml.jackson.databind.SerializationFeature;
 import com.fasterxml.jackson.databind.util.StdDateFormat;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -158,7 +159,6 @@ public class TestDataProvider {
      */
     public static OfflineSyncLog getOfflineSyncLog(Map<String, Object> requestData) {
         OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
-        offlineSyncLog.setUserId(TestConstants.ONE);
         offlineSyncLog.setStatus(Constants.IN_PROGRESS);
         offlineSyncLog.setRequestData(requestData);
         return offlineSyncLog;
@@ -357,5 +357,13 @@ public class TestDataProvider {
                 "text/plain",
                 "Sample Signature Data".getBytes()
         );
+    }
+
+    public static AncResultDTO getAncResultDTO() {
+        AncResultDTO ancResultDTO = new AncResultDTO();
+        ancResultDTO.setMemberId(TestConstants.MEMBER_ID);
+        ancResultDTO.setPatientId(TestConstants.PATIENT_ID);
+        ancResultDTO.setSmartAncContactDetails(TestConstants.IS_SMART_ANC);
+        return ancResultDTO;
     }
 }

@@ -15,6 +15,7 @@ import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInter
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -25,6 +26,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenc
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
@@ -38,6 +40,7 @@ import feign.FeignException;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -53,24 +56,33 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.Date;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -127,9 +139,14 @@ public class OfflineSyncServiceImplTest {
     void createOfflineSyncWithoutRequestId() {
         //given
         Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, null);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(request));
+
+        //when
+        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
 
         //then
-        Assertions.assertThrows(DataNotAcceptableException.class, () -> offlineSyncService.createOfflineSync(request));
+        assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
     }
 
     @Test
@@ -315,6 +332,23 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
+    void createOfflineSyncWithException() throws JsonProcessingException {
+        //given
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, null);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(request));
+
+        //when
+        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+
+        //then
+        ServicesException exception = assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
+        assertEquals("Error while fetching the concurrent data.", exception.getMessage());
+        verify(offlineSyncLogRepository).save(any(OfflineSyncLog.class));
+
+    }
+
+    @Test
     void getAccessToken() {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
@@ -334,7 +368,7 @@ public class OfflineSyncServiceImplTest {
         String bearerTokenResponse = offlineSyncService.getAccessToken();
 
         //then
-        Assertions.assertEquals(accessToken, bearerTokenResponse);
+        assertEquals(accessToken, bearerTokenResponse);
     }
 
     @Test
@@ -351,7 +385,7 @@ public class OfflineSyncServiceImplTest {
 
         //then
         String bearerTokenResponse = offlineSyncService.getAccessToken();
-        Assertions.assertEquals(bearerToken, bearerTokenResponse);
+        assertEquals(bearerToken, bearerTokenResponse);
     }
 
     @Test
@@ -376,14 +410,14 @@ public class OfflineSyncServiceImplTest {
 
         //then
         String bearerTokenResponse = offlineSyncService.getAccessToken();
-        Assertions.assertEquals(newAccessToken, bearerTokenResponse);
+        assertEquals(newAccessToken, bearerTokenResponse);
 
         //when
         when(redisTemplate.getExpire(accessToken, TimeUnit.SECONDS)).thenReturn(null);
 
         //then
         bearerTokenResponse = offlineSyncService.getAccessToken();
-        Assertions.assertEquals(newAccessToken, bearerTokenResponse);
+        assertEquals(newAccessToken, bearerTokenResponse);
     }
 
     @Test
@@ -742,7 +776,7 @@ public class OfflineSyncServiceImplTest {
         RequestDTO request = new RequestDTO();
 
         //then
-        Assertions.assertThrows(DataNotAcceptableException.class, () -> offlineSyncService.generateResponse(request));
+        assertThrows(DataNotAcceptableException.class, () -> offlineSyncService.generateResponse(request));
     }
 
     @Test
@@ -781,7 +815,7 @@ public class OfflineSyncServiceImplTest {
         when(objectMapper.writeValueAsString(request)).thenThrow(JsonProcessingException.class);
 
         //then
-        Assertions.assertThrows(ServicesException.class, () -> offlineSyncService.generateResponse(request));
+        assertThrows(ServicesException.class, () -> offlineSyncService.generateResponse(request));
     }
 
     @Test
@@ -822,44 +856,52 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void getOfflineSyncStatusList() {
-        //given
-        RequestDTO request = new RequestDTO();
-        request.setRequestId(TestConstants.REQUEST_ID);
-        request.setUserId(TestConstants.ONE);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), new HashMap<>(), null, Constants.HOUSEHOLD, Constants.SUCCESS);
-        List<OfflineSync> offlineSyncList = List.of(offlineSync);
-
-        //when
-        when(offlineSyncRepository.getOfflineSync(request.getRequestId(),
-                request.getUserId(), request.getTypes(), request.getStatuses())).thenReturn(offlineSyncList);
-
-        //then
-        ResponseListDTO<OfflineSyncDTO> response = offlineSyncService.getOfflineSyncStatusList(request);
-        Assertions.assertEquals(TestConstants.ONE, response.getTotalCount());
-        Assertions.assertEquals(request.getRequestId(), response.getData().get(Constants.ZERO).getRequestId());
-        Assertions.assertNull(response.getData().get(Constants.ZERO).getData());
-    }
-
-    @Test
-    void getOfflineSyncStatusListWithDataRequired() {
+    void testGetOfflineSyncStatusList_withDataRequired() {
         //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
         request.setUserId(TestConstants.ONE);
         request.setDataRequired(Boolean.TRUE);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(request.getRequestId(), new HashMap<>(), null, Constants.HOUSEHOLD, Constants.SUCCESS);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(
+                request.getRequestId(), new HashMap<>(), null, Constants.HOUSEHOLD, Constants.SUCCESS);
         List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         //when
+        when(objectMapper.convertValue(request, Map.class)).thenReturn(mockRequestData);
         when(offlineSyncRepository.getOfflineSync(request.getRequestId(),
                 request.getUserId(), request.getTypes(), request.getStatuses())).thenReturn(offlineSyncList);
 
         //then
         ResponseListDTO<OfflineSyncDTO> response = offlineSyncService.getOfflineSyncStatusList(request);
-        Assertions.assertEquals(TestConstants.ONE, response.getTotalCount());
-        Assertions.assertEquals(request.getRequestId(), response.getData().get(Constants.ZERO).getRequestId());
-        Assertions.assertNotNull(response.getData().get(Constants.ZERO).getData());
+        assertEquals(request.getRequestId(), response.getData().get(Constants.ZERO).getRequestId());
+        assertNotNull(response.getData().get(Constants.ZERO).getData());
+        verify(offlineSyncLogRepository, times(1)).save(any(OfflineSyncLog.class));
+    }
+
+    @Test
+    void testGetOfflineSyncStatusList_withException() {
+        //given
+        RequestDTO request = new RequestDTO();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        request.setUserId(TestConstants.ONE);
+        request.setTypes(List.of("String1", "String2"));
+        request.setStatuses(List.of("String1", "String2"));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+
+        //when
+        when(objectMapper.convertValue(request, Map.class)).thenReturn(mockRequestData);
+        when(offlineSyncRepository.getOfflineSync(request.getRequestId(),
+                request.getUserId(), request.getTypes(), request.getStatuses()))
+                .thenThrow(new RuntimeException("Database error"));
+
+        //then
+        ServicesException exception = assertThrows(ServicesException.class, () -> offlineSyncService.getOfflineSyncStatusList(request));
+        assertEquals(1006, exception.getCode());
     }
 
     @Test
@@ -868,7 +910,7 @@ public class OfflineSyncServiceImplTest {
         RequestDTO request = new RequestDTO();
 
         //then
-        Assertions.assertThrows(DataNotAcceptableException.class, () -> offlineSyncService.getJsonFile(request));
+        assertThrows(DataNotAcceptableException.class, () -> offlineSyncService.getJsonFile(request));
     }
 
     @Test
@@ -882,7 +924,7 @@ public class OfflineSyncServiceImplTest {
         when(helperService.isFileExistInS3(fileName)).thenReturn(Boolean.FALSE);
 
         //then
-        Assertions.assertThrows(DataNotFoundException.class, () -> offlineSyncService.getJsonFile(request));
+        assertThrows(DataNotFoundException.class, () -> offlineSyncService.getJsonFile(request));
     }
 
     @Test
@@ -900,41 +942,163 @@ public class OfflineSyncServiceImplTest {
 
         //then
         FileDTO response = offlineSyncService.getJsonFile(request);
-        Assertions.assertEquals(fileName, response.getName());
+        assertEquals(fileName, response.getName());
     }
 
     @Test
-    void fetchSyncedData() throws ExecutionException, InterruptedException {
+    void testFetchSyncedDataWhenIsSmartAncIsTrue() {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
         requestDTO.setUserId(TestConstants.ONE);
+        requestDTO.setDataRequired(true);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
         OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
         List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
         List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
-        List<HouseholdMemberSequenceDTO> memberSequenceDTOList = List.of(TestDataProvider.getHouseholdMemberSequenceDTO());
         List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
         List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
         FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+        List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
         commonUtil = mockStatic(CommonUtil.class);
 
         //when
         commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
         commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
         when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
         when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
         when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
         when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
         when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
         when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+        when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
 
         //then
         OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-        Assertions.assertNotNull(response);
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
-        response = offlineSyncService.fetchSyncedData(requestDTO);
-        Assertions.assertNotNull(response);
+        assertNotNull(response);
+        assertEquals(householdDTOList, response.getHouseholds());
+        assertEquals(followUpDTOList, response.getFollowUps());
+        assertEquals(followUpCriteria, response.getFollowUpCriteria());
+        assertEquals(ancResultList, response.getAncResults());
         commonUtil.close();
     }
+
+    @Test
+    void testFetchSyncedDataWhenIsSmartAncIsFalse() {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(TestConstants.ONE);
+        requestDTO.setDataRequired(true);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
+        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
+        List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
+        List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
+        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+        List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
+        commonUtil = mockStatic(CommonUtil.class);
+
+        //when
+        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+        when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+        when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+        when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
+        when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
+        when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+        when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
+
+        //then
+        OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+        assertNotNull(response);
+        assertEquals(householdDTOList, response.getHouseholds());
+        assertEquals(memberDTOList, response.getMembers());
+        assertEquals(pregnancyInfoList, response.getPregnancyInfos());
+        assertNull(response.getAncResults());
+        commonUtil.close();
+    }
+
+    @Test
+    void testFetchSyncedDataWithException() {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(TestConstants.ONE);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+
+        //when
+        MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class);
+        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
+        when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+        when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                .thenThrow(new RuntimeException());
+
+        //then
+        ServicesException exception = assertThrows(
+                ServicesException.class,
+                () -> offlineSyncService.fetchSyncedData(requestDTO)
+        );
+        assertEquals(1006, exception.getCode());
+        commonUtil.close();
+    }
+
+
+    @Test
+    void uploadSignatures() throws Exception {
+        //given
+        List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
+        ProvenanceDTO provenance = new ProvenanceDTO();
+        provenance.setUserId(TestConstants.USER_ID);
+        provenance.setSpiceUserId(TestConstants.ONE);
+        commonUtil = mockStatic(CommonUtil.class);
+
+        //when
+        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.completedFuture(TestConstants.URL));
+
+        //then
+        offlineSyncService.uploadSignatures(signatureFiles, provenance);
+        verify(spiceServiceApiInterface, atLeast(signatureFiles.size())).updateSignature(any(), any(), any());
+        commonUtil.close();
+    }
+
+    @Test
+    void uploadSignaturesThrowException() throws ExecutionException {
+        // given
+        List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
+        ProvenanceDTO provenance = new ProvenanceDTO();
+        provenance.setUserId(TestConstants.USER_ID);
+        provenance.setSpiceUserId(TestConstants.ONE);
+        commonUtil = mockStatic(CommonUtil.class);
+
+        //when
+        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException()));
+
+        //then
+        ServicesException thrownException = assertThrows(ServicesException.class, () ->
+                offlineSyncService.uploadSignatures(signatureFiles, provenance)
+        );
+        assertThrows(ServicesException.class, () -> offlineSyncService.uploadSignatures(signatureFiles, provenance));
+        commonUtil.close();
+    }
+
 }

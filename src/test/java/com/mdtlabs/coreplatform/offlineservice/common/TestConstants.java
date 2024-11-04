@@ -48,5 +48,9 @@ public class TestConstants {
     public static final String ON_TREATMENT = "OnTreatment";
     public static final String EKS= "eks";
     public static final String DEV= "dev";
+    public static final String USER_ID= "350";
+    public static final String URL= "https://mockurl.com/file.jpg";
+    public static final String APP_VERSION = "2.0";
+    public static final String DEVICE_ID = "331224bf-19b1-431f-833a-957808f7769d";
 
 }

@@ -1035,25 +1035,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * This method is used to log the user sync status
-     *
-     * @param request - Request DTO
-     * @return offline sync log
-     */
-    private OfflineSyncLog logUserSyncStatus(RequestDTO request) {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
-        OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
-        offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
-        offlineSyncLog.setStatus(Constants.IN_PROGRESS);
-        offlineSyncLog.setAppVersion(request.getAppVersionName());
-        offlineSyncLog.setDeviceId(request.getDeviceId());
-        offlineSyncLog.setRequestData(objectMapper.convertValue(request, new TypeReference<>() {
-        }));
-        return offlineSyncLogRepository.save(offlineSyncLog);
-    }
-
-    /**
      * {@inheritDoc}
      */
     public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance) {

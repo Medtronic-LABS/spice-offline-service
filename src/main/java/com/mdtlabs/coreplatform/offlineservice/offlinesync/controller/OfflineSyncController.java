@@ -1,21 +1,16 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ExecutionException;
+import java.util.zip.GZIPOutputStream;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
-import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
-import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
-import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
-import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
-import com.mdtlabs.coreplatform.offlineservice.common.Constants;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
@@ -27,20 +22,25 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
+import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
+import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
-import org.springframework.web.multipart.MultipartFile;
-
-import java.io.IOException;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Objects;
-import java.util.ArrayList;
-import java.util.concurrent.ExecutionException;
-import java.util.zip.GZIPOutputStream;
 
 
 /**

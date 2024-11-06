@@ -48,6 +48,8 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Date dateOfBirth;
 
+    private List<HouseholdMemberDTO> children;
+
     private String type;
 
     private Boolean isChild;

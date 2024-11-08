@@ -22,7 +22,7 @@ public class FollowUpDetailDTO {
 
     private CallStatus status;
 
-    private UnsuccessfulCallReason reason;
+    private String reason;
 
     private String patientStatus;
 
@@ -31,5 +31,7 @@ public class FollowUpDetailDTO {
     private String latitude;
 
     private String longitude;
+
+    private boolean isInitiated;
 
 }

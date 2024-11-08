@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -8,8 +9,10 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import org.springframework.cloud.openfeign.FeignClient;
 
 import feign.FeignException;
@@ -165,7 +168,6 @@ public interface SpiceServiceApiInterface {
                                               @RequestHeader("client") String client,
                                               @RequestBody RequestDTO requestDTO) throws FeignException;
 
-
     /**
      * Create followup for household members
      *
@@ -204,9 +206,9 @@ public interface SpiceServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/follow-up/list")
-    public List<FollowUpDTO> getFollowUpList(@RequestHeader("Authorization") String token,
-                                             @RequestHeader("client") String client,
-                                             @RequestBody RequestDTO requestDTO) throws FeignException;
+    List<FollowUpDTO> getFollowUpList(@RequestHeader("Authorization") String token,
+                                      @RequestHeader("client") String client,
+                                      @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
      * Get followup criteria.
@@ -222,6 +224,61 @@ public interface SpiceServiceApiInterface {
                                                 @RequestHeader("client") String client,
                                                 @RequestBody RequestDTO requestDTO) throws FeignException;
 
+    /**
+     * Get followup criteria.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpCriteria
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/offline/screening-followups")
+    List<FollowUpDTO> getScreeningFollowUps(@RequestHeader("Authorization") String token,
+                                            @RequestHeader("client") String client,
+                                            @RequestBody PatientRequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Get followup criteria.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpCriteria
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/offline/assessment-followups")
+    List<FollowUpDTO> getAssessmentFollowUps(@RequestHeader("Authorization") String token,
+                                             @RequestHeader("client") String client,
+                                             @RequestBody PatientRequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Get followup criteria.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpCriteria
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/offline/lost-to-followups")
+    List<FollowUpDTO> getLostToFollowUps(@RequestHeader("Authorization") String token,
+                                         @RequestHeader("client") String client,
+                                         @RequestBody PatientRequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Get followup criteria.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpCriteria
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/offline/medical-review-followups")
+    List<FollowUpDTO> getMedicalReviewFollowUps(@RequestHeader("Authorization") String token,
+                                                @RequestHeader("client") String client,
+                                                @RequestBody PatientRequestDTO requestDTO) throws FeignException;
 
     /**
      * Get patient pregnancy information by villages
@@ -233,8 +290,8 @@ public interface SpiceServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/patient/pregnancy/info")
-    public List<PregnancyInfo> getPregnancyInfoByVillages(@RequestHeader("Authorization") String token,
-                                                          @RequestHeader("client") String client,
-                                                          @RequestBody RequestDTO requestDTO) throws FeignException;
+    List<PregnancyInfo> getPregnancyInfoByVillages(@RequestHeader("Authorization") String token,
+                                                   @RequestHeader("client") String client,
+                                                   @RequestBody RequestDTO requestDTO) throws FeignException;
 
 }

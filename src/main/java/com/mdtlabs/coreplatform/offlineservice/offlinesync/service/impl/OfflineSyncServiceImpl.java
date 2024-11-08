@@ -5,6 +5,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.SuccessMessage;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
@@ -21,6 +22,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
@@ -141,20 +143,45 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String requestId = (String) request.get(Constants.REQUEST_ID);
         String appVersion = (String) request.get(Constants.APP_VERSION_NAME);
         String deviceId = (String) request.get(Constants.DEVICE_ID);
-        List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
-        List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
-        List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
-        List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
-        if (Objects.nonNull(households)) {
-            offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
-        }
-        if (Objects.nonNull(householdMembers)) {
-            offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
-        }
-        if (Objects.nonNull(assessments) || Objects.nonNull(followUps)) {
-            offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(assessments, followUps, requestId, appVersion, deviceId));
+        if (Constants.AFRICA.equals(request.get(Constants.REQUEST_FROM))) {
+            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+            if (Objects.nonNull(followUps)) {
+                offlineSyncs.addAll(constructOfflineFollowupMapData(followUps, requestId, appVersion, deviceId));
+            }
+        } else {
+            List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
+            List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
+            List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
+            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+            if (Objects.nonNull(households)) {
+                offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
+            }
+            if (Objects.nonNull(householdMembers)) {
+                offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
+            }
+            if (Objects.nonNull(assessments) || Objects.nonNull(followUps)) {
+                offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(assessments, followUps, requestId, appVersion, deviceId));
+            }
         }
         return offlineSyncRepository.saveAll(offlineSyncs);
+    }
+
+    private List<OfflineSync> constructOfflineFollowupMapData(List<Map<String, Object>> followUps, String requestId,
+                                                              String appVersion, String deviceId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        followUps.forEach(followUp -> {
+            Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) followUp.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.FOLLOW_UPS);
+            offlineSync.setRequestData(followUp);
+            offlineSync.setRequestTime(Date.from(modifiedDateInstant));
+            offlineSync.setRequestId(requestId);
+            offlineSync.setAppVersion(appVersion);
+            offlineSync.setDeviceId(deviceId);
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
     }
 
     /**
@@ -515,6 +542,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 break;
             case Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP:
                 processMemberAssessmentFollowUpData(data, offlineSync);
+                break;
+            case Constants.FOLLOW_UPS:
+                processFollowUpData(data, offlineSync);
                 break;
             default:
                 break;
@@ -889,46 +919,87 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             String authToken = CommonUtil.getAuthToken();
             String client = CommonUtil.getClient();
             request.setCurrentSyncTime(new Date());
-            ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
-            CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
-                    client, request), executor);
-            CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
-                    client, request), executor);
-            CompletableFuture<List<HouseholdSequenceDTO>> householdSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdSequenceByVillages(authToken,
-                    client, request), executor);
-            CompletableFuture<List<HouseholdMemberSequenceDTO>> householdMemberSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(authToken,
-                    client, request), executor);
-            CompletableFuture<List<PregnancyInfo>> pregnancyInfos = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken,
-                    client, request), executor);
-            CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
-                    client, request), executor);
-            CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpCriteria(authToken,
-                    client, request), executor);
-            CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
-            if (Boolean.TRUE.equals(isSmartAnc)) {
-                ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
-                        client, request), executor);
-            }
-            CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, followUpCriteria, ancResults);
-            CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
-            allOf.thenRun(() -> {
-                try {
-                    offlineSyncResponse.setHouseholds(households.get());
-                    offlineSyncResponse.setMembers(members.get());
-                    offlineSyncResponse.setHouseholdSequence(householdSequences.get());
-                    offlineSyncResponse.setHouseholdMemberSequence(householdMemberSequences.get());
-                    offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
-                    offlineSyncResponse.setFollowUps(followUps.get());
-                    offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
-                    if (Boolean.TRUE.equals(isSmartAnc)) {
-                        offlineSyncResponse.setAncResults(finalAncResults.get());
+            if (Constants.AFRICA.equalsIgnoreCase(request.getRequestFrom()) && !request.getVillageIds().isEmpty()) {
+                ExecutorService executor = Executors.newFixedThreadPool(Constants.INT_FIVE);
+                PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
+                patientRequestDTO.setRequestFrom(Constants.AFRICA);
+                patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
+                patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
+                patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
+                CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client,
+                                patientRequestDTO), executor);
+                CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client,
+                                patientRequestDTO), executor);
+                CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.getLostToFollowUps(authToken, client,
+                                patientRequestDTO), executor);
+                CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client,
+                                patientRequestDTO), executor);
+                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.getFollowUpCriteria(authToken, client, request), executor);
+                CompletableFuture<Void> allOf = CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps,
+                        lostToFollowUps, medicalReviewFollowUps, followUpCriteria);
+                allOf.thenRun(() -> {
+                    try {
+                        List<FollowUpDTO> followUps = new ArrayList<>();
+                        followUps.addAll(screeningFollowUps.get());
+                        followUps.addAll(assessmentFollowUps.get());
+                        followUps.addAll(lostToFollowUps.get());
+                        followUps.addAll(medicalReviewFollowUps.get());
+                        offlineSyncResponse.setFollowUps(followUps);
+                        offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+                    } catch (InterruptedException | ExecutionException e) {
+                        throw new ServicesException(1006, e.getMessage());
                     }
-
-                } catch (InterruptedException | ExecutionException e) {
-                    throw new ServicesException(1006, e.getMessage());
+                }).get();
+                executor.shutdown();
+                offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
+                offlineSyncLog.setStatus(Constants.SUCCESS);
+            } else {
+                ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
+                CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
+                        client, request), executor);
+                CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
+                        client, request), executor);
+                CompletableFuture<List<HouseholdSequenceDTO>> householdSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdSequenceByVillages(authToken,
+                        client, request), executor);
+                CompletableFuture<List<HouseholdMemberSequenceDTO>> householdMemberSequences = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberSequenceByVillages(authToken,
+                        client, request), executor);
+                CompletableFuture<List<PregnancyInfo>> pregnancyInfos = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken,
+                        client, request), executor);
+                CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
+                        client, request), executor);
+                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpCriteria(authToken,
+                        client, request), executor);
+                CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
+                if (Boolean.TRUE.equals(isSmartAnc)) {
+                    ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
+                            client, request), executor);
                 }
-            }).get();
-            executor.shutdown();
+                CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, householdSequences, householdMemberSequences, pregnancyInfos, followUps, followUpCriteria, ancResults);
+                CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
+                allOf.thenRun(() -> {
+                    try {
+                        offlineSyncResponse.setHouseholds(households.get());
+                        offlineSyncResponse.setMembers(members.get());
+                        offlineSyncResponse.setHouseholdSequence(householdSequences.get());
+                        offlineSyncResponse.setHouseholdMemberSequence(householdMemberSequences.get());
+                        offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
+                        offlineSyncResponse.setFollowUps(followUps.get());
+                        offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+                        if (Boolean.TRUE.equals(isSmartAnc)) {
+                            offlineSyncResponse.setAncResults(finalAncResults.get());
+                        }
+
+                    } catch (InterruptedException | ExecutionException e) {
+                        throw new ServicesException(1006, e.getMessage());
+                    }
+                }).get();
+                executor.shutdown();
+            }
             offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
             offlineSyncLog.setStatus(Constants.SUCCESS);
         } catch (Exception e) {

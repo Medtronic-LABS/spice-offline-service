@@ -63,6 +63,10 @@ public class Constants {
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
     public static final String SIGNATURE_FILE = "signatureFile";
+    public static final String AFRICA = "AFRICA";
+    public static final String REQUEST_FROM = "requestFrom";
+    public static final int INT_FIVE = 5;
+
     private Constants() {
 
     }

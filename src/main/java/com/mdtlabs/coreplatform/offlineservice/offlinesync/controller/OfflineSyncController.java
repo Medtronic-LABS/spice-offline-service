@@ -126,7 +126,7 @@ public class OfflineSyncController {
     /**
      * Upload the signature files to the S3 bucket.
      *
-     * @param provenance     - Provenance
+     * @param provenanceRequest - Provenance request
      * @param signatureFiles - Signature files
      */
     @PostMapping("/upload-signatures")

@@ -31,6 +31,8 @@ public class HouseholdDTO implements Serializable {
 
     private String headPhoneNumber;
 
+    private String headPhoneNumberCategory;
+
     private int noOfPeople;
 
     private boolean ownedHandWashingFacilityWithSoap;

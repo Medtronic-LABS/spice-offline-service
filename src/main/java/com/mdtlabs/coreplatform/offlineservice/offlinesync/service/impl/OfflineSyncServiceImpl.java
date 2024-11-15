@@ -641,18 +641,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     .filter(member -> member.getReferenceId().equals(householdMember.getReferenceId())).toList().get(Constants.ZERO);
             offlineSync.setFhirId(householdMemberResponse.getId());
             offlineSync.setStatus(Constants.SUCCESS);
+            Map<String, String> neonateReference = new HashMap();
             if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
                 householdMember.getChildren().forEach(child -> {
                     child.setMotherPatientId(householdMemberResponse.getPatientId());
                     child.setHouseholdId(householdMemberResponse.getHouseholdId());
-                    child.setPatientId(processChild(child, householdOfflineSync).getPatientId());
+                    child.setPatientId(processChild(child, householdOfflineSync, neonateReference).getPatientId());
                 });
             }
             if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
                 householdMember.getAssessments().forEach(assessment -> {
                     if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()
-                            && Constants.PNC_MOTHER.equals(assessment.getAssessmentType())) {
-                        assessment.getAssessmentDetails().getPncMother().setNeonatePatientId(householdMember.getChildren().getLast().getPatientId());
+                            && Constants.PNC_MOTHER.equals(assessment.getAssessmentType())
+                            && Objects.isNull(assessment.getAssessmentDetails().getPncMother().getNeonatePatientId())) {
+                        assessment.getAssessmentDetails().getPncMother().setNeonatePatientId(neonateReference.get(assessment.getAssessmentDetails().getPncMother().getNeonatePatientReferenceId()));
                     }
                     assessment.getEncounter().setHouseholdId(householdOfflineSync.getFhirId());
                     assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
@@ -699,12 +701,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param householdOfflineSync - OfflineSync
      * @return HouseholdMemberDTO
      */
-    private HouseholdMemberDTO processChild(HouseholdMemberDTO householdMember, OfflineSync householdOfflineSync) {
+    private HouseholdMemberDTO processChild(HouseholdMemberDTO householdMember, OfflineSync householdOfflineSync, Map<String, String> neonateReference) {
         OfflineSync offlineSync = new OfflineSync();
         mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
         HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(getAccessToken(), Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
+        neonateReference.put(householdMember.getReferenceId(), householdMemberResponse.getPatientId());
         if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
             householdMember.getAssessments().forEach(assessment -> {
                 assessment.getEncounter().setHouseholdId(householdOfflineSync.getFhirId());
@@ -883,18 +886,21 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
+        Map<String, String> neonateReference = new HashMap();
         if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
             householdMember.getChildren().forEach(child -> {
                 child.setMotherPatientId(householdMemberResponse.getPatientId());
                 child.setHouseholdId(householdMemberResponse.getHouseholdId());
-                child.setPatientId(processChild(child, offlineSync).getPatientId());
+                child.setPatientId(processChild(child, offlineSync, neonateReference).getPatientId());
             });
         }
         if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
             householdMember.getAssessments().forEach(assessment -> {
                 if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()
-                        && Constants.PNC_MOTHER.equals(assessment.getAssessmentType())) {
-                    assessment.getAssessmentDetails().getPncMother().setNeonatePatientId(householdMember.getChildren().getLast().getPatientId());
+                        && Constants.PNC_MOTHER.equals(assessment.getAssessmentType())
+                        && Objects.isNull(assessment.getAssessmentDetails().getPncMother().getNeonatePatientId())) {
+                    assessment.getAssessmentDetails().getPncMother().setNeonatePatientId(
+                            neonateReference.get(assessment.getAssessmentDetails().getPncMother().getNeonatePatientReferenceId()));
                 }
                 assessment.getEncounter().setMemberId(offlineSync.getFhirId());
                 assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());

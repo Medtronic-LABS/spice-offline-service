@@ -14,6 +14,8 @@ import java.util.List;
 @Data
 public class RequestDTO {
 
+    private String requestFrom;
+
     private String requestId;
 
     private String patientId;

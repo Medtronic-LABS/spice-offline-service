@@ -71,6 +71,10 @@ public class Constants {
     public static final String OFFLINE_CREATE_MESSAGE = "Offline Sync Created Successfully";
     public static final String PNC_MOTHER = "PNC_MOTHER";
 
+    public static final String AFRICA = "AFRICA";
+    public static final String REQUEST_FROM = "requestFrom";
+    public static final int INT_FIVE = 5;
+
     private Constants() {
 
     }

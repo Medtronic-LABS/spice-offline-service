@@ -1,11 +1,12 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import com.mdtlabs.coreplatform.offlineservice.common.enumeration.AppointmentType;
 import lombok.Data;
 
 import java.io.Serializable;
 import java.util.Date;
 import java.util.List;
+
+import com.mdtlabs.coreplatform.offlineservice.common.enumeration.AppointmentType;
 
 /**
  * <p>
@@ -65,7 +66,7 @@ public class FollowUpDTO implements Serializable {
 
     private ProvenanceDTO provenance;
 
-    private String requestFrom;
+    private String appType;
 
     private Boolean isInitiated;
 
@@ -74,8 +75,6 @@ public class FollowUpDTO implements Serializable {
     private String gender;
 
     private Integer age;
-
-    private List<String> diagnosis;
 
     private String phoneNumber;
 
@@ -95,7 +94,7 @@ public class FollowUpDTO implements Serializable {
 
     private boolean isCallInitiated;
 
-    private Long referredDateSince;
+    private long referredDateSince;
 
     private Date createdAt;
 
@@ -113,10 +112,20 @@ public class FollowUpDTO implements Serializable {
 
     private List<String> overDueCategories;
 
-    private int noOfDueDays;
-
     private Date dueDate;
 
     private Long callRegisterId;
+
+    private List<String> referredReasons;
+
+    private String identityType;
+
+    private String identityValue;
+
+    private long visits;
+
+    private boolean isActive;
+
+    private boolean isDeleted;
 
 }

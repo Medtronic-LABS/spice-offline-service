@@ -156,7 +156,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String requestId = (String) request.get(Constants.REQUEST_ID);
         String appVersion = (String) request.get(Constants.APP_VERSION_NAME);
         String deviceId = (String) request.get(Constants.DEVICE_ID);
-        if (Constants.AFRICA.equals(request.get(Constants.REQUEST_FROM))) {
+        if (Constants.NON_COMMUNITY.equals(request.get(Constants.APP_TYPE))) {
             List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
             if (Objects.nonNull(followUps)) {
                 offlineSyncs.addAll(constructOfflineFollowupMapData(followUps, requestId, appVersion, deviceId));
@@ -188,6 +188,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         followUps.forEach(followUp -> {
             Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) followUp.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
+            followUp.put(Constants.APP_TYPE, Constants.NON_COMMUNITY);
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.FOLLOW_UPS);
             offlineSync.setRequestData(followUp);
@@ -1077,32 +1078,34 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * {@inheritDoc}
      */
+    @Override
     public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) {
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
+        String authToken = CommonUtil.getAuthToken();
+        String client = CommonUtil.getClient();
+        request.setCurrentSyncTime(new Date());
         try {
-            String authToken = CommonUtil.getAuthToken();
-            String client = CommonUtil.getClient();
-            request.setCurrentSyncTime(new Date());
-            if (Constants.AFRICA.equalsIgnoreCase(request.getRequestFrom()) && !request.getVillageIds().isEmpty()) {
+            if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
+                    && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.INT_FIVE);
                 PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
-                patientRequestDTO.setRequestFrom(Constants.AFRICA);
+                patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
                 patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
                 patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
                 patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
                 CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client,
-                                patientRequestDTO), executor);
+                        () -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO),
+                        executor);
                 CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client,
-                                patientRequestDTO), executor);
+                        () -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO),
+                        executor);
                 CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getLostToFollowUps(authToken, client,
-                                patientRequestDTO), executor);
+                        () -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO),
+                        executor);
                 CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client,
-                                patientRequestDTO), executor);
+                        () -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO),
+                        executor);
                 CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
                         () -> spiceServiceApiInterface.getFollowUpCriteria(authToken, client, request), executor);
                 CompletableFuture<Void> allOf = CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps,
@@ -1120,7 +1123,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
-                executor.shutdown();
+                 executor.shutdown();
             } else {
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.SEVEN);
                 CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,

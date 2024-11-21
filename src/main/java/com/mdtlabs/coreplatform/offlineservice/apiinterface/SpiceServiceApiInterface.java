@@ -166,9 +166,8 @@ public interface SpiceServiceApiInterface {
      * @throws FeignException
      */
     @PostMapping("/follow-up/update")
-    public FollowUpDTO updateFollowUp(@RequestHeader("Authorization") String token,
-                                      @RequestHeader("client") String client,
-                                      @RequestBody FollowUpDTO followUp) throws FeignException;
+    FollowUpDTO updateFollowUp(@RequestHeader("Authorization") String token, @RequestHeader("client") String client,
+                               @RequestBody FollowUpDTO followUp) throws FeignException;
 
     /**
      * Retrieve followup list.

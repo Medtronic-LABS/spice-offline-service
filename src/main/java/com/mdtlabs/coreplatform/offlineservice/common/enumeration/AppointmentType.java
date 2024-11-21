@@ -8,5 +8,8 @@ package com.mdtlabs.coreplatform.offlineservice.common.enumeration;
  * @author Yogeshwaran Mohan Created on Mar 26, 2024.
  */
 public enum AppointmentType {
-    HH_VISIT, REFERRED, MEDICAL_REVIEW, ASSESSMENT, LOST_TO_FOLLOW_UP
+    // for community followup
+    HH_VISIT, REFERRED, HH_MAPPING,
+    // for non community followup
+    MEDICAL_REVIEW, LOST_TO_FOLLOW_UP, ASSESSMENT, SCREENED
 }

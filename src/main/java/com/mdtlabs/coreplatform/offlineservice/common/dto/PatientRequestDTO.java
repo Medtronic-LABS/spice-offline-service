@@ -50,7 +50,7 @@ public class PatientRequestDTO {
 
     private String referencePatientId;
 
-    private String requestFrom;
+    private String appType;
 
     private String type;
 

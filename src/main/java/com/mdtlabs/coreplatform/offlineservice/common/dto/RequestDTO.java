@@ -14,7 +14,7 @@ import java.util.List;
 @Data
 public class RequestDTO {
 
-    private String requestFrom;
+    private String appType;
 
     private String requestId;
 

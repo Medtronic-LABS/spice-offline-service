@@ -37,7 +37,6 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
-import com.mdtlabs.coreplatform.commonservice.common.SuccessMessage;
 import com.mdtlabs.coreplatform.commonservice.common.ErrorConstants;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
@@ -740,7 +739,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         neonateReference.put(householdMember.getReferenceId(), householdMemberResponse.getPatientId());
         if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
             householdMember.getAssessments().forEach(assessment -> {
-                assessment.getEncounter().setHouseholdId(householdOfflineSync.getFhirId());
+                assessment.getEncounter().setHouseholdId(householdMemberResponse.getHouseholdId());
                 assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
                 assessment.getEncounter().setMemberId(offlineSync.getFhirId());
             });

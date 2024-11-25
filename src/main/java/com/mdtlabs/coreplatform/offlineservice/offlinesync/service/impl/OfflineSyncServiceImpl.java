@@ -1083,6 +1083,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) {
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
+        offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
         String authToken = CommonUtil.getAuthToken();
         String client = CommonUtil.getClient();
         request.setCurrentSyncTime(new Date());

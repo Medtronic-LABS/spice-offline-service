@@ -35,4 +35,6 @@ public class PregnancyInfo implements Serializable {
 
     private Integer childVisitNo;
 
+    private Boolean isNeonateDeathRecordedByPHU;
+
 }

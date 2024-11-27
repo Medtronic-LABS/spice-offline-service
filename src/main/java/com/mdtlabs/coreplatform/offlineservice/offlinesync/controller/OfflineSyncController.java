@@ -71,6 +71,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/create")
     public SuccessResponse<Boolean> createOfflineSync(@RequestBody Map<String, Object> request) {
+        updateOrganization(request);
         offlineSyncService.createOfflineSync(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_REQUEST_SAVE, HttpStatus.CREATED);
     }
@@ -146,5 +147,119 @@ public class OfflineSyncController {
         ProvenanceDTO provenance = mapper.readValue(provenanceRequest, ProvenanceDTO.class);
         offlineSyncService.uploadSignatures(signatureFiles, provenance);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, HttpStatus.OK);
+    }
+
+    /**
+     * Upload organization data in provenance
+     *
+     * @param request - Request object
+     */
+    private void updateOrganization(Map<String, Object> request) {
+        try {
+            Map<Long, String> villageFacilityMap = new HashMap<>();
+            List<Long> organizationIds = Objects.isNull(UserContextHolder.getUserDto().getOrganizations()) ? new ArrayList<>() :
+                    UserContextHolder.getUserDto().getOrganizations().stream().map(BaseEntity::getId).toList();
+            List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
+                    CommonUtil.getClient(), organizationIds);
+            healthFacilities.forEach(healthFacility -> {
+                healthFacility.getLinkedVillages().forEach(village -> villageFacilityMap.put(village.getId(), healthFacility.getFhirId()));
+            });
+            List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
+            updateOrganizationForHouseholds(households, villageFacilityMap);
+            List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
+            updateOrganizationForHouseholdMembers(householdMembers, villageFacilityMap);
+            List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
+            updateOrganizationForAssessments(assessments, villageFacilityMap);
+            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+            updateOrganizationForFollowups(followUps, villageFacilityMap);
+        } catch (Exception e) {
+            Logger.logError("Error occurred while updating organization");
+            Logger.logError(e);
+        }
+    }
+    /**
+     * Upload organization data for household in provenance
+     *
+     * @param households         - households object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForHouseholds(List<Map<String, Object>> households, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(households)) {
+            households.forEach(household -> {
+                Map<String, Object> provenance = (Map<String, Object>) household.get(Constants.PROVENANCE);
+                provenance.put(Constants.ORGANIZATION_ID, villageFacilityMap.get(parseVillageId(household.get(Constants.VILLAGE_ID))));
+
+                String orgId = villageFacilityMap.get(parseVillageId(household.get(Constants.VILLAGE_ID)));
+                if (Objects.nonNull(orgId)) {
+                    provenance.put(Constants.ORGANIZATION_ID, orgId);
+                }
+                List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS);
+                updateOrganizationForHouseholdMembers(householdMembers, villageFacilityMap);
+            });
+        }
+    }
+    /**
+     * Upload organization data for householdMember in provenance
+     *
+     * @param householdMembers   - householdMembers object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForHouseholdMembers(List<Map<String, Object>> householdMembers, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(householdMembers)) {
+            householdMembers.forEach(householdMember -> {
+                Map<String, Object> provenance = (Map<String, Object>) householdMember.get(Constants.PROVENANCE);
+                String orgId = villageFacilityMap.get(parseVillageId(householdMember.get(Constants.VILLAGE_ID)));
+                if (Objects.nonNull(orgId)) {
+                    provenance.put(Constants.ORGANIZATION_ID, orgId);
+                }
+                List<Map<String, Object>> assessments = (List<Map<String, Object>>) householdMember.get(Constants.ASSESSMENTS);
+                updateOrganizationForAssessments(assessments, villageFacilityMap);
+            });
+        }
+    }
+    /**
+     * Upload organization data for assessment in provenance
+     *
+     * @param assessments        - assessments object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForAssessments(List<Map<String, Object>> assessments, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(assessments)) {
+            assessments.forEach(assessment -> {
+                Map<String, Object> provenance = (Map<String, Object>) ((Map<String, Object>) assessment.get(Constants.ENCOUNTER)).get(Constants.PROVENANCE);
+                String orgId = villageFacilityMap.get(parseVillageId(assessment.get(Constants.VILLAGE_ID)));
+                if (Objects.nonNull(orgId)) {
+                    provenance.put(Constants.ORGANIZATION_ID, orgId);
+                }
+            });
+        }
+    }
+    /**
+     * Upload organization data for followUp in provenance
+     *
+     * @param followUps          - followUps object
+     * @param villageFacilityMap - villageFacilityMap
+     */
+    private void updateOrganizationForFollowups(List<Map<String, Object>> followUps, Map<Long, String> villageFacilityMap) {
+        if (Objects.nonNull(followUps)) {
+            followUps.forEach(followUp -> {
+                Map<String, Object> provenance = (Map<String, Object>) followUp.get(Constants.PROVENANCE);
+                String orgId = villageFacilityMap.get(parseVillageId(followUp.get(Constants.VILLAGE_ID)));
+                if (Objects.nonNull(orgId)) {
+                    provenance.put(Constants.ORGANIZATION_ID, orgId);
+                }
+            });
+        }
+    }
+    /**
+     * Parse village id object
+     *
+     * @param villageObject - village object
+     * @return village Id
+     */
+    private Long parseVillageId(Object villageObject) {
+        return villageObject instanceof Long ?
+                (Long) villageObject :
+                Long.parseLong(String.valueOf(villageObject));
     }
 }

@@ -24,6 +24,8 @@ public class OfflineSyncResponseDTO implements Serializable {
 
     private List<PregnancyInfo> pregnancyInfos;
 
+    private List<PatientDetailsDTO> patientDetails;
+
     private List<FollowUpDTO> followUps;
 
     private List<HouseholdMemberLinkDTO> householdMemberLinks;

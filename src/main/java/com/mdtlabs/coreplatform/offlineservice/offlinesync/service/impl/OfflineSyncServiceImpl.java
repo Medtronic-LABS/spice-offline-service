@@ -21,6 +21,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -1088,12 +1089,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         try {
             if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
                     && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
-                ExecutorService executor = Executors.newFixedThreadPool(Constants.INT_FIVE);
+                ExecutorService executor = Executors.newFixedThreadPool(Constants.INT_SIX);
                 PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
                 patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
                 patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
                 patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
                 patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
+                CompletableFuture<List<PatientDetailsDTO>> patients = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.listPatientDetails(authToken, client, request), executor);
                 CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
                         () -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO),
                         executor);
@@ -1119,6 +1122,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         followUps.addAll(medicalReviewFollowUps.get());
                         offlineSyncResponse.setFollowUps(followUps);
                         offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+                        offlineSyncResponse.setPatientDetails(patients.get());
                     } catch (InterruptedException | ExecutionException e) {
                         throw new ServicesException(1006, e.getMessage());
                     }

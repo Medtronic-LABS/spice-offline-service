@@ -74,6 +74,8 @@ public class FollowUpDTO implements Serializable {
 
     private String gender;
 
+    private Date dateOfBirth;
+
     private Integer age;
 
     private String phoneNumber;
@@ -96,7 +98,7 @@ public class FollowUpDTO implements Serializable {
 
     private long referredDateSince;
 
-    private Date createdAt;
+    private long createdAt;
 
     private Integer retryAttempts;
 

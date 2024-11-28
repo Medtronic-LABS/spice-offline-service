@@ -72,8 +72,8 @@ public class Constants {
     public static final String PNC_MOTHER = "PNC_MOTHER";
     public static final String NON_COMMUNITY = "NON_COMMUNITY";
 
-    public static final int INT_FIVE = 5;
     public static final String APP_TYPE = "appType";
+    public static final int INT_SIX = 6;
 
     private Constants() {
 

@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
 import java.util.List;
 
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
@@ -302,5 +303,17 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/household-member-link/update-member")
     public void updateMemberLink(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody List<HouseholdMemberDTO> householdMembers) throws FeignException;
+
+
+    /**
+     * Get patient details by village ids
+     *
+     * @param request - RequestDTO Entity
+     * @return List of PatientDetailsDTO entity contains patient details
+     */
+    @PostMapping("/patient/offline/list")
+    List<PatientDetailsDTO> listPatientDetails(@RequestHeader("Authorization") String token,
+                                               @RequestHeader("client") String client,
+                                               @RequestBody RequestDTO request);
 
 }

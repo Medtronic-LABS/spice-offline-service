@@ -212,6 +212,8 @@ public class OfflineSyncController {
                 if (Objects.nonNull(orgId)) {
                     provenance.put(Constants.ORGANIZATION_ID, orgId);
                 }
+                List<Map<String, Object>> childMembers = (List<Map<String, Object>>) householdMember.get(Constants.CHILDREN);
+                updateOrganizationForHouseholdMembers(childMembers, villageFacilityMap);
                 List<Map<String, Object>> assessments = (List<Map<String, Object>>) householdMember.get(Constants.ASSESSMENTS);
                 updateOrganizationForAssessments(assessments, villageFacilityMap);
             });

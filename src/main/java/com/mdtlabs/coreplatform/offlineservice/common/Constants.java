@@ -70,8 +70,12 @@ public class Constants {
     public static final String MESSAGE = "message";
     public static final String OFFLINE_CREATE_MESSAGE = "Offline Sync Created Successfully";
     public static final String PNC_MOTHER = "PNC_MOTHER";
+    public static final String CHILDREN = "children";
     public static final String NON_COMMUNITY = "NON_COMMUNITY";
 
+    public static final String AFRICA = "AFRICA";
+    public static final String REQUEST_FROM = "requestFrom";
+    public static final int INT_FIVE = 5;
     public static final String APP_TYPE = "appType";
     public static final int INT_SIX = 6;
 

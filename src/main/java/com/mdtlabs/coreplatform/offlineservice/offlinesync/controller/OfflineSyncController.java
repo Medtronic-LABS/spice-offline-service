@@ -157,8 +157,8 @@ public class OfflineSyncController {
     private void updateOrganization(Map<String, Object> request) {
         try {
             Map<Long, String> villageFacilityMap = new HashMap<>();
-            List<Long> organizationIds = Objects.isNull(UserContextHolder.getUserDto().getOrganizations()) ? new ArrayList<>() :
-                    UserContextHolder.getUserDto().getOrganizations().stream().map(BaseEntity::getId).toList();
+            List<Long> organizationIds = Objects.isNull(UserContextHolder.getUserDto().getOrganizationIds()) ? new ArrayList<>() :
+                    UserContextHolder.getUserDto().getOrganizationIds().stream().toList();
             List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
                     CommonUtil.getClient(), organizationIds);
             healthFacilities.forEach(healthFacility -> {

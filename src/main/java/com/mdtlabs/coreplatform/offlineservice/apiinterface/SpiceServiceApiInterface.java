@@ -101,6 +101,17 @@ public interface SpiceServiceApiInterface {
     public ResponseEntity<String> createPatientByPatientId(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody RequestDTO request) throws FeignException;
 
     /**
+     * update a Patient as deceased and close referral ticket and followup.
+     *
+     * @param token   auth token
+     * @param client  auth client
+     * @param householdMemberDTO Request DTO
+     * @throws FeignException
+     */
+    @PostMapping("/patient/update-deceased")
+    public ResponseEntity<String> updatePatientDeceased(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
+
+    /**
      * Retrieve household list
      *
      * @param token      auth token

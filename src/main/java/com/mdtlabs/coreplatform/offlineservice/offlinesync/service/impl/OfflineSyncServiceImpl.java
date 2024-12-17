@@ -665,6 +665,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private void updateHouseholdMemberData(List<HouseholdMemberDTO> householdMembers,
                                            HouseholdDTO householdResponse, OfflineSync householdOfflineSync) {
+        String bearerToken = getAccessToken();
         householdMembers.forEach(householdMember -> {
             OfflineSync offlineSync = new OfflineSync();
             mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
@@ -696,6 +697,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 householdMember.setAssessments(null);
                 offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
                 }));
+            }
+            if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+                spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
             }
             offlineSyncRepository.save(offlineSync);
         });
@@ -734,6 +738,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private HouseholdMemberDTO processChild(HouseholdMemberDTO householdMember, OfflineSync householdOfflineSync, Map<String, String> neonateReference) {
         OfflineSync offlineSync = new OfflineSync();
+        String bearerToken = getAccessToken();
         mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
         HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(getAccessToken(), Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
@@ -750,6 +755,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             householdMember.setAssessments(null);
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
             }));
+        }
+        if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+            spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
         }
         offlineSyncRepository.save(offlineSync);
         return householdMemberResponse;
@@ -941,6 +949,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             householdMember.setAssessments(null);
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
             }));
+        }
+        if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+            spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
         }
         updateMemberLink(List.of(householdMemberResponse), bearerToken);
     }

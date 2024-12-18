@@ -11,8 +11,11 @@ import java.util.zip.GZIPOutputStream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -24,16 +27,11 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
-import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
-import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
-import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
@@ -54,14 +52,17 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncSe
 @RequestMapping(value = "/offline-sync")
 public class OfflineSyncController {
 
-    @Autowired
     ObjectMapper objectMapper;
 
-    @Autowired
     private OfflineSyncService offlineSyncService;
 
-    @Autowired
     private AdminServiceApiInterface adminServiceApiInterface;
+
+    public OfflineSyncController(ObjectMapper objectMapper, OfflineSyncService offlineSyncService, AdminServiceApiInterface adminServiceApiInterface){
+        this.offlineSyncService = offlineSyncService;
+        this.objectMapper = objectMapper;
+        this.adminServiceApiInterface =adminServiceApiInterface;
+    }
 
     /**
      * Push the request to the request queue.

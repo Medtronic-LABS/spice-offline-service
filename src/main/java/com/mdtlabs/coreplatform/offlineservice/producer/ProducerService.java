@@ -1,6 +1,5 @@
 package com.mdtlabs.coreplatform.offlineservice.producer;
 
-import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.offlineservice.AwsSqsConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import io.awspring.cloud.sqs.operations.SqsTemplate;

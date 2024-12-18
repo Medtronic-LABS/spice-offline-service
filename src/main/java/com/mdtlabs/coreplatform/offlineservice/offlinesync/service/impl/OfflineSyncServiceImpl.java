@@ -76,31 +76,22 @@ import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 @Service
 public class OfflineSyncServiceImpl implements OfflineSyncService {
 
-    @Autowired
     ProducerService producerService;
 
-    @Autowired
     ObjectMapper objectMapper;
 
-    @Autowired
     HelperService helperService;
 
-    @Autowired
     OfflineSyncRepository offlineSyncRepository;
 
-    @Autowired
     OfflineSyncLogRepository offlineSyncLogRepository;
 
-    @Autowired
     private SpiceServiceApiInterface spiceServiceApiInterface;
 
-    @Autowired
     private CqlApiInterface cqlApiInterface;
 
-    @Autowired
     private AuthServiceApiInterface authServiceApiInterface;
 
-    @Autowired
     private RedisTemplate<String, String> redisTemplate;
 
     @Value("${cloud.aws.sqs.url.requestQueue}")
@@ -117,6 +108,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.smart-anc}")
     private Boolean isSmartAnc;
+
+    public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
+                                  OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
+                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate) {
+        this.producerService = producerService;
+        this.objectMapper = objectMapper;
+        this.helperService = helperService;
+        this.offlineSyncRepository = offlineSyncRepository;
+        this.offlineSyncLogRepository = offlineSyncLogRepository;
+        this.spiceServiceApiInterface = spiceServiceApiInterface;
+        this.cqlApiInterface = cqlApiInterface;
+        this.authServiceApiInterface = authServiceApiInterface;
+        this.redisTemplate = redisTemplate;
+    }
 
     /**
      * {@inheritDoc}

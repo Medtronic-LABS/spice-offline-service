@@ -72,7 +72,9 @@ public class OfflineSyncController {
      */
     @PostMapping("/create")
     public SuccessResponse<Boolean> createOfflineSync(@RequestBody Map<String, Object> request) {
-        updateOrganization(request);
+        if (!Constants.NON_COMMUNITY.equalsIgnoreCase((String) request.get(Constants.APP_TYPE))) {
+            updateOrganization(request);
+        }
         offlineSyncService.createOfflineSync(request);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_REQUEST_SAVE, HttpStatus.CREATED);
     }

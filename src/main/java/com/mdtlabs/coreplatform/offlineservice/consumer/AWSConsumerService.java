@@ -20,8 +20,12 @@ import org.springframework.stereotype.Service;
 @Service
 @ConditionalOnProperty(name = "app.is-aws-sqs-enabled", havingValue = "true", matchIfMissing = false)
 public class AWSConsumerService {
-    @Autowired
+
     OfflineSyncService offlineSyncService;
+
+    public AWSConsumerService(OfflineSyncService offlineSyncService){
+        this.offlineSyncService = offlineSyncService;
+    }
 
     /**
      * Load request queue based on the name of the request queue.

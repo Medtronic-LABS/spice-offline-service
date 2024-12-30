@@ -15,6 +15,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
@@ -24,16 +26,21 @@ import com.mdtlabs.coreplatform.offlineservice.common.enumeration.AppointmentTyp
 import com.mdtlabs.coreplatform.offlineservice.common.enumeration.CallStatus;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
+import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.mock.web.MockMultipartFile;
 
 import java.io.ByteArrayInputStream;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * This class used to set testData for unit Testcases
@@ -63,6 +70,7 @@ public class TestDataProvider {
      */
     public static HouseholdMemberDTO getHouseHoldMember() {
         HouseholdMemberDTO householdMemberDTO = new HouseholdMemberDTO();
+        householdMemberDTO.setId(TestConstants.MEMBER_ID);
         householdMemberDTO.setGender(TestConstants.GENDER);
         householdMemberDTO.setHouseholdId(TestConstants.ONE.toString());
         householdMemberDTO.setName(TestConstants.NAME);
@@ -106,12 +114,14 @@ public class TestDataProvider {
      */
     public static AssessmentDTO getAssessmentData() {
         AssessmentDTO assessmentDTO = new AssessmentDTO();
+        assessmentDTO.setId("123");
         assessmentDTO.setEncounter(getEncounterDetailsDTO());
         assessmentDTO.getEncounter().setHouseholdId(TestConstants.HOUSEHOLD_ID);
         assessmentDTO.getEncounter().setMemberId(TestConstants.MEMBER_ID);
         assessmentDTO.getEncounter().setPatientId(TestConstants.PATIENT_ID);
         assessmentDTO.setAssessmentType(TestConstants.ICCM);
         assessmentDTO.setReferenceId(TestConstants.ONE.toString());
+        assessmentDTO.setUpdatedAt(TestConstants.ONE);
         return assessmentDTO;
     }
 
@@ -148,6 +158,8 @@ public class TestDataProvider {
         offlineSync.setRequestData(requestData);
         offlineSync.setRequestTime(requestTime);
         offlineSync.setStatus(status);
+        offlineSync.setAppVersion(TestConstants.APP_VERSION);
+        offlineSync.setDeviceId(TestConstants.DEVICE_ID);
         return offlineSync;
     }
 
@@ -243,6 +255,7 @@ public class TestDataProvider {
         followUpDTO.setSuccessfulAttempts(1);
         followUpDTO.setType(AppointmentType.HH_VISIT);
         followUpDTO.setVillageId(String.valueOf(Constants.ONE));
+        followUpDTO.setUpdatedAt(1L);
         return followUpDTO;
     }
 
@@ -365,5 +378,333 @@ public class TestDataProvider {
         ancResultDTO.setPatientId(TestConstants.PATIENT_ID);
         ancResultDTO.setSmartAncContactDetails(TestConstants.IS_SMART_ANC);
         return ancResultDTO;
+    }
+
+    public static FollowUpDTO getScreeningFollowUp() {
+        FollowUpDTO followUpDTO = new FollowUpDTO();
+        followUpDTO.setId(TestConstants.FOLLOW_UP_ID);
+        followUpDTO.setPatientId(TestConstants.PATIENT_ID);
+        followUpDTO.setScreeningDateTime(new Date());
+        followUpDTO.setNextVisitDate(new Date());
+        followUpDTO.setVillageName(TestConstants.NAME);
+        return followUpDTO;
+    }
+
+    public static FollowUpDTO getAssessmentFollowUp() {
+        FollowUpDTO followUpDTO = new FollowUpDTO();
+        followUpDTO.setId(TestConstants.FOLLOW_UP_ID);
+        followUpDTO.setPatientId(TestConstants.PATIENT_ID);
+        followUpDTO.setAssessmentDate(new Date());
+        followUpDTO.setCurrentPatientStatus("Under Observation");
+        followUpDTO.setOverDueCategories(List.of("BP Check", "Sugar Level"));
+        return followUpDTO;
+    }
+
+    public static FollowUpDTO getLostToFollowUp() {
+        FollowUpDTO followUpDTO = new FollowUpDTO();
+        followUpDTO.setId(TestConstants.FOLLOW_UP_ID);
+        followUpDTO.setPatientId(TestConstants.PATIENT_ID);
+        followUpDTO.setIsCompleted(false);
+        return followUpDTO;
+    }
+
+    public static FollowUpDTO getMedicalReviewFollowUp() {
+        FollowUpDTO followUpDTO = new FollowUpDTO();
+        followUpDTO.setId(TestConstants.FOLLOW_UP_ID);
+        followUpDTO.setPatientId(TestConstants.PATIENT_ID);
+        followUpDTO.setNextMedicalReviewDate(new Date());
+        return followUpDTO;
+    }
+
+    public static HouseholdMemberMapDTO getHouseholdMemberMapDTO() {
+        HouseholdMemberMapDTO householdMemberMapDTO = new HouseholdMemberMapDTO();
+        HouseholdMemberDTO member = new HouseholdMemberDTO();
+        member.setId(TestConstants.USER_ID);
+        member.setName(TestConstants.NAME);
+        member.setReferenceId(TestConstants.STRING_ONE);
+        member.setHouseholdId(TestConstants.STRING_ONE);
+        member.setHouseholdReferenceId(TestConstants.STRING_ONE);
+        member.setPatientId(TestConstants.PATIENT_ID);
+        member.setVillageId(TestConstants.STRING_ONE);
+        member.setAssessments(List.of(getAssessmentData()));
+        member.setProvenance(getProvenance());
+
+        householdMemberMapDTO.setHouseholdId(TestConstants.HOUSEHOLD_ID);
+        householdMemberMapDTO.setHouseholdMembers(List.of(member));
+
+        return householdMemberMapDTO;
+    }
+
+    public static Message<String> getMessage(String payload) {
+        //create headers for the message
+        MessageHeaders headers = new MessageHeaders(Map.of(
+                Constants.FIELD_TRACE_ID, UUID.randomUUID().toString(),
+                TestConstants.FIELD_TIMESTAMP, Instant.now().toString()
+        ));
+        return MessageBuilder.createMessage(payload, headers);
+    }
+
+    public static FollowUpDTO getFollowUpDTO() {
+        FollowUpDTO followUpDTO = new FollowUpDTO();
+        followUpDTO.setId(1L);
+        followUpDTO.setHouseholdId("H001");
+        followUpDTO.setPatientId("patientId1");
+        followUpDTO.setEncounterId("E001");
+        followUpDTO.setEncounterName("Routine Checkup");
+        followUpDTO.setEncounterType("Screening");
+        followUpDTO.setPatientStatus("Active");
+        followUpDTO.setReason("Follow-up on health status");
+        followUpDTO.setAttempts(3);
+        followUpDTO.setVisits(2);
+        followUpDTO.setSuccessfulAttempts(1);
+        followUpDTO.setUnsuccessfulAttempts(2);
+        followUpDTO.setCurrentPatientStatus("Under Observation");
+        followUpDTO.setType(AppointmentType.SCREENED);
+        followUpDTO.setNextVisitDate(new Date());
+        followUpDTO.setEncounterDate(new Date());
+        followUpDTO.setReferredSiteId("Site A");
+        followUpDTO.setVillageId("V001");
+        followUpDTO.setCalledAt(System.currentTimeMillis());
+        followUpDTO.setProvenance(new ProvenanceDTO()); // Assuming you have a constructor or setters in ProvenanceDTO
+        followUpDTO.setAppType("Mobile");
+        followUpDTO.setName("John Doe");
+        followUpDTO.setGender("Male");
+        followUpDTO.setAge(33); // Set age directly or calculate it
+        followUpDTO.setPhoneNumber("123-456-7890");
+        followUpDTO.setCountyName("County A");
+        followUpDTO.setSubCountyName("SubCounty B");
+        followUpDTO.setCommunityHealthUnitName("Health Unit A");
+        followUpDTO.setVillageName("Village A");
+        followUpDTO.setLandmark("Near the river");
+        followUpDTO.setReferAssessment(true);
+        followUpDTO.setCallCompleted(false);
+        followUpDTO.setCallInitiated(true);
+        followUpDTO.setReferredDateSince(System.currentTimeMillis());
+        followUpDTO.setRetryAttempts(2);
+        followUpDTO.setScreeningDateTime(new Date());
+        followUpDTO.setAssessmentDate(new Date());
+        followUpDTO.setNextMedicalReviewDate(new Date());
+        followUpDTO.setNextBpAssessmentDate(new Date());
+        followUpDTO.setNextBgAssessmentDate(new Date());
+        followUpDTO.setOverDueCategories(Arrays.asList("Category 1", "Category 2"));
+        followUpDTO.setDueDate(new Date());
+        followUpDTO.setCallRegisterId(1001L);
+        followUpDTO.setReferredReasons(Arrays.asList("Reason 1", "Reason 2"));
+        followUpDTO.setIdentityType("National ID");
+        followUpDTO.setIdentityValue("N123456789");
+        followUpDTO.setActive(true);
+        followUpDTO.setDeleted(false);
+        followUpDTO.setUpdatedAt(System.currentTimeMillis());
+        return followUpDTO;
+    }
+
+    public static String getCreateOfflineSyncObject() {
+        return "{\n" +
+                "  \"requestId\": \"7c57f2a0-96e3-4517-b21b-3b1dd066e780\",\n" +
+                "  \"appVersionName\": \"2.1.0\",\n" +
+                "  \"appVersionCode\": 6,\n" +
+                "  \"deviceId\": \"08ca76d0-ca8b-4832-8ecc-f6368fcc3f78\",\n" +
+                "  \"appType\": \"NON_COMMUNITY\",\n" +
+                "  \"followUps\": [\n" +
+                "    {\n" +
+                "      \"createdAt\": 1733133318235,\n" +
+                "      \"createdBy\": 71,\n" +
+                "      \"followUpDetails\": [\n" +
+                "        {\n" +
+                "          \"attempts\": 1,\n" +
+                "          \"callDate\": \"2024-12-02T09:55:18.225Z\",\n" +
+                "          \"createdAt\": 1733133318235,\n" +
+                "          \"createdBy\": 71,\n" +
+                "          \"id\": 4543,\n" +
+                "          \"isSynced\": false,\n" +
+                "          \"key\": 1,\n" +
+                "          \"memberId\": \"159757\",\n" +
+                "          \"patientId\": \"159753\",\n" +
+                "          \"patientStatus\": \"Will visit facility\",\n" +
+                "          \"referredSiteId\": \"30\",\n" +
+                "          \"status\": \"SUCCESSFUL\",\n" +
+                "          \"type\": \"SCREENED\",\n" +
+                "          \"updatedAt\": 1733133318239,\n" +
+                "          \"updatedBy\": 71\n" +
+                "        },\n" +
+                "        {\n" +
+                "          \"attempts\": 2,\n" +
+                "          \"callDate\": \"2024-12-02T09:57:59.124Z\",\n" +
+                "          \"createdAt\": 1733133479125,\n" +
+                "          \"createdBy\": 71,\n" +
+                "          \"id\": 4543,\n" +
+                "          \"isSynced\": false,\n" +
+                "          \"key\": 3,\n" +
+                "          \"memberId\": \"159757\",\n" +
+                "          \"patientId\": \"159753\",\n" +
+                "          \"patientStatus\": \"Will visit facility\",\n" +
+                "          \"referredSiteId\": \"30\",\n" +
+                "          \"status\": \"SUCCESSFUL\",\n" +
+                "          \"type\": \"SCREENED\",\n" +
+                "          \"updatedAt\": 1733133479127,\n" +
+                "          \"updatedBy\": 71\n" +
+                "        }\n" +
+                "      ],\n" +
+                "      \"id\": 4543,\n" +
+                "      \"isInitiated\": false,\n" +
+                "      \"memberId\": \"159757\",\n" +
+                "      \"patientId\": \"159753\",\n" +
+                "      \"provenance\": {\n" +
+                "        \"modifiedDate\": \"2024-12-02T10:14:31.422Z\",\n" +
+                "        \"organizationId\": \"48\",\n" +
+                "        \"spiceUserId\": 71,\n" +
+                "        \"userId\": \"130\"\n" +
+                "      },\n" +
+                "      \"type\": \"SCREENED\",\n" +
+                "      \"updatedAt\": 1733133318239,\n" +
+                "      \"updatedBy\": 71\n" +
+                "    },\n" +
+                "    {\n" +
+                "      \"createdAt\": 1733133359106,\n" +
+                "      \"createdBy\": 71,\n" +
+                "      \"followUpDetails\": [\n" +
+                "        {\n" +
+                "          \"attempts\": 1,\n" +
+                "          \"callDate\": \"2024-12-02T09:55:59.105Z\",\n" +
+                "          \"createdAt\": 1733133359106,\n" +
+                "          \"createdBy\": 71,\n" +
+                "          \"id\": 4539,\n" +
+                "          \"isSynced\": false,\n" +
+                "          \"key\": 2,\n" +
+                "          \"memberId\": \"159649\",\n" +
+                "          \"patientId\": \"159603\",\n" +
+                "          \"reason\": \"WRONG_NUMBER\",\n" +
+                "          \"referredSiteId\": \"30\",\n" +
+                "          \"status\": \"UNSUCCESSFUL\",\n" +
+                "          \"type\": \"SCREENED\",\n" +
+                "          \"updatedAt\": 1733133359114,\n" +
+                "          \"updatedBy\": 71\n" +
+                "        }\n" +
+                "      ],\n" +
+                "      \"id\": 4539,\n" +
+                "      \"isInitiated\": false,\n" +
+                "      \"memberId\": \"159649\",\n" +
+                "      \"patientId\": \"159603\",\n" +
+                "      \"provenance\": {\n" +
+                "        \"modifiedDate\": \"2024-12-02T10:14:31.45Z\",\n" +
+                "        \"organizationId\": \"48\",\n" +
+                "        \"spiceUserId\": 71,\n" +
+                "        \"userId\": \"130\"\n" +
+                "      },\n" +
+                "      \"type\": \"SCREENED\",\n" +
+                "      \"updatedAt\": 1733133359114,\n" +
+                "      \"updatedBy\": 71\n" +
+                "    }\n" +
+                "  ]\n" +
+                "}";
+    }
+
+    public static Map<String, Object> getOfflineSyncObject() {
+        try {
+            return new ObjectMapper().readValue(getCreateOfflineSyncObject(),
+                    new TypeReference<Map<String, Object>>() {});
+        } catch (JsonProcessingException exception) {
+            return null;
+        }
+    }
+
+    public static HouseholdMemberLinkDTO getHouseholdMemberLinkDTO() {
+        HouseholdMemberLinkDTO householdMemberLinkDTO = new HouseholdMemberLinkDTO();
+        householdMemberLinkDTO.setMemberId(TestConstants.MEMBER_ID);
+        householdMemberLinkDTO.setPatientId(TestConstants.PATIENT_ID);
+        householdMemberLinkDTO.setProvenance(TestDataProvider.getProvenance());
+        householdMemberLinkDTO.setVillageId(TestConstants.STRING_ONE);
+        return householdMemberLinkDTO;
+    }
+
+    public static String getMemberAssessmentFollowUpData() {
+        return "{\n" +
+                "  \"assessments\": [\n" +
+                "    {\n" +
+                "      \"summary\": {\n" +
+                "        \"nextVisitDate\": \"2025-03-10T00:00:00+00:00\"\n" +
+                "      },\n" +
+                "      \"encounter\": {\n" +
+                "        \"endTime\": \"2024-12-01T10:30:00.000Z\",\n" +
+                "        \"latitude\": 12.34567,\n" +
+                "        \"memberId\": \"123456\",\n" +
+                "        \"referred\": true,\n" +
+                "        \"longitude\": 76.54321,\n" +
+                "        \"patientId\": \"987654321012345\",\n" +
+                "        \"startTime\": \"2024-12-01T09:00:00.000Z\",\n" +
+                "        \"provenance\": {\n" +
+                "          \"userId\": \"123456\",\n" +
+                "          \"spiceUserId\": 7890,\n" +
+                "          \"modifiedDate\": \"2024-12-01T09:45:00.000Z\",\n" +
+                "          \"organizationId\": \"54321\"\n" +
+                "        },\n" +
+                "        \"householdId\": \"654321\",\n" +
+                "        \"visitNumber\": 2\n" +
+                "      },\n" +
+                "      \"updatedAt\": 1732295400000,\n" +
+                "      \"villageId\": \"222\",\n" +
+                "      \"referenceId\": 2,\n" +
+                "      \"patientStatus\": \"Referred\",\n" +
+                "      \"assessmentType\": \"PNC\",\n" +
+                "      \"referredReasons\": \"High Risk Pregnancy\",\n" +
+                "      \"assessmentDetails\": {\n" +
+                "        \"pnc\": {\n" +
+                "          \"visitNo\": 2,\n" +
+                "          \"pncSigns\": [\"fever\", \"headache\"],\n" +
+                "          \"babyHealth\": \"Good\",\n" +
+                "          \"motherHealth\": \"Stable\",\n" +
+                "          \"feedingFrequency\": \"Every 3 hours\",\n" +
+                "          \"vaccinationStatus\": \"Up to Date\"\n" +
+                "        }\n" +
+                "      },\n" +
+                "      \"householdMemberId\": \"123456\"\n" +
+                "    }\n" +
+                "  ],\n" +
+                "  \"followUps\": [\n" +
+                "    {\n" +
+                "      \"id\": 5455,\n" +
+                "      \"householdId\": \"8559\",\n" +
+                "      \"memberId\": \"159500\",\n" +
+                "      \"patientId\": \"0890002800162\",\n" +
+                "      \"encounterId\": \"159506\",\n" +
+                "      \"encounterName\": \"OTHER_SYMPTOMS\",\n" +
+                "      \"encounterType\": \"ICCM\",\n" +
+                "      \"patientStatus\": \"Referred\",\n" +
+                "      \"reason\": \"Symptoms, Malaria\",\n" +
+                "      \"attempts\": 0,\n" +
+                "      \"successfulAttempts\": 0,\n" +
+                "      \"unsuccessfulAttempts\": 0,\n" +
+                "      \"isCompleted\": false,\n" +
+                "      \"type\": \"REFERRED\",\n" +
+                "      \"isWrongNumber\": false,\n" +
+                "      \"encounterDate\": \"2024-12-04T07:37:28+00:00\",\n" +
+                "      \"referredSiteId\": \"6182\",\n" +
+                "      \"villageId\": \"4\",\n" +
+                "      \"updatedAt\": 0,\n" +
+                "      \"name\": \"OTHER_SYMPTOMS\",\n" +
+                "      \"referAssessment\": false,\n" +
+                "      \"createdAt\": \"2024-12-04T07:37:52+00:00\",\n" +
+                "      \"noOfDueDays\": 0,\n" +
+                "      \"callRegisterId\": 5455,\n" +
+                "      \"callCompleted\": false,\n" +
+                "      \"callInitiated\": false\n" +
+                "    }\n" +
+                "  ]\n" +
+                "}\n";
+    }
+
+    public static HouseholdMemberDTO getHouseHoldMemberWithChildren() {
+        HouseholdMemberDTO householdMemberDTO = new HouseholdMemberDTO();
+        householdMemberDTO.setId(TestConstants.FHIR_ID);
+        householdMemberDTO.setGender(TestConstants.GENDER);
+        householdMemberDTO.setHouseholdId(TestConstants.ONE.toString());
+        householdMemberDTO.setName(TestConstants.NAME);
+        householdMemberDTO.setReferenceId(TestConstants.ONE.toString());
+        householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
+        householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
+        householdMemberDTO.setProvenance(getProvenance());
+        householdMemberDTO.setChildren(List.of(getHouseHoldMember()));
+//        householdMemberDTO.setAssessments();
+        return householdMemberDTO;
     }
 }

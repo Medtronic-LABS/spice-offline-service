@@ -38,8 +38,11 @@ public class HelperService {
     @Value("${cloud.aws.s3.bucket.consent-form-folder}")
     private String consentFormBucketFolder;
 
-    @Autowired
     AwsS3Config awsS3Config;
+
+    public HelperService(AwsS3Config awsS3Config){
+        this.awsS3Config = awsS3Config;
+    }
 
     /**
      * Upload the file into s3

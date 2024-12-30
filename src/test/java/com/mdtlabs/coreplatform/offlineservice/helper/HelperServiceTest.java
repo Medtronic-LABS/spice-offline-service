@@ -19,11 +19,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
+import java.io.IOException;
+import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -48,6 +52,14 @@ public class HelperServiceTest {
 
     @Mock
     AwsS3Config awsS3Config;
+
+    @Mock
+    MultipartFile multipartFile;
+
+    @Mock
+    AmazonS3 amazonS3;
+
+    private static MockedStatic<StringUtil> stringUtil;
 
     @Test
     void uploadFileToS3() {
@@ -121,8 +133,48 @@ public class HelperServiceTest {
         when(MessageDigest.getInstance(Constants.HASH_ALGORITHM_SHA_256)).thenThrow(NoSuchAlgorithmException.class);
 
         //then
-        Assertions.assertThrows(SpiceValidation.class, () -> helperService.getHashString(data));
+        assertThrows(SpiceValidation.class, () -> helperService.getHashString(data));
         messageDigest.close();
+    }
+
+    @Test
+    void uploadConsentFormFileToS3() throws IOException {
+        //given
+        ReflectionTestUtils.setField(helperService, "consentFormBucketFolder", TestConstants.CONSENT_FORM_FOLDER);
+        byte[] fileContent = "".getBytes();
+        URL s3Url = new URL(TestConstants.URL + TestConstants.CONSENT_FORM_FOLDER + TestConstants.TEST_PDF);
+        stringUtil = mockStatic(StringUtil.class);
+
+        //when
+        when(multipartFile.getOriginalFilename()).thenReturn(TestConstants.TEST_PDF);
+        when(multipartFile.getBytes()).thenReturn(fileContent);
+        stringUtil.when(StringUtil :: concatString).thenReturn(null + TestConstants.TEST_PDF);
+
+        when(awsS3Config.getS3Client()).thenReturn(amazonS3);
+        when(amazonS3.getUrl(anyString(), anyString())).thenReturn(s3Url);
+
+        //then
+        helperService.uploadConsentFormFileToS3(multipartFile);
+        stringUtil.close();
+    }
+
+    @Test
+    void uploadConsentFormFileToS3WithException() throws IOException {
+        //given
+        byte[] fileContent = "".getBytes();
+        stringUtil = mockStatic(StringUtil.class);
+
+        //when
+        when(multipartFile.getOriginalFilename()).thenReturn(TestConstants.TEST_PDF);
+        when(multipartFile.getBytes()).thenReturn(fileContent);
+        stringUtil.when(StringUtil :: concatString).thenReturn(null + TestConstants.TEST_PDF);
+        when(awsS3Config.getS3Client()).thenReturn(null);
+
+        //then
+        RuntimeException exception = assertThrows(RuntimeException.class,
+                () -> helperService.uploadConsentFormFileToS3(multipartFile).join());
+
+        stringUtil.close();
     }
 
 }

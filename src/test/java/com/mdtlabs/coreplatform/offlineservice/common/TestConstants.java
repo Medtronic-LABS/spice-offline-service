@@ -52,5 +52,14 @@ public class TestConstants {
     public static final String URL= "https://mockurl.com/file.jpg";
     public static final String APP_VERSION = "2.0";
     public static final String DEVICE_ID = "331224bf-19b1-431f-833a-957808f7769d";
+    public static final Long FOLLOW_UP_ID = 1L;
+    public static final String NON_COMMUNITY = "NON_COMMUNITY";
+    public static final String FIELD_TIMESTAMP = "NON";
+    public static final String ISAWSSQSENABLED = "isAwsSqsEnabled";
+    public static final String ISRABBITMQSQSENABLED = "isRabbitMqSqsEnabled";
+    public static final String CONSENT_FORM_FOLDER = "consent-forms/";
+    public static final String TEST_PDF = "test.pdf";
+
+
 
 }

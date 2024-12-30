@@ -6,7 +6,6 @@ import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
@@ -27,11 +26,14 @@ import java.util.function.Consumer;
 public class RabbitMQConsumerService implements Consumer<Message<String>>
 {
 
-    @Autowired
     OfflineSyncService offlineSyncService;
 
-    @Autowired
     ObjectMapper objectMapper;
+
+    public RabbitMQConsumerService(OfflineSyncService offlineSyncService, ObjectMapper objectMapper){
+        this.offlineSyncService = offlineSyncService;
+        this.objectMapper = objectMapper;
+    }
 
     /**
      *  Poll data from queue.

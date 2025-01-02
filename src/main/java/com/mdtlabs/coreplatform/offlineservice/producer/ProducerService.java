@@ -1,6 +1,5 @@
 package com.mdtlabs.coreplatform.offlineservice.producer;
 
-import com.mdtlabs.coreplatform.offlineservice.AwsSqsConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import io.awspring.cloud.sqs.operations.SqsTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -17,12 +16,6 @@ import java.util.Map;
 @Service
 public class ProducerService {
 
-    @Autowired(required = false)
-    AwsSqsConfig awsSqsConfig;
-
-    @Autowired(required = false)
-    private SqsTemplate sqsTemplate;
-
     @Value("${app.is-aws-sqs-enabled}")
     public Boolean isAwsSqsEnabled;
 
@@ -32,19 +25,25 @@ public class ProducerService {
     @Value("${app.mq-producer-channnel}")
     public String producerChannel;
 
-    @Autowired
-    public StreamBridge streamBridge;
+    private final StreamBridge streamBridge;
 
+    private final SqsTemplate sqsTemplate;
+
+    @Autowired
+    public ProducerService(StreamBridge streamBridge, @Autowired(required = false) SqsTemplate sqsTemplate) {
+        this.streamBridge = streamBridge;
+        this.sqsTemplate = sqsTemplate;
+    }
 
     public void sendMessage(String messageBody, String messageGroupId,
                             Map<String, Object> messageAttributes, String requestQueueURL) {
 
-        if(isAwsSqsEnabled) {
+        if (Boolean.TRUE.equals(isAwsSqsEnabled)) {
             sqsTemplate.send(sqsSendOptions -> sqsSendOptions.queue(requestQueueURL).payload(messageBody)
                     .messageGroupId(messageGroupId)
                     .headers(messageAttributes));
         }
-        if(isRabbitMqSqsEnabled) {
+        if (Boolean.TRUE.equals(isRabbitMqSqsEnabled)) {
             messageAttributes.put(Constants.FIELD_MESSAGE_GROUP_ID, messageGroupId);
             MessageHeaders messageHeaders = new MessageHeaders(messageAttributes);
             Message<String> message = MessageBuilder
@@ -59,9 +58,9 @@ public class ProducerService {
     public void sendBulkMessage(List<Message<String>> messageEntries, String requestQueueURL)
     {
 
-        if(isAwsSqsEnabled)
+        if (Boolean.TRUE.equals(isAwsSqsEnabled))
             sqsTemplate.sendMany(requestQueueURL, messageEntries);
-        if(isRabbitMqSqsEnabled)
+        if (Boolean.TRUE.equals(isRabbitMqSqsEnabled))
             streamBridge.send(producerChannel, messageEntries);
     }
 }

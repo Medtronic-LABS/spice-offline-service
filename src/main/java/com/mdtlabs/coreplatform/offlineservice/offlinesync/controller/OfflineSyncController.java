@@ -162,9 +162,8 @@ public class OfflineSyncController {
                     UserContextHolder.getUserDto().getOrganizationIds().stream().toList();
             List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
                     CommonUtil.getClient(), organizationIds);
-            healthFacilities.forEach(healthFacility -> {
-                healthFacility.getLinkedVillages().forEach(village -> villageFacilityMap.put(village.getId(), healthFacility.getFhirId()));
-            });
+            healthFacilities.forEach(healthFacility ->
+                healthFacility.getLinkedVillages().forEach(village -> villageFacilityMap.put(village.getId(), healthFacility.getFhirId())));
             List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
             updateOrganizationForHouseholds(households, villageFacilityMap);
             List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
@@ -261,8 +260,8 @@ public class OfflineSyncController {
      * @return village Id
      */
     private Long parseVillageId(Object villageObject) {
-        return villageObject instanceof Long ?
-                (Long) villageObject :
+        return (villageObject instanceof Long longValue) ?
+                longValue :
                 Long.parseLong(String.valueOf(villageObject));
     }
 }

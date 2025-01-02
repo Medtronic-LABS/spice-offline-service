@@ -9,6 +9,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
@@ -180,7 +181,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
             }
             if (Objects.nonNull(assessments) || Objects.nonNull(followUps)) {
-                offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(assessments, followUps, requestId, appVersion, deviceId));
+                offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(Objects.requireNonNullElse(assessments, Collections.emptyList()),
+                        Objects.requireNonNullElse(followUps, Collections.emptyList()), requestId, appVersion, deviceId));
             }
             if (Objects.nonNull(householdMemberLinks)) {
                 offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
@@ -287,12 +289,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<OfflineSync> constructOfflineMemberAssessmentFollowupMapData(List<Map<String, Object>> assessments, List<Map<String, Object>> followUps,
                                                                               String requestId, String appVersion, String deviceId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
-        assessments.sort(Comparator.comparingLong(assessment -> assessment.get(Constants.UPDATED_AT) instanceof Long ?
-                (Long) assessment.get(Constants.UPDATED_AT) :
-                Long.parseLong(String.valueOf(assessment.get(Constants.UPDATED_AT)))));
-        followUps.sort(Comparator.comparingLong(followUp -> followUp.get(Constants.UPDATED_AT) instanceof Long ?
-                (Long) followUp.get(Constants.UPDATED_AT) :
-                Long.parseLong(String.valueOf(followUp.get(Constants.UPDATED_AT)))));
+        assessments.sort(Comparator.comparingLong(assessment -> (assessment.get(Constants.UPDATED_AT) instanceof Long longValue) ?
+                longValue : Long.parseLong(String.valueOf(assessment.get(Constants.UPDATED_AT)))));
+        followUps.sort(Comparator.comparingLong(followUp -> (followUp.get(Constants.UPDATED_AT) instanceof Long longValue) ?
+                longValue : Long.parseLong(String.valueOf(followUp.get(Constants.UPDATED_AT)))));
         Map<String, Map<String, Object>> memberAssessmentFollowUpMap = new HashMap<>();
 
         assessments.forEach(assessment -> {
@@ -507,9 +507,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data          - Content of the message
      * @param headers       - Queue headers
-     * @param retryAttempts - Number of attempts
      */
-    private void constructAndSendRetryQueue(String data, MessageHeaders headers, int retryAttempts) {
+    private void constructAndSendRetryQueue(String data, MessageHeaders headers) {
         Logger.logInfo("Push message to retry queue");
         Map<String, Object> messageAttributes = new HashMap<>();
         messageAttributes.put(Constants.FIELD_TRACE_ID, String.valueOf(headers.get(Constants.FIELD_TRACE_ID)));
@@ -549,8 +548,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         try {
             processRequestData(data, offlineSync);
         } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException ?
-                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
+            String errorMessage = e instanceof FeignException.FeignClientException feignException ?
+                    feignException.contentUTF8() : e.getMessage();
             Logger.logError("Error while processing request queue", errorMessage);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
@@ -560,7 +559,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
                 offlineSync.setRetryAttempts(retryAttempts);
                 offlineSyncRepository.save(offlineSync);
-                constructAndSendRetryQueue(data, headers, retryAttempts);
+                constructAndSendRetryQueue(data, headers);
             }
         }
     }
@@ -678,7 +677,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     .filter(member -> member.getReferenceId().equals(householdMember.getReferenceId())).toList().get(Constants.ZERO);
             offlineSync.setFhirId(householdMemberResponse.getId());
             offlineSync.setStatus(Constants.SUCCESS);
-            Map<String, String> neonateReference = new HashMap();
+            Map<String, String> neonateReference = new HashMap<>();
             if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
                 householdMember.getChildren().forEach(child -> {
                     child.setMotherPatientId(householdMemberResponse.getPatientId());
@@ -898,8 +897,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 processAssessmentData(data, offlineSync);
             }
         } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException ?
-                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
+            String errorMessage = e instanceof FeignException.FeignClientException feignException ?
+                    feignException.contentUTF8() : e.getMessage();
             Logger.logError(StringUtil.concatString("Error while processing request ", type), errorMessage);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
@@ -930,7 +929,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
-        Map<String, String> neonateReference = new HashMap();
+        Map<String, String> neonateReference = new HashMap<>();
         if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
             householdMember.getChildren().forEach(child -> {
                 child.setMotherPatientId(householdMemberResponse.getPatientId());
@@ -1051,7 +1050,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     public ResponseListDTO<OfflineSyncDTO> getOfflineSyncStatusList(RequestDTO request) throws ServicesException {
-        ResponseListDTO<OfflineSyncDTO> response = new ResponseListDTO();
+        ResponseListDTO<OfflineSyncDTO> response = new ResponseListDTO<>();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.STATUS_METHOD);
         try {
             ModelMapper mapper = new ModelMapper();
@@ -1140,7 +1139,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         offlineSyncResponse.setFollowUps(followUps);
                         offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
                         offlineSyncResponse.setPatientDetails(patients.get());
-                    } catch (InterruptedException | ExecutionException e) {
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new ServicesException(1006, e.getMessage());
+                    } catch (ExecutionException e) {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
@@ -1178,7 +1180,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                             offlineSyncResponse.setAncResults(finalAncResults.get());
                         }
 
-                    } catch (InterruptedException | ExecutionException e) {
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new ServicesException(1006, e.getMessage());
+                    } catch (ExecutionException e) {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
@@ -1191,6 +1196,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
             Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            Thread.currentThread().interrupt();
             throw new ServicesException(1006, e.getMessage());
         } finally {
             offlineSyncLogRepository.save(offlineSyncLog);
@@ -1221,7 +1227,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         CompletableFuture<Void> allUploads = CompletableFuture.allOf(futures.toArray(new CompletableFuture[Constants.ZERO]));
         try {
             allUploads.get();
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
+            Logger.logError(e);
+            Thread.currentThread().interrupt();
+            throw new ServicesException(1006, e.getMessage());
+        } catch (ExecutionException e) {
             Logger.logError(e);
             throw new ServicesException(1006, e.getMessage());
         }

@@ -30,7 +30,7 @@ import static org.mockito.Mockito.verify;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class ConsumerServiceTest {
+class ConsumerServiceTest {
 
     @InjectMocks
     AWSConsumerService consumerService;

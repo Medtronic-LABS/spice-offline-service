@@ -203,6 +203,6 @@ public class PatientDetailsDTO {
             currentCalendar.setTime(new Date());
             this.age = currentCalendar.get(Calendar.YEAR) - birthCalendar.get(Calendar.YEAR);
         }
-        return this.age;
+        return Objects.requireNonNullElse(this.age, 0);
     }
 }

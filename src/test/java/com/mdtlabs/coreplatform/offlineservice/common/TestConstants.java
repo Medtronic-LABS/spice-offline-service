@@ -28,7 +28,7 @@ public class TestConstants {
     public static final String HASH_STRING = "skiffle133";
     public static final String ACCESS_TOKEN = "REMOVED";
     public static final String AWS_REGION_KEY= "region";
-    public static final String AWS_ENVIRONMENT_KEY= "aws_environment";
+    public static final String AWS_ENVIRONMENT_KEY= "awsEnvironment";
     public static final String S3_BUCKET_KEY= "s3Bucket";
     public static final String AWS_REGION= "ap-south-1";
     public static final String S3_BUCKET= "sl-data";

@@ -499,104 +499,106 @@ public class TestDataProvider {
     }
 
     public static String getCreateOfflineSyncObject() {
-        return "{\n" +
-                "  \"requestId\": \"7c57f2a0-96e3-4517-b21b-3b1dd066e780\",\n" +
-                "  \"appVersionName\": \"2.1.0\",\n" +
-                "  \"appVersionCode\": 6,\n" +
-                "  \"deviceId\": \"08ca76d0-ca8b-4832-8ecc-f6368fcc3f78\",\n" +
-                "  \"appType\": \"NON_COMMUNITY\",\n" +
-                "  \"followUps\": [\n" +
-                "    {\n" +
-                "      \"createdAt\": 1733133318235,\n" +
-                "      \"createdBy\": 71,\n" +
-                "      \"followUpDetails\": [\n" +
-                "        {\n" +
-                "          \"attempts\": 1,\n" +
-                "          \"callDate\": \"2024-12-02T09:55:18.225Z\",\n" +
-                "          \"createdAt\": 1733133318235,\n" +
-                "          \"createdBy\": 71,\n" +
-                "          \"id\": 4543,\n" +
-                "          \"isSynced\": false,\n" +
-                "          \"key\": 1,\n" +
-                "          \"memberId\": \"159757\",\n" +
-                "          \"patientId\": \"159753\",\n" +
-                "          \"patientStatus\": \"Will visit facility\",\n" +
-                "          \"referredSiteId\": \"30\",\n" +
-                "          \"status\": \"SUCCESSFUL\",\n" +
-                "          \"type\": \"SCREENED\",\n" +
-                "          \"updatedAt\": 1733133318239,\n" +
-                "          \"updatedBy\": 71\n" +
-                "        },\n" +
-                "        {\n" +
-                "          \"attempts\": 2,\n" +
-                "          \"callDate\": \"2024-12-02T09:57:59.124Z\",\n" +
-                "          \"createdAt\": 1733133479125,\n" +
-                "          \"createdBy\": 71,\n" +
-                "          \"id\": 4543,\n" +
-                "          \"isSynced\": false,\n" +
-                "          \"key\": 3,\n" +
-                "          \"memberId\": \"159757\",\n" +
-                "          \"patientId\": \"159753\",\n" +
-                "          \"patientStatus\": \"Will visit facility\",\n" +
-                "          \"referredSiteId\": \"30\",\n" +
-                "          \"status\": \"SUCCESSFUL\",\n" +
-                "          \"type\": \"SCREENED\",\n" +
-                "          \"updatedAt\": 1733133479127,\n" +
-                "          \"updatedBy\": 71\n" +
-                "        }\n" +
-                "      ],\n" +
-                "      \"id\": 4543,\n" +
-                "      \"isInitiated\": false,\n" +
-                "      \"memberId\": \"159757\",\n" +
-                "      \"patientId\": \"159753\",\n" +
-                "      \"provenance\": {\n" +
-                "        \"modifiedDate\": \"2024-12-02T10:14:31.422Z\",\n" +
-                "        \"organizationId\": \"48\",\n" +
-                "        \"spiceUserId\": 71,\n" +
-                "        \"userId\": \"130\"\n" +
-                "      },\n" +
-                "      \"type\": \"SCREENED\",\n" +
-                "      \"updatedAt\": 1733133318239,\n" +
-                "      \"updatedBy\": 71\n" +
-                "    },\n" +
-                "    {\n" +
-                "      \"createdAt\": 1733133359106,\n" +
-                "      \"createdBy\": 71,\n" +
-                "      \"followUpDetails\": [\n" +
-                "        {\n" +
-                "          \"attempts\": 1,\n" +
-                "          \"callDate\": \"2024-12-02T09:55:59.105Z\",\n" +
-                "          \"createdAt\": 1733133359106,\n" +
-                "          \"createdBy\": 71,\n" +
-                "          \"id\": 4539,\n" +
-                "          \"isSynced\": false,\n" +
-                "          \"key\": 2,\n" +
-                "          \"memberId\": \"159649\",\n" +
-                "          \"patientId\": \"159603\",\n" +
-                "          \"reason\": \"WRONG_NUMBER\",\n" +
-                "          \"referredSiteId\": \"30\",\n" +
-                "          \"status\": \"UNSUCCESSFUL\",\n" +
-                "          \"type\": \"SCREENED\",\n" +
-                "          \"updatedAt\": 1733133359114,\n" +
-                "          \"updatedBy\": 71\n" +
-                "        }\n" +
-                "      ],\n" +
-                "      \"id\": 4539,\n" +
-                "      \"isInitiated\": false,\n" +
-                "      \"memberId\": \"159649\",\n" +
-                "      \"patientId\": \"159603\",\n" +
-                "      \"provenance\": {\n" +
-                "        \"modifiedDate\": \"2024-12-02T10:14:31.45Z\",\n" +
-                "        \"organizationId\": \"48\",\n" +
-                "        \"spiceUserId\": 71,\n" +
-                "        \"userId\": \"130\"\n" +
-                "      },\n" +
-                "      \"type\": \"SCREENED\",\n" +
-                "      \"updatedAt\": 1733133359114,\n" +
-                "      \"updatedBy\": 71\n" +
-                "    }\n" +
-                "  ]\n" +
-                "}";
+        return """
+                {
+                    "requestId":"7c57f2a0-96e3-4517-b21b-3b1dd066e780",
+                        "appVersionName":"2.1.0",
+                        "appVersionCode":6,
+                        "deviceId":"08ca76d0-ca8b-4832-8ecc-f6368fcc3f78",
+                        "appType":"NON_COMMUNITY",
+                        "followUps": [
+                    {
+                        "createdAt":1733133318235,
+                            "createdBy":71,
+                            "followUpDetails": [
+                        {
+                            "attempts":1,
+                                "callDate":"2024-12-02T09:55:18.225Z",
+                                "createdAt":1733133318235,
+                                "createdBy":71,
+                                "id":4543,
+                                "isSynced":false,
+                                "key":1,
+                                "memberId":"159757",
+                                "patientId":"159753",
+                                "patientStatus":"Will visit facility",
+                                "referredSiteId":"30",
+                                "status":"SUCCESSFUL",
+                                "type":"SCREENED",
+                                "updatedAt":1733133318239,
+                                "updatedBy":71
+                        },
+                        {
+                            "attempts":2,
+                                "callDate":"2024-12-02T09:57:59.124Z",
+                                "createdAt":1733133479125,
+                                "createdBy":71,
+                                "id":4543,
+                                "isSynced":false,
+                                "key":3,
+                                "memberId":"159757",
+                                "patientId":"159753",
+                                "patientStatus":"Will visit facility",
+                                "referredSiteId":"30",
+                                "status":"SUCCESSFUL",
+                                "type":"SCREENED",
+                                "updatedAt":1733133479127,
+                                "updatedBy":71
+                        }
+                                  ],
+                        "id":4543,
+                            "isInitiated":false,
+                            "memberId":"159757",
+                            "patientId":"159753",
+                            "provenance":{
+                        "modifiedDate":"2024-12-02T10:14:31.422Z",
+                                "organizationId":"48",
+                                "spiceUserId":71,
+                                "userId":"130"
+                    },
+                        "type":"SCREENED",
+                            "updatedAt":1733133318239,
+                            "updatedBy":71
+                    },
+                    {
+                        "createdAt":1733133359106,
+                            "createdBy":71,
+                            "followUpDetails": [
+                        {
+                            "attempts":1,
+                                "callDate":"2024-12-02T09:55:59.105Z",
+                                "createdAt":1733133359106,
+                                "createdBy":71,
+                                "id":4539,
+                                "isSynced":false,
+                                "key":2,
+                                "memberId":"159649",
+                                "patientId":"159603",
+                                "reason":"WRONG_NUMBER",
+                                "referredSiteId":"30",
+                                "status":"UNSUCCESSFUL",
+                                "type":"SCREENED",
+                                "updatedAt":1733133359114,
+                                "updatedBy":71
+                        }
+                                  ],
+                        "id":4539,
+                            "isInitiated":false,
+                            "memberId":"159649",
+                            "patientId":"159603",
+                            "provenance":{
+                        "modifiedDate":"2024-12-02T10:14:31.45Z",
+                                "organizationId":"48",
+                                "spiceUserId":71,
+                                "userId":"130"
+                    },
+                        "type":"SCREENED",
+                            "updatedAt":1733133359114,
+                            "updatedBy":71
+                    }
+                              ]
+                }
+                """;
     }
 
     public static Map<String, Object> getOfflineSyncObject() {
@@ -618,79 +620,81 @@ public class TestDataProvider {
     }
 
     public static String getMemberAssessmentFollowUpData() {
-        return "{\n" +
-                "  \"assessments\": [\n" +
-                "    {\n" +
-                "      \"summary\": {\n" +
-                "        \"nextVisitDate\": \"2025-03-10T00:00:00+00:00\"\n" +
-                "      },\n" +
-                "      \"encounter\": {\n" +
-                "        \"endTime\": \"2024-12-01T10:30:00.000Z\",\n" +
-                "        \"latitude\": 12.34567,\n" +
-                "        \"memberId\": \"123456\",\n" +
-                "        \"referred\": true,\n" +
-                "        \"longitude\": 76.54321,\n" +
-                "        \"patientId\": \"987654321012345\",\n" +
-                "        \"startTime\": \"2024-12-01T09:00:00.000Z\",\n" +
-                "        \"provenance\": {\n" +
-                "          \"userId\": \"123456\",\n" +
-                "          \"spiceUserId\": 7890,\n" +
-                "          \"modifiedDate\": \"2024-12-01T09:45:00.000Z\",\n" +
-                "          \"organizationId\": \"54321\"\n" +
-                "        },\n" +
-                "        \"householdId\": \"654321\",\n" +
-                "        \"visitNumber\": 2\n" +
-                "      },\n" +
-                "      \"updatedAt\": 1732295400000,\n" +
-                "      \"villageId\": \"222\",\n" +
-                "      \"referenceId\": 2,\n" +
-                "      \"patientStatus\": \"Referred\",\n" +
-                "      \"assessmentType\": \"PNC\",\n" +
-                "      \"referredReasons\": \"High Risk Pregnancy\",\n" +
-                "      \"assessmentDetails\": {\n" +
-                "        \"pnc\": {\n" +
-                "          \"visitNo\": 2,\n" +
-                "          \"pncSigns\": [\"fever\", \"headache\"],\n" +
-                "          \"babyHealth\": \"Good\",\n" +
-                "          \"motherHealth\": \"Stable\",\n" +
-                "          \"feedingFrequency\": \"Every 3 hours\",\n" +
-                "          \"vaccinationStatus\": \"Up to Date\"\n" +
-                "        }\n" +
-                "      },\n" +
-                "      \"householdMemberId\": \"123456\"\n" +
-                "    }\n" +
-                "  ],\n" +
-                "  \"followUps\": [\n" +
-                "    {\n" +
-                "      \"id\": 5455,\n" +
-                "      \"householdId\": \"8559\",\n" +
-                "      \"memberId\": \"159500\",\n" +
-                "      \"patientId\": \"0890002800162\",\n" +
-                "      \"encounterId\": \"159506\",\n" +
-                "      \"encounterName\": \"OTHER_SYMPTOMS\",\n" +
-                "      \"encounterType\": \"ICCM\",\n" +
-                "      \"patientStatus\": \"Referred\",\n" +
-                "      \"reason\": \"Symptoms, Malaria\",\n" +
-                "      \"attempts\": 0,\n" +
-                "      \"successfulAttempts\": 0,\n" +
-                "      \"unsuccessfulAttempts\": 0,\n" +
-                "      \"isCompleted\": false,\n" +
-                "      \"type\": \"REFERRED\",\n" +
-                "      \"isWrongNumber\": false,\n" +
-                "      \"encounterDate\": \"2024-12-04T07:37:28+00:00\",\n" +
-                "      \"referredSiteId\": \"6182\",\n" +
-                "      \"villageId\": \"4\",\n" +
-                "      \"updatedAt\": 0,\n" +
-                "      \"name\": \"OTHER_SYMPTOMS\",\n" +
-                "      \"referAssessment\": false,\n" +
-                "      \"createdAt\": \"2024-12-04T07:37:52+00:00\",\n" +
-                "      \"noOfDueDays\": 0,\n" +
-                "      \"callRegisterId\": 5455,\n" +
-                "      \"callCompleted\": false,\n" +
-                "      \"callInitiated\": false\n" +
-                "    }\n" +
-                "  ]\n" +
-                "}\n";
+        return """
+                {
+                  "assessments": [
+                    {
+                      "summary": {
+                        "nextVisitDate": "2025-03-10T00:00:00+00:00"
+                      },
+                      "encounter": {
+                        "endTime": "2024-12-01T10:30:00.000Z",
+                        "latitude": 12.34567,
+                        "memberId": "123456",
+                        "referred": true,
+                        "longitude": 76.54321,
+                        "patientId": "987654321012345",
+                        "startTime": "2024-12-01T09:00:00.000Z",
+                        "provenance": {
+                          "userId": "123456",
+                          "spiceUserId": 7890,
+                          "modifiedDate": "2024-12-01T09:45:00.000Z",
+                          "organizationId": "54321"
+                        },
+                        "householdId": "654321",
+                        "visitNumber": 2
+                      },
+                      "updatedAt": 1732295400000,
+                      "villageId": "222",
+                      "referenceId": 2,
+                      "patientStatus": "Referred",
+                      "assessmentType": "PNC",
+                      "referredReasons": "High Risk Pregnancy",
+                      "assessmentDetails": {
+                        "pnc": {
+                          "visitNo": 2,
+                          "pncSigns": ["fever", "headache"],
+                          "babyHealth": "Good",
+                          "motherHealth": "Stable",
+                          "feedingFrequency": "Every 3 hours",
+                          "vaccinationStatus": "Up to Date"
+                        }
+                      },
+                      "householdMemberId": "123456"
+                    }
+                  ],
+                  "followUps": [
+                    {
+                      "id": 5455,
+                      "householdId": "8559",
+                      "memberId": "159500",
+                      "patientId": "0890002800162",
+                      "encounterId": "159506",
+                      "encounterName": "OTHER_SYMPTOMS",
+                      "encounterType": "ICCM",
+                      "patientStatus": "Referred",
+                      "reason": "Symptoms, Malaria",
+                      "attempts": 0,
+                      "successfulAttempts": 0,
+                      "unsuccessfulAttempts": 0,
+                      "isCompleted": false,
+                      "type": "REFERRED",
+                      "isWrongNumber": false,
+                      "encounterDate": "2024-12-04T07:37:28+00:00",
+                      "referredSiteId": "6182",
+                      "villageId": "4",
+                      "updatedAt": 0,
+                      "name": "OTHER_SYMPTOMS",
+                      "referAssessment": false,
+                      "createdAt": "2024-12-04T07:37:52+00:00",
+                      "noOfDueDays": 0,
+                      "callRegisterId": 5455,
+                      "callCompleted": false,
+                      "callInitiated": false
+                    }
+                  ]
+                }
+                """;
     }
 
     public static HouseholdMemberDTO getHouseHoldMemberWithChildren() {
@@ -704,7 +708,6 @@ public class TestDataProvider {
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         householdMemberDTO.setProvenance(getProvenance());
         householdMemberDTO.setChildren(List.of(getHouseHoldMember()));
-//        householdMemberDTO.setAssessments();
         return householdMemberDTO;
     }
 }

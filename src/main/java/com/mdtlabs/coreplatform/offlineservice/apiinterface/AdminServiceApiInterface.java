@@ -1,10 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.VillageDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;

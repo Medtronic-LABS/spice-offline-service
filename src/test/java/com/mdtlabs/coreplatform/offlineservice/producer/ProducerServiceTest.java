@@ -39,7 +39,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class ProducerServiceTest {
+class ProducerServiceTest {
 
     @InjectMocks
     ProducerService producerService;

@@ -22,7 +22,7 @@ import software.amazon.awssdk.services.sqs.SqsAsyncClient;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class AwsSqsConfigTest {
+class AwsSqsConfigTest {
 
     @InjectMocks
     AwsSqsConfig awsSqsConfig;

@@ -7,7 +7,6 @@ import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.AwsS3Config;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
@@ -71,7 +70,7 @@ public class HelperService {
                 Files.delete(fileObj.toPath());
                 return url;
             } catch (IOException e) {
-                throw new RuntimeException(e);
+                throw new SpiceValidation(1008, e.getMessage());
             }
         });
     }

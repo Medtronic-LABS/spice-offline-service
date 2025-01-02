@@ -8,6 +8,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider;
+import software.amazon.awssdk.auth.credentials.EnvironmentVariableCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.sqs.SqsAsyncClient;
 
@@ -29,7 +30,7 @@ public class AwsSqsConfig {
     private String region;
 
     @Value("${cloud.aws.environment}")
-    private String aws_environment;
+    private String awsEnvironment;
 
     /**
      * Generates an Amazon SQS client based on the environment.
@@ -40,7 +41,7 @@ public class AwsSqsConfig {
      */
     @Bean
     public SqsAsyncClient sqsAsyncClient() {
-        if (Constants.AWS_ENVIRONMENT_EKS.equalsIgnoreCase(aws_environment)) {
+        if (Constants.AWS_ENVIRONMENT_EKS.equalsIgnoreCase(awsEnvironment)) {
             return SqsAsyncClient.builder()
                     .region(Region.of(region))
                     .credentialsProvider(DefaultCredentialsProvider.create())
@@ -48,6 +49,7 @@ public class AwsSqsConfig {
         }
         return SqsAsyncClient.builder()
                 .region(Region.of(region))
+                .credentialsProvider(EnvironmentVariableCredentialsProvider.create())
                 .build();
     }
 

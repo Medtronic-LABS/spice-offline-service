@@ -1,6 +1,5 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
-import com.mdtlabs.coreplatform.offlineservice.common.enumeration.UnsuccessfulCallReason;
 import com.mdtlabs.coreplatform.offlineservice.common.enumeration.CallStatus;
 import lombok.Data;
 

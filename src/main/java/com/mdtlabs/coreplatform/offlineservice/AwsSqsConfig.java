@@ -49,7 +49,6 @@ public class AwsSqsConfig {
         }
         return SqsAsyncClient.builder()
                 .region(Region.of(region))
-                .credentialsProvider(EnvironmentVariableCredentialsProvider.create())
                 .build();
     }
 

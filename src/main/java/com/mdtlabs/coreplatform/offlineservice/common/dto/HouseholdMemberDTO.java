@@ -70,4 +70,8 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String deceasedReason;
 
+    private Double latitude;
+
+    private Double longitude;
+
 }

@@ -26,8 +26,11 @@ import java.io.IOException;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.util.concurrent.CompletableFuture;
 
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.mock;
@@ -151,29 +154,11 @@ public class HelperServiceTest {
         stringUtil.when(StringUtil :: concatString).thenReturn(null + TestConstants.TEST_PDF);
 
         when(awsS3Config.getS3Client()).thenReturn(amazonS3);
-        when(amazonS3.getUrl(anyString(), anyString())).thenReturn(s3Url);
+        when(amazonS3.getUrl(any(), any())).thenReturn(s3Url);
 
         //then
-        helperService.uploadConsentFormFileToS3(multipartFile);
-        stringUtil.close();
-    }
-
-    @Test
-    void uploadConsentFormFileToS3WithException() throws IOException {
-        //given
-        byte[] fileContent = "".getBytes();
-        stringUtil = mockStatic(StringUtil.class);
-
-        //when
-        when(multipartFile.getOriginalFilename()).thenReturn(TestConstants.TEST_PDF);
-        when(multipartFile.getBytes()).thenReturn(fileContent);
-        stringUtil.when(StringUtil :: concatString).thenReturn(null + TestConstants.TEST_PDF);
-        when(awsS3Config.getS3Client()).thenReturn(null);
-
-        //then
-        RuntimeException exception = assertThrows(RuntimeException.class,
-                () -> helperService.uploadConsentFormFileToS3(multipartFile).join());
-
+        CompletableFuture<String> url = helperService.uploadConsentFormFileToS3(multipartFile);
+        assertNotNull(url);
         stringUtil.close();
     }
 

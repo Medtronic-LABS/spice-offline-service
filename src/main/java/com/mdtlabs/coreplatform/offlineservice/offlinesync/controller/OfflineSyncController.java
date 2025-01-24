@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Date;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
@@ -14,7 +15,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.SearchRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
@@ -148,6 +151,19 @@ public class OfflineSyncController {
         ProvenanceDTO provenance = mapper.readValue(provenanceRequest, ProvenanceDTO.class);
         offlineSyncService.uploadSignatures(signatureFiles, provenance);
         return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, HttpStatus.OK);
+    }
+
+    /**
+     * fetch offline sync details of user
+     *
+     * @param requestDTO
+     */
+    @PostMapping("/user-log")
+    public Map<String, Date> fetchUserOfflineSyncDetails(@RequestBody SearchRequestDTO requestDTO) {
+        OfflineSyncLog offlineSyncLog = offlineSyncService.fetchUserOfflineSyncDetails(requestDTO.getUserId());
+        Map<String, Date> response = new HashMap<>();
+        response.put(Constants.LAST_SYNC_DATE, !Objects.isNull(offlineSyncLog) ? offlineSyncLog.getCreatedAt() : null);
+        return response;
     }
 
     /**

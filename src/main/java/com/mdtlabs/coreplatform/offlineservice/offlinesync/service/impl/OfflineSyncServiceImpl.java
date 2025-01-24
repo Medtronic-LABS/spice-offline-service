@@ -1237,6 +1237,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
     }
 
+    @Override
+    public OfflineSyncLog fetchUserOfflineSyncDetails(Long userId) {
+        return offlineSyncLogRepository.findFirstByMethodNameAndCreatedByOrderByIdDesc(Constants.CREATE_METHOD, userId);
+    }
+
     /**
      * Logs an offline sync request for operations such as creation, fetching, and status retrieval.
      *

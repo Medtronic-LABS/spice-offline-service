@@ -14,4 +14,13 @@ import org.springframework.stereotype.Repository;
 @Repository
 public interface OfflineSyncLogRepository extends JpaRepository<OfflineSyncLog, Long> {
 
+    /**
+     * Get offline sync details of user.
+     *
+     * @param offlineSyncCreateMethodName - Request id.
+     * @param userId                      - User id.
+     * @return - Offline sync log
+     */
+    public OfflineSyncLog findFirstByMethodNameAndCreatedByOrderByIdDesc(String offlineSyncCreateMethodName, Long userId);
+
 }

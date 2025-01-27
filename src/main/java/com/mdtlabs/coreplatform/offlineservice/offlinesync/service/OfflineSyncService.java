@@ -85,4 +85,14 @@ public interface OfflineSyncService {
      * @param userId
      */
     public OfflineSyncLog fetchUserOfflineSyncDetails(Long userId);
+
+    /**
+     * <p>
+     *     This method used to retrieve the linked organization ids bsed on userId.
+     * </p>
+     *
+     * @param userId    user id.
+     * @return          linked organization ids.
+     */
+    List<Long> getOrganizationIdsBasedOnUserId(Long userId);
 }

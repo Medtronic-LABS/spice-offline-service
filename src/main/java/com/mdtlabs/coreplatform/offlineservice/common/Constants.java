@@ -79,6 +79,7 @@ public class Constants {
     public static final String APP_TYPE = "appType";
     public static final int INT_SIX = 6;
     public static final String LAST_SYNC_DATE = "lastSyncDate";
+    public static final String SPICE_USER_ID = "spiceUserId";
 
     private Constants() {
 

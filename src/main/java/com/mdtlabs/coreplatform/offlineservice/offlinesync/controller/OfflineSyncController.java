@@ -2,23 +2,18 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Date;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPOutputStream;
 
+import jakarta.servlet.http.HttpServletResponse;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
-import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
-import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.SearchRequestDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
-import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -30,15 +25,21 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.SearchRequestDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
@@ -174,8 +175,7 @@ public class OfflineSyncController {
     private void updateOrganization(Map<String, Object> request) {
         try {
             Map<Long, String> villageFacilityMap = new HashMap<>();
-            List<Long> organizationIds = Objects.isNull(UserContextHolder.getUserDto().getOrganizationIds()) ? new ArrayList<>() :
-                    UserContextHolder.getUserDto().getOrganizationIds().stream().toList();
+            List<Long> organizationIds = getUserOrganizationIds(request);
             List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
                     CommonUtil.getClient(), organizationIds);
             healthFacilities.forEach(healthFacility ->
@@ -203,8 +203,6 @@ public class OfflineSyncController {
         if (Objects.nonNull(households)) {
             households.forEach(household -> {
                 Map<String, Object> provenance = (Map<String, Object>) household.get(Constants.PROVENANCE);
-                provenance.put(Constants.ORGANIZATION_ID, villageFacilityMap.get(parseVillageId(household.get(Constants.VILLAGE_ID))));
-
                 String orgId = villageFacilityMap.get(parseVillageId(household.get(Constants.VILLAGE_ID)));
                 if (Objects.nonNull(orgId)) {
                     provenance.put(Constants.ORGANIZATION_ID, orgId);
@@ -279,5 +277,69 @@ public class OfflineSyncController {
         return (villageObject instanceof Long longValue) ?
                 longValue :
                 Long.parseLong(String.valueOf(villageObject));
+    }
+
+
+    /**
+     * <p>
+     *     This method used to get userId based on the request object.
+     * </p>
+     *
+     * @param request   offline request.
+     * @return userId.
+     */
+    private Long getUserId(Map<String, Object> request) {
+        List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
+        if (Objects.nonNull(households) && !households.isEmpty()) {
+            return getProvenanceUserId(households, Boolean.FALSE);
+        }
+        List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
+        if (Objects.nonNull(householdMembers) && !householdMembers.isEmpty()) {
+            return getProvenanceUserId(householdMembers, Boolean.FALSE);
+        }
+        List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
+        if (Objects.nonNull(assessments) && !assessments.isEmpty()) {
+            return getProvenanceUserId(assessments, Boolean.TRUE);
+        }
+        List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+        if (Objects.nonNull(followUps) && !followUps.isEmpty()) {
+            return getProvenanceUserId(followUps, Boolean.FALSE);
+        }
+        return UserContextHolder.getUserDto().getId();
+    }
+
+    /**
+     * <p>
+     *    To retrieve used information from the provenance based on the request.
+     * </p>
+     *
+     * @param dataList  the list of request.
+     * @param isNested  boolean value.
+     * @return user id.
+     */
+    private Long getProvenanceUserId(List<Map<String, Object>> dataList, boolean isNested) {
+        Map<String, Object> data = dataList.getFirst();
+        Map<String, Object> provenance = isNested ?
+                (Map<String, Object>) ((Map<String, Object>) data.get(Constants.ENCOUNTER)).get(Constants.PROVENANCE)
+                : (Map<String, Object>) data.get(Constants.PROVENANCE);
+        return parseVillageId(provenance.get(Constants.SPICE_USER_ID));
+    }
+
+    /**
+     * <p>
+     *     To get linked organizations ids based on the user Id. 
+     * </p>
+     *
+     * @param request the request.
+     * @return list of organizationsIds.
+     */
+    private List<Long> getUserOrganizationIds(Map<String, Object> request){
+        Long userId =  getUserId(request);
+        if(UserContextHolder.getUserDto().getId().equals(userId)){
+            return Objects.isNull(UserContextHolder.getUserDto().getOrganizationIds()) ? new ArrayList<>() :
+                    UserContextHolder.getUserDto().getOrganizationIds().stream().toList();
+        } else {
+            return offlineSyncService.getOrganizationIdsBasedOnUserId(userId);
+        }
     }
 }

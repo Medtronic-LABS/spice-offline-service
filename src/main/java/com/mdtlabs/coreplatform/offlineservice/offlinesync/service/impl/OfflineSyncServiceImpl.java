@@ -12,6 +12,7 @@ import java.util.List;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -22,6 +23,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.modelmapper.ModelMapper;
@@ -71,6 +75,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
@@ -94,6 +99,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private AuthServiceApiInterface authServiceApiInterface;
 
     private RedisTemplate<String, String> redisTemplate;
+
+    private UserRepository userRepository;
 
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
@@ -1264,4 +1271,25 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         return offlineSyncLogRepository.save(offlineSyncLog);
     }
 
+    /**
+     * <p>
+     *     This method used to retrieve the linked organization ids bsed on userId.
+     * </p>
+     *
+     * @param userId    user id.
+     * @return          linked organization ids.
+     */
+    public List<Long> getOrganizationIdsBasedOnUserId(Long userId) {
+        List<Long> organizationIds = null;
+        if (Objects.nonNull(userId)) {
+            User user = userRepository.findByIdAndIsDeletedFalse(userId);
+            Set<Organization> organizations = Objects.nonNull(user) ? user.getOrganizations() : null;
+            if (Objects.nonNull(organizations) && !organizations.isEmpty()) {
+                organizations.stream().forEach(organization -> {
+                    organizationIds.add(organization.getId());
+                });
+            }
+        }
+        return organizationIds;
+    }
 }

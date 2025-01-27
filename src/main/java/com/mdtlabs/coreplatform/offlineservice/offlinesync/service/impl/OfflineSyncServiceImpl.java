@@ -119,7 +119,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
                                   OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
-                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate) {
+                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate, UserRepository userRepository) {
         this.producerService = producerService;
         this.objectMapper = objectMapper;
         this.helperService = helperService;
@@ -129,6 +129,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         this.cqlApiInterface = cqlApiInterface;
         this.authServiceApiInterface = authServiceApiInterface;
         this.redisTemplate = redisTemplate;
+        this.userRepository = userRepository;
     }
 
     /**

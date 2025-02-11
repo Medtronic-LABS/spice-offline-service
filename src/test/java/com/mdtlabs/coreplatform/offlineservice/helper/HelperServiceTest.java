@@ -23,6 +23,8 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -48,7 +50,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class HelperServiceTest {
+class HelperServiceTest {
 
     @InjectMocks
     HelperService helperService;
@@ -141,11 +143,12 @@ public class HelperServiceTest {
     }
 
     @Test
-    void uploadConsentFormFileToS3() throws IOException {
+    void uploadConsentFormFileToS3() throws IOException, URISyntaxException {
         //given
         ReflectionTestUtils.setField(helperService, "consentFormBucketFolder", TestConstants.CONSENT_FORM_FOLDER);
         byte[] fileContent = "".getBytes();
-        URL s3Url = new URL(TestConstants.URL + TestConstants.CONSENT_FORM_FOLDER + TestConstants.TEST_PDF);
+        URI uri = new URI(TestConstants.URL + TestConstants.CONSENT_FORM_FOLDER + TestConstants.TEST_PDF);
+        URL s3Url = uri.toURL();
         stringUtil = mockStatic(StringUtil.class);
 
         //when
@@ -159,6 +162,27 @@ public class HelperServiceTest {
         //then
         CompletableFuture<String> url = helperService.uploadConsentFormFileToS3(multipartFile);
         assertNotNull(url);
+        Assertions.assertNotNull(helperService.uploadConsentFormFileToS3(multipartFile));
+        stringUtil.close();
+    }
+
+    @Test
+    void uploadConsentFormFileToS3WithException() throws IOException {
+        //given
+        byte[] fileContent = "".getBytes();
+        stringUtil = mockStatic(StringUtil.class);
+
+        //when
+        when(multipartFile.getOriginalFilename()).thenReturn(TestConstants.TEST_PDF);
+        when(multipartFile.getBytes()).thenReturn(fileContent);
+        stringUtil.when(StringUtil :: concatString).thenReturn(null + TestConstants.TEST_PDF);
+        when(awsS3Config.getS3Client()).thenReturn(null);
+
+        CompletableFuture<String> response = helperService.uploadConsentFormFileToS3(multipartFile);
+        //then
+        assertThrows(RuntimeException.class,
+                response::join);
+
         stringUtil.close();
     }
 

@@ -46,7 +46,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class OfflineSyncControllerTest {
+class OfflineSyncControllerTest {
 
     @InjectMocks
     OfflineSyncController offlineSyncController;

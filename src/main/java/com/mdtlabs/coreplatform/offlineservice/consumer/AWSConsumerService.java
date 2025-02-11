@@ -4,7 +4,6 @@ import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import io.awspring.cloud.sqs.annotation.SqsListener;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.handler.annotation.Headers;
@@ -43,19 +42,4 @@ public class AWSConsumerService {
         }
     }
 
-//    /**
-//     * Load response queue based on the name of the request queue.
-//     *
-//     * @param message - Content of the message
-//     * @param headers - Request headers
-//     */
-//    @SqsListener(value = "${cloud.aws.sqs.name.responseQueue}")
-//    public void loadMessagesFromResponseQueue(String message, @Headers MessageHeaders headers) {
-//        try {
-//            Logger.logInfo("Listening response queue");
-//            offlineSyncService.processResponseQueue(message, headers);
-//        } catch (Exception e) {
-//            Logger.logError(StringUtil.concatString("Error processing message from response queue: ", e.getMessage()));
-//        }
-//    }
 }

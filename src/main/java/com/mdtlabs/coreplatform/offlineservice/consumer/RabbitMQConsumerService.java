@@ -45,11 +45,8 @@ public class RabbitMQConsumerService implements Consumer<Message<String>>
             Logger.logInfo("Listening Data from Rabbit MQ");
             List<ConsumerData> consumerArr = objectMapper.readValue(messages.getPayload(), new TypeReference<List<ConsumerData>>() {});
 
-            consumerArr.forEach( message -> {
-                        offlineSyncService.processRequestQueue(message.getPayload(), new MessageHeaders(message.getHeaders()));
-                    }
-            );
-
+            consumerArr.forEach( message ->
+                        offlineSyncService.processRequestQueue(message.getPayload(), new MessageHeaders(message.getHeaders())));
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString("Error processing message from request queue(Rabbit MQ): ", e.getMessage()));
         }

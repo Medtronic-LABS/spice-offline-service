@@ -76,6 +76,7 @@ app:
   is-rabbitmq-sqs-enabled: ${IS_RABBITMQ_SQS_ENABLED}
   mq-producer-channnel: ${RABBIT_PRODUCER_CHANNEL}
   mq-consumer-channnel: ${RABBIT_CONSUMER_CHANNEL}
+  auth-token-time-limit-in-minutes: ${AUTH_TOKEN_TIME_LIMIT_IN_MINUTES:240}
 
 cloud:
   aws:

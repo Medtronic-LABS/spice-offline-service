@@ -9,8 +9,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
-
-import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -18,8 +16,6 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
@@ -99,6 +95,17 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/patient/create")
     public ResponseEntity<String> createPatientByPatientId(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody RequestDTO request) throws FeignException;
+
+    /**
+     * update a Patient as deceased and close referral ticket and followup.
+     *
+     * @param token   auth token
+     * @param client  auth client
+     * @param householdMemberDTO Request DTO
+     * @throws FeignException
+     */
+    @PostMapping("/patient/update-deceased")
+    public ResponseEntity<String> updatePatientDeceased(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody HouseholdMemberDTO householdMemberDTO) throws FeignException;
 
     /**
      * Retrieve household list

@@ -70,7 +70,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -102,7 +101,7 @@ import static org.mockito.Mockito.when;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class OfflineSyncServiceImplTest {
+class OfflineSyncServiceImplTest {
 
     private static MockedStatic<CommonUtil> commonUtil;
 
@@ -479,7 +478,7 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithException() throws JsonProcessingException {
+    void createOfflineSyncWithException() {
         //given
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, null);
@@ -652,7 +651,6 @@ public class OfflineSyncServiceImplTest {
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
-        Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
@@ -1370,7 +1368,7 @@ public class OfflineSyncServiceImplTest {
         mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
 
         //when
-        MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class);
+        commonUtil = mockStatic(CommonUtil.class);
         commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
         commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
         when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
@@ -1389,7 +1387,7 @@ public class OfflineSyncServiceImplTest {
 
 
     @Test
-    void uploadSignatures() throws Exception {
+    void uploadSignatures() {
         //given
         List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
         ProvenanceDTO provenance = new ProvenanceDTO();
@@ -1409,7 +1407,7 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void testFetchSyncedDataWhenAppTypeIsNonCommunity() throws Exception {
+    void testFetchSyncedDataWhenAppTypeIsNonCommunity() {
         //given
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setAppType(Constants.NON_COMMUNITY);
@@ -1465,7 +1463,7 @@ public class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void fetchSyncedDataThrowException() throws ExecutionException {
+    void fetchSyncedDataThrowException() {
         //given
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setAppType(Constants.NON_COMMUNITY);
@@ -1515,7 +1513,7 @@ public class OfflineSyncServiceImplTest {
 
 
     @Test
-    void uploadSignaturesThrowException() throws ExecutionException {
+    void uploadSignaturesThrowException() {
         // given
         List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
         ProvenanceDTO provenance = new ProvenanceDTO();
@@ -1529,7 +1527,7 @@ public class OfflineSyncServiceImplTest {
         when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException()));
 
         //then
-        ServicesException thrownException = assertThrows(ServicesException.class, () ->
+        assertThrows(ServicesException.class, () ->
                 offlineSyncService.uploadSignatures(signatureFiles, provenance)
         );
         commonUtil.close();

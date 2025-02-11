@@ -9,8 +9,10 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -21,6 +23,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.modelmapper.ModelMapper;
@@ -70,6 +75,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
@@ -94,6 +100,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     private RedisTemplate<String, String> redisTemplate;
 
+    private UserRepository userRepository;
+
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
 
@@ -111,7 +119,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
                                   OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
-                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate) {
+                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate, UserRepository userRepository) {
         this.producerService = producerService;
         this.objectMapper = objectMapper;
         this.helperService = helperService;
@@ -121,6 +129,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         this.cqlApiInterface = cqlApiInterface;
         this.authServiceApiInterface = authServiceApiInterface;
         this.redisTemplate = redisTemplate;
+        this.userRepository = userRepository;
     }
 
     /**
@@ -180,7 +189,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
             }
             if (Objects.nonNull(assessments) || Objects.nonNull(followUps)) {
-                offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(assessments, followUps, requestId, appVersion, deviceId));
+                offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(Objects.requireNonNullElse(assessments, Collections.emptyList()),
+                        Objects.requireNonNullElse(followUps, Collections.emptyList()), requestId, appVersion, deviceId));
             }
             if (Objects.nonNull(householdMemberLinks)) {
                 offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
@@ -287,12 +297,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<OfflineSync> constructOfflineMemberAssessmentFollowupMapData(List<Map<String, Object>> assessments, List<Map<String, Object>> followUps,
                                                                               String requestId, String appVersion, String deviceId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
-        assessments.sort(Comparator.comparingLong(assessment -> assessment.get(Constants.UPDATED_AT) instanceof Long ?
-                (Long) assessment.get(Constants.UPDATED_AT) :
-                Long.parseLong(String.valueOf(assessment.get(Constants.UPDATED_AT)))));
-        followUps.sort(Comparator.comparingLong(followUp -> followUp.get(Constants.UPDATED_AT) instanceof Long ?
-                (Long) followUp.get(Constants.UPDATED_AT) :
-                Long.parseLong(String.valueOf(followUp.get(Constants.UPDATED_AT)))));
+        assessments.sort(Comparator.comparingLong(assessment -> (assessment.get(Constants.UPDATED_AT) instanceof Long longValue) ?
+                longValue : Long.parseLong(String.valueOf(assessment.get(Constants.UPDATED_AT)))));
+        followUps.sort(Comparator.comparingLong(followUp -> (followUp.get(Constants.UPDATED_AT) instanceof Long longValue) ?
+                longValue : Long.parseLong(String.valueOf(followUp.get(Constants.UPDATED_AT)))));
         Map<String, Map<String, Object>> memberAssessmentFollowUpMap = new HashMap<>();
 
         assessments.forEach(assessment -> {
@@ -507,9 +515,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data          - Content of the message
      * @param headers       - Queue headers
-     * @param retryAttempts - Number of attempts
      */
-    private void constructAndSendRetryQueue(String data, MessageHeaders headers, int retryAttempts) {
+    private void constructAndSendRetryQueue(String data, MessageHeaders headers) {
         Logger.logInfo("Push message to retry queue");
         Map<String, Object> messageAttributes = new HashMap<>();
         messageAttributes.put(Constants.FIELD_TRACE_ID, String.valueOf(headers.get(Constants.FIELD_TRACE_ID)));
@@ -549,8 +556,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         try {
             processRequestData(data, offlineSync);
         } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException ?
-                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
+            String errorMessage = e instanceof FeignException.FeignClientException feignException ?
+                    feignException.contentUTF8() : e.getMessage();
             Logger.logError("Error while processing request queue", errorMessage);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
@@ -560,7 +567,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
                 offlineSync.setRetryAttempts(retryAttempts);
                 offlineSyncRepository.save(offlineSync);
-                constructAndSendRetryQueue(data, headers, retryAttempts);
+                constructAndSendRetryQueue(data, headers);
             }
         }
     }
@@ -670,6 +677,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private void updateHouseholdMemberData(List<HouseholdMemberDTO> householdMembers,
                                            HouseholdDTO householdResponse, OfflineSync householdOfflineSync) {
+        String bearerToken = getAccessToken();
         householdMembers.forEach(householdMember -> {
             OfflineSync offlineSync = new OfflineSync();
             mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
@@ -677,7 +685,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     .filter(member -> member.getReferenceId().equals(householdMember.getReferenceId())).toList().get(Constants.ZERO);
             offlineSync.setFhirId(householdMemberResponse.getId());
             offlineSync.setStatus(Constants.SUCCESS);
-            Map<String, String> neonateReference = new HashMap();
+            Map<String, String> neonateReference = new HashMap<>();
             if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
                 householdMember.getChildren().forEach(child -> {
                     child.setMotherPatientId(householdMemberResponse.getPatientId());
@@ -701,6 +709,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 householdMember.setAssessments(null);
                 offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
                 }));
+            }
+            if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+                spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
             }
             offlineSyncRepository.save(offlineSync);
         });
@@ -739,6 +750,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private HouseholdMemberDTO processChild(HouseholdMemberDTO householdMember, OfflineSync householdOfflineSync, Map<String, String> neonateReference) {
         OfflineSync offlineSync = new OfflineSync();
+        String bearerToken = getAccessToken();
         mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
         HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(getAccessToken(), Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
@@ -755,6 +767,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             householdMember.setAssessments(null);
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
             }));
+        }
+        if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+            spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
         }
         offlineSyncRepository.save(offlineSync);
         return householdMemberResponse;
@@ -890,8 +905,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 processAssessmentData(data, offlineSync);
             }
         } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException ?
-                    ((FeignException.FeignClientException) e).contentUTF8() : e.getMessage();
+            String errorMessage = e instanceof FeignException.FeignClientException feignException ?
+                    feignException.contentUTF8() : e.getMessage();
             Logger.logError(StringUtil.concatString("Error while processing request ", type), errorMessage);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
@@ -922,7 +937,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
-        Map<String, String> neonateReference = new HashMap();
+        Map<String, String> neonateReference = new HashMap<>();
         if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
             householdMember.getChildren().forEach(child -> {
                 child.setMotherPatientId(householdMemberResponse.getPatientId());
@@ -946,6 +961,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             householdMember.setAssessments(null);
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
             }));
+        }
+        if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+            spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
         }
         updateMemberLink(List.of(householdMemberResponse), bearerToken);
     }
@@ -1040,7 +1058,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     public ResponseListDTO<OfflineSyncDTO> getOfflineSyncStatusList(RequestDTO request) throws ServicesException {
-        ResponseListDTO<OfflineSyncDTO> response = new ResponseListDTO();
+        ResponseListDTO<OfflineSyncDTO> response = new ResponseListDTO<>();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.STATUS_METHOD);
         try {
             ModelMapper mapper = new ModelMapper();
@@ -1129,7 +1147,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         offlineSyncResponse.setFollowUps(followUps);
                         offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
                         offlineSyncResponse.setPatientDetails(patients.get());
-                    } catch (InterruptedException | ExecutionException e) {
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new ServicesException(1006, e.getMessage());
+                    } catch (ExecutionException e) {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
@@ -1167,7 +1188,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                             offlineSyncResponse.setAncResults(finalAncResults.get());
                         }
 
-                    } catch (InterruptedException | ExecutionException e) {
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        throw new ServicesException(1006, e.getMessage());
+                    } catch (ExecutionException e) {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
@@ -1180,6 +1204,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
             Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            Thread.currentThread().interrupt();
             throw new ServicesException(1006, e.getMessage());
         } finally {
             offlineSyncLogRepository.save(offlineSyncLog);
@@ -1210,10 +1235,19 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         CompletableFuture<Void> allUploads = CompletableFuture.allOf(futures.toArray(new CompletableFuture[Constants.ZERO]));
         try {
             allUploads.get();
-        } catch (InterruptedException | ExecutionException e) {
+        } catch (InterruptedException e) {
+            Logger.logError(e);
+            Thread.currentThread().interrupt();
+            throw new ServicesException(1006, e.getMessage());
+        } catch (ExecutionException e) {
             Logger.logError(e);
             throw new ServicesException(1006, e.getMessage());
         }
+    }
+
+    @Override
+    public OfflineSyncLog fetchUserOfflineSyncDetails(Long userId) {
+        return offlineSyncLogRepository.findFirstByMethodNameAndCreatedByOrderByIdDesc(Constants.CREATE_METHOD, userId);
     }
 
     /**
@@ -1238,4 +1272,25 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         return offlineSyncLogRepository.save(offlineSyncLog);
     }
 
+    /**
+     * <p>
+     *     This method used to retrieve the linked organization ids bsed on userId.
+     * </p>
+     *
+     * @param userId    user id.
+     * @return          linked organization ids.
+     */
+    public List<Long> getOrganizationIdsBasedOnUserId(Long userId) {
+        List<Long> organizationIds = null;
+        if (Objects.nonNull(userId)) {
+            User user = userRepository.findByIdAndIsDeletedFalse(userId);
+            Set<Organization> organizations = Objects.nonNull(user) ? user.getOrganizations() : null;
+            if (Objects.nonNull(organizations) && !organizations.isEmpty()) {
+                organizations.stream().forEach(organization -> {
+                    organizationIds.add(organization.getId());
+                });
+            }
+        }
+        return organizationIds;
+    }
 }

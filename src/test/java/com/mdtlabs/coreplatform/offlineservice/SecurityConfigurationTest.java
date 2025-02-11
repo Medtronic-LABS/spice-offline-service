@@ -39,7 +39,7 @@ import com.mdtlabs.coreplatform.commonservice.AuthenticationFilter;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class SecurityConfigurationTest {
+class SecurityConfigurationTest {
 
     @InjectMocks
     SecurityConfiguration securityConfiguration;

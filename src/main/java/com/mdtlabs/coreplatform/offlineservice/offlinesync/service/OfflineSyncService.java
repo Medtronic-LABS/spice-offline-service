@@ -6,6 +6,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import org.springframework.messaging.MessageHeaders;
 
 import org.springframework.web.multipart.MultipartFile;
@@ -78,4 +79,20 @@ public interface OfflineSyncService {
      */
     public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance);
 
+    /**
+     * fetch offline sync details of user
+     *
+     * @param userId
+     */
+    public OfflineSyncLog fetchUserOfflineSyncDetails(Long userId);
+
+    /**
+     * <p>
+     *     This method used to retrieve the linked organization ids bsed on userId.
+     * </p>
+     *
+     * @param userId    user id.
+     * @return          linked organization ids.
+     */
+    List<Long> getOrganizationIdsBasedOnUserId(Long userId);
 }

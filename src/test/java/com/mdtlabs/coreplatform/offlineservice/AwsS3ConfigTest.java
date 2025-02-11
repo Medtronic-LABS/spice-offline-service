@@ -10,7 +10,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
-import software.amazon.awssdk.services.sqs.SqsAsyncClient;
 
 /**
  * <p>
@@ -21,7 +20,7 @@ import software.amazon.awssdk.services.sqs.SqsAsyncClient;
  */
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-public class AwsS3ConfigTest {
+class AwsS3ConfigTest {
 
     @InjectMocks
     AwsS3Config awsS3Config;

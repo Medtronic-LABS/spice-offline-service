@@ -25,4 +25,6 @@ public class AssessmentDetailsDTO {
     private PncChildDTO pncChild;
 
     private TbDTO tb;
+
+    private CBSDTO cbs;
 }

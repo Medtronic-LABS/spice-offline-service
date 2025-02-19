@@ -36,4 +36,5 @@ public class OfflineSyncResponseDTO implements Serializable {
 
     private Date lastSyncTime;
 
+    private List<CommunityProfileDTO> communityProfiles;
 }

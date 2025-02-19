@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
 import java.util.List;
 
+import com.mdtlabs.coreplatform.offlineservice.common.dto.CommunityProfileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -323,4 +324,41 @@ public interface SpiceServiceApiInterface {
                                                @RequestHeader("client") String client,
                                                @RequestBody RequestDTO request);
 
+    /**
+     * Create community profile
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param communityProfileDTO - CommunityProfileDTO Entity
+     * @return CommunityProfileDTO
+     * @throws FeignException
+     */
+    @PostMapping("/community-profile/create")
+    public CommunityProfileDTO createCommunityProfile(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody CommunityProfileDTO communityProfileDTO) throws FeignException;
+
+    /**
+     * Update community profile
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param communityProfileDTO - CommunityProfileDTO Entity
+     * @return CommunityProfileDTO
+     * @throws FeignException
+     */
+    @PostMapping("/community-profile/update")
+    public CommunityProfileDTO updateCommunityProfile(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody CommunityProfileDTO communityProfileDTO) throws FeignException;
+
+    /**
+     * Retrieve community profile list.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return CommunityProfileDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/community-profile/list")
+    List<CommunityProfileDTO> getCommunityProfileList(@RequestHeader("Authorization") String token,
+                                      @RequestHeader("client") String client,
+                                      @RequestBody RequestDTO requestDTO) throws FeignException;
 }

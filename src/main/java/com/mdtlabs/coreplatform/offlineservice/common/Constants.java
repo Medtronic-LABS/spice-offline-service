@@ -81,6 +81,10 @@ public class Constants {
     public static final String LAST_SYNC_DATE = "lastSyncDate";
     public static final String SPICE_USER_ID = "spiceUserId";
 
+    public static final String COMMUNITY_PROFILE = "CommunityProfile";
+    public static final String COMMUNITY_PROFILES = "communityProfiles";
+    public static final int EIGHT = 8;
+
     private Constants() {
 
     }

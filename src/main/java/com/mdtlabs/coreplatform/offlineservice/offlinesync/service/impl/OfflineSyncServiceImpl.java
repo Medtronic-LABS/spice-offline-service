@@ -26,10 +26,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.CommunityProfileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.modelmapper.ModelMapper;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpHeaders;
@@ -182,6 +182,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
             List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
             List<Map<String, Object>> householdMemberLinks = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINKS);
+            List<Map<String, Object>> communityProfiles = (List<Map<String, Object>>) request.get(Constants.COMMUNITY_PROFILES);
             if (Objects.nonNull(households)) {
                 offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
             }
@@ -194,6 +195,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
             if (Objects.nonNull(householdMemberLinks)) {
                 offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
+            }
+            if (Objects.nonNull(communityProfiles)) {
+                offlineSyncs.addAll(constructOfflineCommunityProfiles(communityProfiles, requestId, appVersion, deviceId));
             }
         }
         return offlineSyncRepository.saveAll(offlineSyncs);
@@ -240,6 +244,34 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
             offlineSync.setReferenceId((String) household.get(Constants.REFERENCE_ID));
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
+    }
+
+    /**
+     * Construct community profile request.
+     *
+     * @param communityProfiles - List of community profile DTO
+     * @param requestId  - Request ID
+     * @param appVersion - App version
+     * @param deviceId   - Device Id
+     * @return - offline Sync
+     */
+    private List<OfflineSync> constructOfflineCommunityProfiles(List<Map<String, Object>> communityProfiles,
+                                                            String requestId, String appVersion, String deviceId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        communityProfiles.forEach(communityProfile -> {
+            Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) communityProfile.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.COMMUNITY_PROFILE);
+            offlineSync.setRequestData(communityProfile);
+            offlineSync.setRequestTime(Date.from(modifiedDateInstant));
+            offlineSync.setRequestId(requestId);
+            offlineSync.setAppVersion(appVersion);
+            offlineSync.setDeviceId(deviceId);
+            offlineSync.setReferenceId((String) communityProfile.get(Constants.REFERENCE_ID));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -610,6 +642,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 break;
             case Constants.FOLLOW_UPS:
                 processFollowUpData(data, offlineSync);
+                break;
+            case Constants.COMMUNITY_PROFILE:
+                processCommunityProfileData(data, offlineSync);
                 break;
             default:
                 break;
@@ -1004,6 +1039,24 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * Process community profile data.
+     *
+     * @param data        - community profile data
+     * @param offlineSync - offline sync
+     */
+    private void processCommunityProfileData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        Logger.logInfo(StringUtil.concatString("Processing community profile - ", String.valueOf(offlineSync.getId()),
+                " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
+        CommunityProfileDTO communityProfile = objectMapper.readValue(data, CommunityProfileDTO.class);
+        String bearerToken = getAccessToken();
+        CommunityProfileDTO communityProfileResponse = Objects.isNull(communityProfile.getId()) ?
+                spiceServiceApiInterface.createCommunityProfile(bearerToken, Constants.CLIENT, communityProfile) :
+                spiceServiceApiInterface.updateCommunityProfile(bearerToken, Constants.CLIENT, communityProfile);
+        offlineSync.setStatus(Constants.SUCCESS);
+        offlineSync.setReferenceId(String.valueOf(communityProfileResponse.getId()));
+    }
+
+    /**
      * {@inheritDoc}
      */
     public void generateResponse(RequestDTO request) {
@@ -1156,7 +1209,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 }).get();
                  executor.shutdown();
             } else {
-                ExecutorService executor = Executors.newFixedThreadPool(Constants.SEVEN);
+                ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
                 CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                         client, request), executor);
                 CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
@@ -1170,11 +1223,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CompletableFuture<List<HouseholdMemberLinkDTO>> householdMemberLinks = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberLinkList(authToken,
                         client, request), executor);
                 CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
+                CompletableFuture<List<CommunityProfileDTO>> communityProfiles = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getCommunityProfileList(authToken,
+                        client, request), executor);
                 if (Boolean.TRUE.equals(isSmartAnc)) {
                     ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
                             client, request), executor);
                 }
-                CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults);
+                CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults, communityProfiles);
                 CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
                 allOf.thenRun(() -> {
                     try {
@@ -1184,6 +1239,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         offlineSyncResponse.setHouseholdMemberLinks(householdMemberLinks.get());
                         offlineSyncResponse.setFollowUps(followUps.get());
                         offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+                        offlineSyncResponse.setCommunityProfiles(communityProfiles.get());
                         if (Boolean.TRUE.equals(isSmartAnc)) {
                             offlineSyncResponse.setAncResults(finalAncResults.get());
                         }

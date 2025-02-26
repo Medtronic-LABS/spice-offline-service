@@ -1053,7 +1053,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 spiceServiceApiInterface.createCommunityProfile(bearerToken, Constants.CLIENT, communityProfile) :
                 spiceServiceApiInterface.updateCommunityProfile(bearerToken, Constants.CLIENT, communityProfile);
         offlineSync.setStatus(Constants.SUCCESS);
-        offlineSync.setReferenceId(String.valueOf(communityProfileResponse.getId()));
     }
 
     /**

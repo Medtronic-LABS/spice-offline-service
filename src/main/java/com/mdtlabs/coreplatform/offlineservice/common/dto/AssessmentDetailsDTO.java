@@ -18,7 +18,7 @@ public class AssessmentDetailsDTO {
 
     private AncDTO anc;
 
-    private FamilyPlanningDTO familyPlanningDTO;
+    private FamilyPlanningDTO familyPlanning;
 
     private PncMotherDTO pncMother;
 
@@ -29,4 +29,6 @@ public class AssessmentDetailsDTO {
     private TbDTO tb;
 
     private CBSDTO cbs;
+
+    private NCDDTO ncd;
 }

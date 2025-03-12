@@ -21,6 +21,9 @@ import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.OutBoundEmail;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.modelmapper.ModelMapper;
@@ -108,6 +111,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.smart-anc}")
     private Boolean isSmartAnc;
+
+    private ModelMapper modelMapper = new ModelMapper();
 
     public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
                                   OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
@@ -1238,4 +1243,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         return offlineSyncLogRepository.save(offlineSyncLog);
     }
 
+
+    @Override
+    public Boolean saveOfflineSyncLog(OfflineSyncLogDTO offlineSyncLogDTO) {
+        try {
+            offlineSyncLogRepository.save(modelMapper.map(offlineSyncLogDTO, OfflineSyncLog.class));
+            return true;
+        } catch (Exception exception) {
+            Logger.logError(exception);
+            return false;
+        }
+
+    }
 }

@@ -40,4 +40,6 @@ public class AssessmentDTO {
 
     private long updatedAt;
 
+    private Long peerSupervisorId;
+
 }

@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
@@ -23,6 +24,13 @@ public interface OfflineSyncService {
      * @param request - Offline sync DTO
      */
     public void createOfflineSync(Map<String, Object> request);
+
+    /**
+     * Save offline sync log
+     * @param offlineSyncLogDTO The DTO containing offline sync log details.
+     * @return {@code true} if the log was saved successfully, {@code false} otherwise.
+     */
+    public Boolean saveOfflineSyncLog(OfflineSyncLogDTO offlineSyncLogDTO);
 
     /**
      * Process request queue

@@ -14,6 +14,12 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
+import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -66,6 +72,17 @@ public class OfflineSyncController {
         this.offlineSyncService = offlineSyncService;
         this.objectMapper = objectMapper;
         this.adminServiceApiInterface =adminServiceApiInterface;
+    }
+
+    /**
+     * Handles HTTP POST requests to save an offline sync log.
+     *
+     * @param offlineSyncLogDTO The DTO containing offline sync log details.
+     * @return {@code true} if the log was saved successfully, {@code false} otherwise.
+     */
+    @PostMapping("/save")
+    public Boolean saveOfflineSyncLog(@RequestBody OfflineSyncLogDTO offlineSyncLogDTO) {
+        return offlineSyncService.saveOfflineSyncLog(offlineSyncLogDTO);
     }
 
     /**

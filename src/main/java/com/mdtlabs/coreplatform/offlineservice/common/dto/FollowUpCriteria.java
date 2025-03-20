@@ -36,6 +36,10 @@ public class FollowUpCriteria implements Serializable {
 
     private int unsuccessfulAttempts;
 
+    private int informedCallAttempts;
+
+    private int notInformedCallAttempts;
+
     private int followupAttempts;
 
     private int screeningFollowupRemainingDays;

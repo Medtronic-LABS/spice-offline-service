@@ -72,6 +72,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.TreatmentDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
@@ -1212,7 +1213,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 }).get();
                  executor.shutdown();
             } else {
-                ExecutorService executor = Executors.newFixedThreadPool(Constants.EIGHT);
+                if (Objects.isNull(request.getVillageIds()) || request.getVillageIds().isEmpty()) throw new ServicesException(1006);
+                ExecutorService executor = Executors.newFixedThreadPool(Constants.NINE);
                 CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                         client, request), executor);
                 CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
@@ -1228,14 +1230,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
                 CompletableFuture<List<CommunityProfileDTO>> communityProfiles = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getCommunityProfileList(authToken,
                         client, request), executor);
+                CompletableFuture<List<TreatmentDetailsDTO>> treatmentDetails = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getTreatmentDetails(authToken,
+                        client, request), executor);
+
                 if (Boolean.TRUE.equals(isSmartAnc)) {
                     ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
                             client, request), executor);
                 }
-                CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults, communityProfiles);
+                CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps, householdMemberLinks, followUpCriteria, ancResults, communityProfiles, treatmentDetails);
                 CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
                 allOf.thenRun(() -> {
                     try {
+
                         offlineSyncResponse.setHouseholds(households.get());
                         offlineSyncResponse.setMembers(members.get());
                         offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
@@ -1243,6 +1249,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         offlineSyncResponse.setFollowUps(followUps.get());
                         offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
                         offlineSyncResponse.setCommunityProfiles(communityProfiles.get());
+                        offlineSyncResponse.setTreatmentDetails(treatmentDetails.get());
                         if (Boolean.TRUE.equals(isSmartAnc)) {
                             offlineSyncResponse.setAncResults(finalAncResults.get());
                         }

@@ -62,7 +62,6 @@ public class Constants {
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
     public static final String SIGNATURE_FILE = "signatureFile";
-    public static final int SEVEN = 7;
     public static final String CREATE_METHOD = "Offline sync create";
     public static final String FETCH_METHOD = "Offline sync fetch";
     public static final String STATUS_METHOD = "Offline sync status";
@@ -83,7 +82,7 @@ public class Constants {
 
     public static final String COMMUNITY_PROFILE = "CommunityProfile";
     public static final String COMMUNITY_PROFILES = "communityProfiles";
-    public static final int EIGHT = 8;
+    public static final int NINE = 9;
 
     private Constants() {
 

@@ -20,7 +20,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
-
+import com.mdtlabs.coreplatform.offlineservice.common.dto.TreatmentDetailsDTO;
 
 /**
  * This API interface used to interact with FHIR mapper
@@ -361,4 +361,18 @@ public interface SpiceServiceApiInterface {
     List<CommunityProfileDTO> getCommunityProfileList(@RequestHeader("Authorization") String token,
                                       @RequestHeader("client") String client,
                                       @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Retrieve rx buddy treatment details list.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return TreatmentDetailsDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/patient/treatment-details")
+    List<TreatmentDetailsDTO> getTreatmentDetails(@RequestHeader("Authorization") String token,
+                                              @RequestHeader("client") String client,
+                                              @RequestBody RequestDTO requestDTO) throws FeignException;
 }

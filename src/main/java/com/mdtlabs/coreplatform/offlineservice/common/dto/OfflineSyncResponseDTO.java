@@ -39,4 +39,7 @@ public class OfflineSyncResponseDTO implements Serializable {
     private List<CommunityProfileDTO> communityProfiles;
 
     private List<TreatmentDetailsDTO> treatmentDetails;
+
+    private List<RxBuddyDTO> rxBuddies;
+
 }

@@ -21,6 +21,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.TreatmentDetailsDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.RxBuddyDTO;
 
 /**
  * This API interface used to interact with FHIR mapper
@@ -363,6 +364,30 @@ public interface SpiceServiceApiInterface {
                                       @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
+     * Create rx buddy
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param rxBuddyDTO - RxBuddyDTO Entity
+     * @return RxBuddyDTO
+     * @throws FeignException
+     */
+    @PostMapping("/rx-buddy/create")
+    public RxBuddyDTO createRxBuddy(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody RxBuddyDTO rxBuddyDTO) throws FeignException;
+
+    /**
+     * Update rx buddy
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param rxBuddyDTO - RxBuddyDTO Entity
+     * @return RxBuddyDTO
+     * @throws FeignException
+     */
+    @PostMapping("/rx-buddy/update-followup")
+    public RxBuddyDTO updateRxBuddyFollowUp(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody RxBuddyDTO rxBuddyDTO) throws FeignException;
+
+    /**
      * Retrieve rx buddy treatment details list.
      *
      * @param token      auth token
@@ -375,4 +400,18 @@ public interface SpiceServiceApiInterface {
     List<TreatmentDetailsDTO> getTreatmentDetails(@RequestHeader("Authorization") String token,
                                               @RequestHeader("client") String client,
                                               @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Retrieve rx buddy list.
+     *
+     * @param token    auth token
+     * @param client   auth client
+     * @param requestDTO Request DTO
+     * @return RxBuddyDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/rx-buddy/list")
+    List<RxBuddyDTO> getRxBuddyList(@RequestHeader("Authorization") String token,
+                                                      @RequestHeader("client") String client,
+                                                      @RequestBody RequestDTO requestDTO) throws FeignException;
 }

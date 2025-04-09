@@ -82,6 +82,9 @@ public class Constants {
 
     public static final String COMMUNITY_PROFILE = "CommunityProfile";
     public static final String COMMUNITY_PROFILES = "communityProfiles";
+
+    public static final String RX_BUDDY = "RxBuddy";
+    public static final String RX_BUDDIES = "rxBuddies";
     public static final int NINE = 9;
 
     private Constants() {

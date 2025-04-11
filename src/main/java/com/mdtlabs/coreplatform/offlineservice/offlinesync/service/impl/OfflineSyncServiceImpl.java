@@ -252,7 +252,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
-            offlineSync.setReferenceId((String) household.get(Constants.REFERENCE_ID));
+            offlineSync.setReferenceId(String.valueOf(household.get(Constants.REFERENCE_ID)));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -280,7 +280,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
-            offlineSync.setReferenceId((String) communityProfile.get(Constants.REFERENCE_ID));
+            offlineSync.setReferenceId(String.valueOf(communityProfile.get(Constants.REFERENCE_ID)));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -398,7 +398,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
-            offlineSync.setReferenceId((String) rxBuddy.get(Constants.REFERENCE_ID));
+            offlineSync.setReferenceId(String.valueOf(rxBuddy.get(Constants.REFERENCE_ID)));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -906,20 +906,21 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         RxBuddyDTO rxBuddy = objectMapper.readValue(data, RxBuddyDTO.class);
         String bearerToken = getAccessToken();
-        if (Objects.isNull(rxBuddy.getId())) processRxBuddy(rxBuddy, offlineSync, bearerToken);
-        else spiceServiceApiInterface.updateRxBuddyFollowUp(bearerToken, Constants.CLIENT, rxBuddy);
+        RxBuddyDTO rxBuddyResponse = Objects.isNull(rxBuddy.getId()) ? createRxBuddy(rxBuddy, offlineSync, bearerToken)
+                : spiceServiceApiInterface.updateRxBuddyFollowUp(bearerToken, Constants.CLIENT, rxBuddy);
         offlineSync.setStatus(Constants.SUCCESS);
-        offlineSync.setReferenceId(rxBuddy.getRegistry().getReferenceId());
+        offlineSync.setFhirId(String.valueOf(rxBuddyResponse.getId()));
+        offlineSync.setReferenceId(rxBuddy.getReferenceId());
     }
 
-    private void processRxBuddy(RxBuddyDTO rxBuddy, OfflineSync offlineSync, String bearerToken) {
+    private RxBuddyDTO createRxBuddy(RxBuddyDTO rxBuddy, OfflineSync offlineSync, String bearerToken) {
         if (Objects.nonNull(rxBuddy.getRegistry().getHouseholdMember())) {
             List<String> memberIds = processMultipleMembers(List.of(rxBuddy.getRegistry().getHouseholdMember()), offlineSync.getRequestId(),
                     offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
             rxBuddy.getRegistry().setHouseholdMemberId(memberIds.getFirst());
         }
         rxBuddy.setType(Objects.nonNull(rxBuddy.getRegistry().getRxBuddyDetails()) ? Constants.RX_BUDDY : Constants.HOUSEHOLD_MEMBER);
-        spiceServiceApiInterface.createRxBuddy(bearerToken, Constants.CLIENT, rxBuddy);
+        return spiceServiceApiInterface.createRxBuddy(bearerToken, Constants.CLIENT, rxBuddy);
     }
 
     /**
@@ -1125,6 +1126,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         CommunityProfileDTO communityProfileResponse = Objects.isNull(communityProfile.getId()) ?
                 spiceServiceApiInterface.createCommunityProfile(bearerToken, Constants.CLIENT, communityProfile) :
                 spiceServiceApiInterface.updateCommunityProfile(bearerToken, Constants.CLIENT, communityProfile);
+        offlineSync.setFhirId(communityProfileResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
     }
 

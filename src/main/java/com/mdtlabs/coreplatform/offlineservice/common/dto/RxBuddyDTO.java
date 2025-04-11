@@ -16,7 +16,6 @@ import lombok.Data;
 public class RxBuddyDTO {
 
     private Long id;
-    private ProvenanceDTO provenance;
     private String patientMemberId;
     private String patientId;
     private String villageId;
@@ -24,15 +23,17 @@ public class RxBuddyDTO {
     private String type;
     private RegistryDTO registry;
     private List<FollowUpDTO> followUps;
+    private String referenceId;
 
     @Data
     public static class RegistryDTO {
         private String relationShip;
+        private String otherRelationship;
+        private Long followUpId;
         private Boolean isMonitorSheetProvided;
         private String householdMemberId;
         private HouseholdMemberDTO householdMember;
         private RxBuddyDetailsDTO rxBuddyDetails;
-        private String referenceId;
         private Double latitude;
         private Double longitude;
         private ProvenanceDTO provenance;
@@ -48,7 +49,7 @@ public class RxBuddyDTO {
     @Data
     public static class FollowUpDTO {
         private Long id;
-        private Long rxBuddyId;
+        private Long followUpId;
         private List<Date> monitoringSheet;
         private Boolean isSymptomsGettingWorse;
         private Boolean hadReactionToYourMedications;

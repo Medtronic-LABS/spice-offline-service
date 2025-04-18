@@ -25,6 +25,7 @@ public class RxBuddyDTO {
     private List<FollowUpDTO> followUps;
     private String referenceId;
     private ProvenanceDTO provenance;
+    private Boolean isActive;
 
     @Data
     public static class RegistryDTO {

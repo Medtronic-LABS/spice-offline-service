@@ -76,4 +76,6 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Double longitude;
 
+    private Boolean hasTbContactTracing;
+
 }

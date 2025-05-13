@@ -406,6 +406,40 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * Constructs a list of {@link OfflineSync} objects for RxBuddy data synchronization.
+     * <p>
+     * Each {@link RxBuddyDTO} is transformed into an {@link OfflineSync} object,
+     * enriched with metadata such as request ID, app version, device ID, user ID,
+     * and the time the record was last modified. The result is used for offline sync.
+     *
+     * @param rxBuddies  List of RxBuddyDTO objects representing Rx buddy data
+     * @param requestId  Unique identifier for the synchronization request
+     * @param appVersion Version of the app sending the data
+     * @param deviceId   Identifier of the device making the request
+     * @param userId     ID of the user initiating the sync
+     * @return List of {@link OfflineSync} objects for offline processing
+     */
+    private List<OfflineSync> constructRxBuddyData(List<RxBuddyDTO> rxBuddies, String requestId,
+                                                   String appVersion, String deviceId, Long userId) {
+        List<OfflineSync> offlineSyncs = new ArrayList<>();
+        rxBuddies.forEach(rxBuddy -> {
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(Constants.RX_BUDDY);
+            offlineSync.setRequestData(objectMapper.convertValue(rxBuddy, new TypeReference<>() {
+            }));
+            offlineSync.setRequestTime(rxBuddy.getProvenance().getModifiedDate());
+            offlineSync.setRequestId(requestId);
+            offlineSync.setAppVersion(appVersion);
+            offlineSync.setDeviceId(deviceId);
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSync.setCreatedBy(userId);
+            offlineSync.setUpdatedBy(userId);
+            offlineSyncs.add(offlineSync);
+        });
+        return offlineSyncs;
+    }
+
+    /**
      * Construct householdMemberLinks request.
      *
      * @param householdMemberLinks - List of Household DTO
@@ -785,6 +819,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
                 }));
             }
+            if (Objects.nonNull(householdMember.getRxBuddies()) && !householdMember.getRxBuddies().isEmpty()) {
+                householdMember.getRxBuddies().forEach(rxBuddy -> {
+                    rxBuddy.setHouseholdId(householdMemberResponse.getHouseholdId());
+                    rxBuddy.getRegistry().setHouseholdMemberId(householdMemberResponse.getId());
+                });
+                processRxBuddies(householdMember.getRxBuddies(), offlineSync.getRequestId(),
+                        offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
+            }
             if (Boolean.FALSE.equals(householdMember.getIsActive())) {
                 spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
             }
@@ -906,21 +948,36 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         RxBuddyDTO rxBuddy = objectMapper.readValue(data, RxBuddyDTO.class);
         String bearerToken = getAccessToken();
-        RxBuddyDTO rxBuddyResponse = Objects.isNull(rxBuddy.getId()) ? createRxBuddy(rxBuddy, offlineSync, bearerToken)
+        rxBuddy.setType(Objects.nonNull(rxBuddy.getRegistry()) && Objects.nonNull(rxBuddy.getRegistry().getRxBuddyDetails())
+                ? Constants.RX_BUDDY : Constants.HOUSEHOLD_MEMBER);
+        RxBuddyDTO rxBuddyResponse = Objects.isNull(rxBuddy.getId()) ? spiceServiceApiInterface.createRxBuddy(bearerToken, Constants.CLIENT, rxBuddy)
                 : spiceServiceApiInterface.updateRxBuddyFollowUp(bearerToken, Constants.CLIENT, rxBuddy);
         offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setFhirId(String.valueOf(rxBuddyResponse.getId()));
         offlineSync.setReferenceId(rxBuddy.getReferenceId());
     }
 
-    private RxBuddyDTO createRxBuddy(RxBuddyDTO rxBuddy, OfflineSync offlineSync, String bearerToken) {
-        if (Objects.nonNull(rxBuddy.getRegistry().getHouseholdMember())) {
-            List<String> memberIds = processMultipleMembers(List.of(rxBuddy.getRegistry().getHouseholdMember()), offlineSync.getRequestId(),
-                    offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
-            rxBuddy.getRegistry().setHouseholdMemberId(memberIds.getFirst());
-        }
-        rxBuddy.setType(Objects.nonNull(rxBuddy.getRegistry().getRxBuddyDetails()) ? Constants.RX_BUDDY : Constants.HOUSEHOLD_MEMBER);
-        return spiceServiceApiInterface.createRxBuddy(bearerToken, Constants.CLIENT, rxBuddy);
+    /**
+     * Processes a list of RxBuddyDTOs by converting them to {@link OfflineSync} records,
+     * saving them to the repository, and invoking the processing logic on each one.
+     *
+     * @param rxBuddies  List of RxBuddyDTOs to process
+     * @param requestId  Unique identifier for this sync request
+     * @param appVersion Application version initiating the request
+     * @param deviceId   Unique identifier of the source device
+     * @param userId     ID of the user performing the sync
+     */
+    private void processRxBuddies(List<RxBuddyDTO> rxBuddies, String requestId,
+                                  String appVersion, String deviceId, Long userId) {
+        List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructRxBuddyData(rxBuddies, requestId, appVersion, deviceId, userId));
+        offlineSyncs.forEach(offlineSync -> {
+            try {
+                processRxBuddyData(objectMapper.writeValueAsString(offlineSync.getRequestData()), offlineSync);
+                offlineSyncRepository.save(offlineSync);
+            } catch (JsonProcessingException e) {
+                Logger.logError(e.getMessage());
+            }
+        });
     }
 
     /**
@@ -932,20 +989,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param deviceId         - Device Id
      * @param userId           - user ID
      */
-    private List<String> processMultipleMembers(List<HouseholdMemberDTO> householdMembers, String requestId,
+    private void processMultipleMembers(List<HouseholdMemberDTO> householdMembers, String requestId,
                                         String appVersion, String deviceId, Long userId) {
-        List<String> memberIds = new ArrayList<>();
         List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructMemberData(householdMembers, requestId, appVersion, deviceId, userId));
         offlineSyncs.forEach(offlineSync -> {
             try {
-                String memberId = processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.HOUSEHOLD_MEMBER, offlineSync);
+                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.HOUSEHOLD_MEMBER, offlineSync);
                 offlineSyncRepository.save(offlineSync);
-                memberIds.add(memberId);
             } catch (JsonProcessingException e) {
                 Logger.logError("Error while processing member request", e.getMessage());
             }
         });
-        return memberIds;
     }
 
     /**
@@ -1069,6 +1123,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             householdMember.setAssessments(null);
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
             }));
+        }
+        if (Objects.nonNull(householdMember.getRxBuddies()) && !householdMember.getRxBuddies().isEmpty()) {
+            householdMember.getRxBuddies().forEach(rxBuddy -> {
+                rxBuddy.setHouseholdId(householdMemberResponse.getHouseholdId());
+                rxBuddy.getRegistry().setHouseholdMemberId(householdMemberResponse.getId());
+            });
+            processRxBuddies(householdMember.getRxBuddies(), offlineSync.getRequestId(),
+                    offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
         }
         if (Boolean.FALSE.equals(householdMember.getIsActive())) {
             spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);

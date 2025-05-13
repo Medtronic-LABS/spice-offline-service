@@ -54,6 +54,8 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Boolean isChild;
 
+    private List<RxBuddyDTO> rxBuddies;
+
     private String motherPatientId;
 
     private String version;

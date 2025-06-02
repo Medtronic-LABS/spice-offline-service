@@ -17,4 +17,6 @@ public class ContactTracingDTO {
     private String sleepLocation;
 
     private Boolean hasPreviouslyTreatedForTB;
+
+    private String otherRelationshipIC;
 }

@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
 
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -19,6 +20,8 @@ public class CBSDTO {
     private String birth;
 
     private FollowUpDTO followUp;
+
+    private Date dateOfDelivery;
 
     private String otherNotifiableConditions;
 

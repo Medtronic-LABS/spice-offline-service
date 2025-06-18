@@ -1,45 +1,176 @@
-**Edit a file, create a new file, and clone from Bitbucket in under 2 minutes**
+# Offline Service
 
-When you're done, you can delete the content in this README and update the file with details for others getting started with your repository.
+## Overview
+The Offline Service is a critical microservice in the MDT Labs platform that handles data synchronization between offline and online modes. It manages data persistence, synchronization, and conflict resolution for mobile applications operating in areas with limited or no internet connectivity. The service ensures data consistency and integrity across the platform while providing robust offline capabilities.
 
-*We recommend that you open this README in another tab as you perform the tasks below. You can [watch our video](https://youtu.be/0ocf7u76WSo) for a full demo of all the steps in this tutorial. Open the video in a new tab to avoid leaving Bitbucket.*
+## Technologies Used
+- Java 21
+- Spring Boot 3.2.1
+- Spring Cloud 2023.0.0
+- Spring Cloud Stream
+- Spring Cloud AWS
+- PostgreSQL
+- Redis
+- AWS SQS
+- RabbitMQ
+- AWS S3
+- SpringDoc OpenAPI (Swagger)
+- JUnit 5
+- JaCoCo (Code Coverage)
+- Lombok
 
----
+## Prerequisites
+- Java 21 or higher
+- Maven 3.6.x or higher
+- PostgreSQL database
+- Redis server
+- AWS account with appropriate permissions
+- RabbitMQ server
+- Access to other microservices (auth-service, spice-service, etc.)
 
-## Edit a file
+## Project Structure
+```
+offline-service/
+├── src/
+│   ├── main/
+│   │   ├── java/
+│   │   │   └── com/mdtlabs/coreplatform/offlineservice/
+│   │   │       ├── apiinterface/     # API interfaces
+│   │   │       ├── common/           # Common utilities
+│   │   │       ├── consumer/         # Message consumers
+│   │   │       ├── helper/           # Helper classes
+│   │   │       ├── message/          # Message handling
+│   │   │       ├── offlinesync/      # Offline sync logic
+│   │   │       ├── producer/         # Message producers
+│   │   │       ├── AwsS3Config.java
+│   │   │       ├── AwsSqsConfig.java
+│   │   │       ├── FeignConfig.java
+│   │   │       ├── GzipDecompressingFilter.java
+│   │   │       ├── OfflineServiceMain.java
+│   │   │       └── SecurityConfiguration.java
+│   │   └── resources/
+│   │       ├── application.yml
+│   │       └── logback-spring.xml
+│   └── test/                         # Test cases
+└── pom.xml
+```
 
-You’ll start by editing this README file to learn how to edit a file in Bitbucket.
+## Setup & Build Instructions
 
-1. Click **Source** on the left side.
-2. Click the README.md link from the list of files.
-3. Click the **Edit** button.
-4. Delete the following text: *Delete this line to make a change to the README from Bitbucket.*
-5. After making your change, click **Commit** and then **Commit** again in the dialog. The commit page will open and you’ll see the change you just made.
-6. Go back to the **Source** page.
+1. Clone the repository
+2. Navigate to the offline-service directory
+3. Build the project:
+```bash
+mvn clean install
+```
 
----
+## Configuration
+The service requires the following environment variables:
 
-## Create a file
+### Database
+- DATABASE_URL
+- DATABASE_USERNAME
+- DATABASE_PASSWORD
 
-Next, you’ll add a new file to this repository.
+### Redis
+- REDIS_HOST
+- REDIS_PORT
 
-1. Click the **New file** button at the top of the **Source** page.
-2. Give the file a filename of **contributors.txt**.
-3. Enter your name in the empty file space.
-4. Click **Commit** and then **Commit** again in the dialog.
-5. Go back to the **Source** page.
+### AWS Configuration
+- AWS_ACCESS_KEY
+- AWS_SECRET_KEY
+- AWS_REGION
+- AWS_ENVIRONMENT
+- S3_BUCKET_NAME
+- CONSENT_FORM_BUCKET_FOLDER
+- SQS_REQUEST_QUEUE_URL
+- SQS_RESPONSE_QUEUE_URL
+- SQS_REQUEST_QUEUE_NAME
+- SQS_RESPONSE_QUEUE_NAME
 
-Before you move on, go ahead and explore the repository. You've already seen the **Source** page, but check out the **Commits**, **Branches**, and **Settings** pages.
+### RabbitMQ Configuration
+- RABBIT_MQ_HOST
+- RABBIT_MQ_PORT
+- RABBIT_MQ_USERNAME
+- RABBIT_MQ_PASSWORD
+- RABBIT_MQ_EXCHANGE_NAME
+- RABBIT_MQ_GROUP
+- RABBIT_PRODUCER_CHANNEL
+- RABBIT_CONSUMER_CHANNEL
 
----
+### Service URLs
+- AUTH_SERVICE
+- SPICE_SERVICE
+- CQL_SERVICE
+- ADMIN_SERVICE
 
-## Clone a repository
+### Other Configuration
+- IS_AWS_SQS_ENABLED
+- IS_RABBITMQ_SQS_ENABLED
+- SMART_ANC_ENABLED
+- JOB_USER_NAME
+- JOB_USER_PASSWORD
+- AUTH_TOKEN_TIME_LIMIT_IN_MINUTES
 
-Use these steps to clone from SourceTree, our client for using the repository command-line free. Cloning allows you to work on your files locally. If you don't yet have SourceTree, [download and install first](https://www.sourcetreeapp.com/). If you prefer to clone from the command line, see [Clone a repository](https://confluence.atlassian.com/x/4whODQ).
+## Integration Points
+- PostgreSQL database for data persistence
+- Redis for caching
+- AWS S3 for file storage
+- AWS SQS for message queuing
+- RabbitMQ for message queuing
+- Other microservices:
+  - Auth Service
+  - SPICE Service
+  - CQL Service
+  - Admin Service
 
-1. You’ll see the clone button under the **Source** heading. Click that button.
-2. Now click **Check out in SourceTree**. You may need to create a SourceTree account or log in.
-3. When you see the **Clone New** dialog in SourceTree, update the destination path and name if you’d like to and then click **Clone**.
-4. Open the directory you just created to see your repository’s files.
+## Message Queue Configuration
+The service supports both AWS SQS and RabbitMQ for message queuing:
 
-Now that you're more familiar with your Bitbucket repository, go ahead and add a new file locally. You can [push your change back to Bitbucket with SourceTree](https://confluence.atlassian.com/x/iqyBMg), or you can [add, commit,](https://confluence.atlassian.com/x/8QhODQ) and [push from the command line](https://confluence.atlassian.com/x/NQ0zDQ).
+### AWS SQS
+- Request and response queues
+- Configurable queue URLs and names
+- AWS credentials and region configuration
+
+### RabbitMQ
+- Producer and consumer channels
+- Exchange configuration
+- Queue groups
+- Connection settings
+
+## Testing
+The project uses JUnit 5 for testing and JaCoCo for code coverage.
+
+To run tests:
+```bash
+mvn test
+```
+
+To generate code coverage report:
+```bash
+mvn verify
+```
+
+## Security
+- JWT-based authentication
+- Spring Security integration
+- Role-based access control
+- AWS IAM integration
+- Secure file storage
+
+## Logging
+- Logback configuration for structured logging
+- Log rotation with max history of 30 days
+- Total size cap of 3GB
+- Separate console and file patterns
+- Log file location: ./log/SpiceApplicationLog.log
+
+## Contributing
+1. Follow the existing code style
+2. Write unit tests for new features
+3. Update documentation as needed
+4. Ensure all tests pass before submitting PR
+5. Maintain code coverage standards
+
+## License
+[Add appropriate license information]

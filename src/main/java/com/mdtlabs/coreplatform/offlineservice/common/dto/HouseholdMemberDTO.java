@@ -28,21 +28,14 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String phoneNumber;
 
-    private String phoneNumberCategory;
-
     private String patientId;
 
     private String gender;
 
-    private String initial;
-
-    private String signature;
 
     private String village;
 
     private String villageId;
-
-    private String householdHeadRelationship;
 
     private List<AssessmentDTO> assessments;
 
@@ -64,10 +57,10 @@ public class HouseholdMemberDTO implements Serializable {
 
     private ProvenanceDTO provenance;
 
-    private Boolean isPregnant;
-
     private Boolean isActive;
 
+
+    //to remove
     private Boolean assignHousehold;
 
     private String deceasedReason;
@@ -76,6 +69,19 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Double longitude;
 
-    private Boolean hasTbContactTracing;
+    /** Identity document type (e.g. national-id). Stored in FHIR RelatedPerson identifier. */
+    private String idType;
+
+    /** National/identity document number. Stored in FHIR RelatedPerson identifier. */
+    private String nationalId;
+
+    /** Whether this member is the household head. Stored in FHIR RelatedPerson identifier. */
+    private Boolean isHouseholdHead;
+
+    //to add
+     private String subVillageId;
+
+     //to add
+    private String subVillage;
 
 }

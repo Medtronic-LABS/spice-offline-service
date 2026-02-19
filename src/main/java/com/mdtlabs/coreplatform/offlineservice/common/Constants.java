@@ -87,6 +87,10 @@ public class Constants {
     public static final String RX_BUDDIES = "rxBuddies";
     public static final int NINE = 9;
 
+    public static final String SUMMARY = "summary";
+    public static final String REFERRAL_FACILITY_TYPE = "referralFacilityType";
+    public static final String REFERRED_SITE_ID = "referredSiteId";
+
     private Constants() {
 
     }

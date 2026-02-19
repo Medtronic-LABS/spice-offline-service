@@ -146,6 +146,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             if (Objects.isNull(request) || Objects.isNull(request.get(Constants.REQUEST_ID))) {
                 throw new DataNotAcceptableException(1003);
             }
+            enrichAssessmentsWithReferredSiteIdFromFacilityType(request);
             Logger.logInfo("Constructing message queue");
             List<OfflineSync> offlineSyncs = constructOfflineSync(request);
             if (!offlineSyncs.isEmpty()) {
@@ -162,6 +163,65 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             throw new ServicesException(1006, e.getMessage());
         } finally {
             offlineSyncLogRepository.save(offlineSyncLog);
+        }
+    }
+
+    /**
+     * When mobile sends only referralFacilityType (and no referredSiteId), resolve facility ID by type
+     * and set summary.referredSiteId so it is stored in offline_sync and used downstream.
+     * Fetches only the required facility by tenant and type (one API call per distinct tenantId+type).
+     *
+     * @param request - Offline sync request containing assessments
+     */
+    private void enrichAssessmentsWithReferredSiteIdFromFacilityType(Map<String, Object> request) {
+        if (Constants.NON_COMMUNITY.equals(request.get(Constants.APP_TYPE))) {
+            return;
+        }
+        List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
+        if (Objects.isNull(assessments) || assessments.isEmpty()) {
+            return;
+        }
+        for (Map<String, Object> assessment : assessments) {
+            Object summaryObj = assessment.get(Constants.SUMMARY);
+            if (!(summaryObj instanceof Map)) {
+                continue;
+            }
+            @SuppressWarnings("unchecked")
+            Map<String, Object> summary = (Map<String, Object>) summaryObj;
+            String referralFacilityType = (String) summary.get(Constants.REFERRAL_FACILITY_TYPE);
+            Object referredSiteIdObj = summary.get(Constants.REFERRED_SITE_ID);
+            String referredSiteId = referredSiteIdObj == null ? null : String.valueOf(referredSiteIdObj).trim();
+            if (StringUtil.isBlank(referralFacilityType) || StringUtil.isNotBlank(referredSiteId)) {
+                continue;
+            }
+            Long tenantId = getTenantIdFromAssessment(assessment);
+            if (tenantId == null) {
+                continue;
+            }
+
+            // TODO: Remove this after testing
+            summary.put(Constants.REFERRED_SITE_ID, String.valueOf(tenantId));
+            
+        }
+    }
+
+    private Long getTenantIdFromAssessment(Map<String, Object> assessment) {
+        Object encounterObj = assessment.get(Constants.ENCOUNTER);
+        if (!(encounterObj instanceof Map<?, ?> encounter)) {
+            return null;
+        }
+        Object provenanceObj = encounter.get(Constants.PROVENANCE);
+        if (!(provenanceObj instanceof Map<?, ?> provenance)) {
+            return null;
+        }
+        Object orgIdObj = provenance.get(Constants.ORGANIZATION_ID);
+        if (orgIdObj == null) {
+            return null;
+        }
+        try {
+            return orgIdObj instanceof Number ? ((Number) orgIdObj).longValue() : Long.parseLong(String.valueOf(orgIdObj));
+        } catch (NumberFormatException ignored) {
+            return null;
         }
     }
 

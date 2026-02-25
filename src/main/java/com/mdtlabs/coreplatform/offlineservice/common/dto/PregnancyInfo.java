@@ -37,4 +37,10 @@ public class PregnancyInfo implements Serializable {
 
     private Boolean isNeonateDeathRecordedByPHU;
 
+    private Integer gravida;
+
+    private Integer parity;
+
+    private Date ageOfLastChild;
+
 }

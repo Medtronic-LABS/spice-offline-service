@@ -78,10 +78,15 @@ public class HouseholdMemberDTO implements Serializable {
     /** Whether this member is the household head. Stored in FHIR RelatedPerson identifier. */
     private Boolean isHouseholdHead;
 
+    /** Disability status: "present" or "absent". Stored in FHIR RelatedPerson extension. */
+    private String disability;
+
+    /** Marital status: "married", "single", or "unmarried". Stored in FHIR RelatedPerson extension. */
+    private String maritalStatus;
+
     //to add
      private String subVillageId;
 
      //to add
     private String subVillage;
-
 }

@@ -54,7 +54,7 @@ public class TestDataProvider {
      */
     public static HouseholdDTO getHouseholdData() {
         HouseholdDTO householdDTO = new HouseholdDTO();
-        householdDTO.setHouseholdNo(TestConstants.ONE);
+        householdDTO.setHouseholdNo("1");
         householdDTO.setName(TestConstants.NAME);
         householdDTO.setReferenceId(TestConstants.ONE.toString());
         householdDTO.setHouseholdMembers(List.of(getHouseHoldMember()));
@@ -77,6 +77,8 @@ public class TestDataProvider {
        // householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         householdMemberDTO.setProvenance(getProvenance());
+        householdMemberDTO.setDisability("absent");
+        householdMemberDTO.setMaritalStatus("married");
         return householdMemberDTO;
     }
 

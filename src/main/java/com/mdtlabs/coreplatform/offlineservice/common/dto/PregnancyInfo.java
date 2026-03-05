@@ -43,4 +43,11 @@ public class PregnancyInfo implements Serializable {
 
     private Date ageOfLastChild;
 
+    // ANC pregnancy details (JSON strings for mobile)
+    private String previousPregnancyComplications;
+    private String pregnantWomanExistingIllness;
+    private String pregnantWomanOnTreatment;
+    private String highRiskPregnantWoman;
+    private String gapsInAnc;
+
 }

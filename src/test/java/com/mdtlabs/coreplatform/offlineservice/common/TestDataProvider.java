@@ -269,6 +269,7 @@ public class TestDataProvider {
         ProvenanceDTO provenanceDTO = new ProvenanceDTO();
         provenanceDTO.setModifiedDate(getFixedDate());
         provenanceDTO.setUserId(TestConstants.STRING_ONE);
+        provenanceDTO.setSpiceUserId(TestConstants.ONE);
         provenanceDTO.setOrganizationId(TestConstants.STRING_ONE);
         return provenanceDTO;
     }

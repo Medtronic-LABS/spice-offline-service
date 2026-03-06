@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.net.ConnectException;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,6 +27,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.CommunityProfileDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
@@ -158,9 +160,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncLog.setResponseData(responseMap);
         } catch (Exception e) {
             offlineSyncLog.setStatus(Constants.FAILED);
-            offlineSyncLog.setErrorMessage(e.getMessage());
+            Throwable cause = e;
+            while (cause.getCause() != null) {
+                cause = cause.getCause();
+            }
+            String errorDetail = cause.getMessage() != null ? cause.getMessage() : e.getMessage();
+            offlineSyncLog.setErrorMessage(errorDetail);
             Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
-            throw new ServicesException(1006, e.getMessage());
+            if (cause != e) {
+                Logger.logError("Root cause: " + cause.getClass().getSimpleName() + " - " + errorDetail);
+            }
+            // Use a clearer error when the message queue (RabbitMQ) is unreachable
+            boolean queueUnavailable = cause instanceof ConnectException
+                    || (errorDetail != null && errorDetail.contains("Connection refused"));
+            throw new ServicesException(queueUnavailable ? 1009 : 1006, errorDetail);
         } finally {
             offlineSyncLogRepository.save(offlineSyncLog);
         }
@@ -628,10 +641,15 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String groupId = Instant.now().toString();
         offlineSyncs.forEach(offlineSync -> {
             try {
-                String messageBody = objectMapper.writeValueAsString(offlineSync.getRequestData());
+                String payload = objectMapper.writeValueAsString(offlineSync.getRequestData());
                 Map<String, Object> headerParams = new HashMap<>();
                 headerParams.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
                 headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
+                ConsumerData consumerData = new ConsumerData();
+                consumerData.setPayload(payload);
+                consumerData.setHeaders(headerParams);
+                List<ConsumerData> consumerDataList = List.of(consumerData);
+                String messageBody = objectMapper.writeValueAsString(consumerDataList);
                 MessageHeaders messageHeaders = new MessageHeaders(headerParams);
                 Message<String> message = MessageBuilder
                         .withPayload(messageBody)
@@ -683,9 +701,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo("Push message to retry queue");
         Map<String, Object> messageAttributes = new HashMap<>();
         messageAttributes.put(Constants.FIELD_TRACE_ID, String.valueOf(headers.get(Constants.FIELD_TRACE_ID)));
-        producerService.sendMessage(data, Instant.now().toString(),
-                messageAttributes, requestQueueURL
-        );
+        messageAttributes.put(Constants.FIELD_MESSAGE_GROUP_ID, Instant.now().toString());
+        ConsumerData consumerData = new ConsumerData();
+        consumerData.setPayload(data);
+        consumerData.setHeaders(messageAttributes);
+        try {
+            String messageBody = objectMapper.writeValueAsString(List.of(consumerData));
+            producerService.sendMessage(messageBody, Instant.now().toString(),
+                    messageAttributes, requestQueueURL);
+        } catch (JsonProcessingException e) {
+            Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
+            throw new ServicesException(1004);
+        }
     }
 
     /**

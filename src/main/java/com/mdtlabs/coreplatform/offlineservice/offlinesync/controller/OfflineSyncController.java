@@ -358,7 +358,8 @@ public class OfflineSyncController {
             return Objects.isNull(UserContextHolder.getUserDto().getOrganizationIds()) ? new ArrayList<>() :
                     UserContextHolder.getUserDto().getOrganizationIds().stream().toList();
         } else {
-            return offlineSyncService.getOrganizationIdsBasedOnUserId(userId);
+            List<Long> ids = offlineSyncService.getOrganizationIdsBasedOnUserId(userId);
+            return ids != null ? ids : new ArrayList<>();
         }
     }
 }

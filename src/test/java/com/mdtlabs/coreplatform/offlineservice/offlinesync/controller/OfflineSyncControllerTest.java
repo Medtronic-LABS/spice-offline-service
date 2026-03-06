@@ -61,7 +61,8 @@ class OfflineSyncControllerTest {
     void createOfflineSync() {
         //given
         Map<String, Object> request = new HashMap<>();
-        request.put(Constants.HOUSEHOLDS, List.of(TestDataProvider.getHouseholdData()));
+        request.put(Constants.APP_TYPE, Constants.NON_COMMUNITY);
+        request.put(Constants.HOUSEHOLDS, List.of(TestDataProvider.convertToHashMap(TestDataProvider.getHouseholdData())));
 
         //when
         doNothing().when(offlineSyncService).createOfflineSync(request);

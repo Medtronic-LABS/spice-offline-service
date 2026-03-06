@@ -230,6 +230,7 @@ class OfflineSyncServiceImplTest {
         //when
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
         when(objectMapper.convertValue(any(FollowUpDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
 
@@ -374,6 +375,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -407,6 +409,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdMemberData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -442,6 +445,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedAssessmentData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then

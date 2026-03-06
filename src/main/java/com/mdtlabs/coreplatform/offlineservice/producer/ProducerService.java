@@ -51,7 +51,7 @@ public class ProducerService {
                     .copyHeaders(messageHeaders)
                     .build();
 
-            streamBridge.send(producerChannel, List.of(message));
+            streamBridge.send(producerChannel, message);
         }
     }
 
@@ -60,7 +60,13 @@ public class ProducerService {
 
         if (Boolean.TRUE.equals(isAwsSqsEnabled))
             sqsTemplate.sendMany(requestQueueURL, messageEntries);
-        if (Boolean.TRUE.equals(isRabbitMqSqsEnabled))
-            streamBridge.send(producerChannel, messageEntries);
+        if (Boolean.TRUE.equals(isRabbitMqSqsEnabled)) {
+            // Send each message individually; the RabbitMQ binder expects one message per send().
+            // Sending a List as payload causes MessageHandlingException and does not match consumer expectations.
+            // Trade-off: N sends instead of one; batch size is already capped (e.g. 10) upstream.
+            for (Message<String> message : messageEntries) {
+                streamBridge.send(producerChannel, message);
+            }
+        }
     }
 }

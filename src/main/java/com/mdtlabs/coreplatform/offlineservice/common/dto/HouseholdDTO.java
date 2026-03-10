@@ -23,6 +23,10 @@ public class HouseholdDTO implements Serializable {
 
     private Integer disabilityPersonsCount;
 
+    private String householdHeadOccupation;
+
+    private String otherOccupation;
+
     private String name;
 
     private String village;

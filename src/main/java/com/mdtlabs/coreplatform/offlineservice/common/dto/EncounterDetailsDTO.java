@@ -40,4 +40,7 @@ public class EncounterDetailsDTO {
 
     private int visitNumber;
 
+    /** Pregnancy episode ID from mobile; groups ANC, PNC, PW Profile, Pregnancy Outcome for same pregnancy. */
+    private String pregnancyEpisodeId;
+
 }

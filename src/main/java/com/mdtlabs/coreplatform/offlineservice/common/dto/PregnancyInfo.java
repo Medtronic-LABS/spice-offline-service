@@ -17,6 +17,15 @@ public class PregnancyInfo implements Serializable {
 
     private String householdMemberId;
 
+    /** Pregnancy episode ID; groups vitals for the same pregnancy. */
+    private String pregnancyEpisodeId;
+
+    /** Date of first encounter for this pregnancy episode. */
+    private Date startAt;
+
+    /** Date of last encounter for this pregnancy episode. */
+    private Date endAt;
+
     private Integer ancVisitNo;
 
     private Date lastMenstrualPeriod;
@@ -49,5 +58,10 @@ public class PregnancyInfo implements Serializable {
     private String pregnantWomanOnTreatment;
     private String highRiskPregnantWoman;
     private String gapsInAnc;
+
+    // Pregnancy Outcome details (from PREGNANCYOUTCOME assessment)
+    private String complicationsDuringDelivery;
+    private String typeOfAbortion;
+    private Long neonateHouseholdMemberLocalId;
 
 }

@@ -69,6 +69,7 @@ public class Constants {
     public static final String MESSAGE = "message";
     public static final String OFFLINE_CREATE_MESSAGE = "Offline Sync Created Successfully";
     public static final String PNC_MOTHER = "PNC_MOTHER";
+    public static final String PREGNANCYOUTCOME = "PREGNANCYOUTCOME";
     public static final String CHILDREN = "children";
     public static final String NON_COMMUNITY = "NON_COMMUNITY";
 

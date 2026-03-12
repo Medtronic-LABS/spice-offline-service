@@ -1570,7 +1570,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @return          linked organization ids.
      */
     public List<Long> getOrganizationIdsBasedOnUserId(Long userId) {
-        List<Long> organizationIds = null;
+        List<Long> organizationIds = new ArrayList<>();
         if (Objects.nonNull(userId)) {
             User user = userRepository.findByIdAndIsDeletedFalse(userId);
             Set<Organization> organizations = Objects.nonNull(user) ? user.getOrganizations() : null;

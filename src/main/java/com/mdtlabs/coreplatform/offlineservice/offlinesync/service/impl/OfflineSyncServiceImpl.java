@@ -66,6 +66,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
@@ -1373,6 +1374,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             throw new DataNotFoundException(1001);
         }
         return helperService.getFileFromS3(fileName);
+    }
+
+    @Override
+    public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request) {
+        String authToken = CommonUtil.getAuthToken();
+        String client = CommonUtil.getClient();
+        return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
     }
 
     /**

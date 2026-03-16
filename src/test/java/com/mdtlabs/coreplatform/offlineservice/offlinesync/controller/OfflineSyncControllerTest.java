@@ -6,6 +6,7 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
@@ -144,5 +145,23 @@ class OfflineSyncControllerTest {
         //then
         SuccessResponse<Boolean> actualResponse = offlineSyncController.uploadSignatures(provenanceRequest, signatureFiles);
         Assertions.assertEquals(HttpStatus.SC_OK, actualResponse.getStatusCode().value());
+    }
+
+    @Test
+    void getMemberAssessmentHistory() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of("1", "2"));
+        AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
+        item.setHouseholdMemberId("member-1");
+
+        //when
+        when(offlineSyncService.getMemberAssessmentHistory(requestDTO)).thenReturn(List.of(item));
+
+        //then
+        List<AssessmentHistoryItemDTO> response = offlineSyncController.getMemberAssessmentHistory(requestDTO);
+        Assertions.assertNotNull(response);
+        Assertions.assertFalse(response.isEmpty());
+        Assertions.assertEquals("member-1", response.get(0).getHouseholdMemberId());
     }
 }

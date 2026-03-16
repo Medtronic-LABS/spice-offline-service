@@ -18,6 +18,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.TreatmentDetailsDTO;
@@ -276,6 +277,20 @@ public interface SpiceServiceApiInterface {
     List<PregnancyInfo> getPregnancyInfoByVillages(@RequestHeader("Authorization") String token,
                                                    @RequestHeader("client") String client,
                                                    @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * Gets member assessment history for all members in the given villages.
+     *
+     * @param token     auth token
+     * @param client    auth client
+     * @param requestDTO request with villageIds, optional lastSyncTime, currentSyncTime
+     * @return flat list of assessment history items tagged with householdMemberId
+     * @throws FeignException
+     */
+    @PostMapping("/patient/member-assessment-history")
+    List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(@RequestHeader("Authorization") String token,
+                                                              @RequestHeader("client") String client,
+                                                              @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
      * Get MemberList to link with household

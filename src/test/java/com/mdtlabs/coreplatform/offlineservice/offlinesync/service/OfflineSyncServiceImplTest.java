@@ -17,6 +17,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -1534,6 +1535,29 @@ class OfflineSyncServiceImplTest {
         assertThrows(ServicesException.class, () ->
                 offlineSyncService.uploadSignatures(signatureFiles, provenance)
         );
+        commonUtil.close();
+    }
+
+    @Test
+    void getMemberAssessmentHistory() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of("1", "2"));
+        AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
+        item.setHouseholdMemberId("member-1");
+        commonUtil = mockStatic(CommonUtil.class);
+
+        //when
+        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+        when(spiceServiceApiInterface.getMemberAssessmentHistory(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                .thenReturn(List.of(item));
+
+        //then
+        List<AssessmentHistoryItemDTO> response = offlineSyncService.getMemberAssessmentHistory(requestDTO);
+        assertNotNull(response);
+        assertEquals(1, response.size());
+        assertEquals("member-1", response.get(0).getHouseholdMemberId());
         commonUtil.close();
     }
 

@@ -41,6 +41,7 @@ import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInter
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
@@ -156,6 +157,17 @@ public class OfflineSyncController {
         try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(response.getOutputStream())) {
             objectMapper.writeValue(gzipOutputStream, data);
         }
+    }
+
+    /**
+     * Gets member assessment history for all members in the given villages.
+     *
+     * @param request request with villageIds, optional lastSyncTime, currentSyncTime
+     * @return flat list of assessment history items tagged with householdMemberId
+     */
+    @PostMapping("/member-assessment-history")
+    public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(@RequestBody RequestDTO request) {
+        return offlineSyncService.getMemberAssessmentHistory(request);
     }
 
     /**

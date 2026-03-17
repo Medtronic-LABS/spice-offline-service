@@ -28,6 +28,12 @@ public class PregnancyInfo implements Serializable {
 
     private Integer ancVisitNo;
 
+    /** Latest weight for the episode (from last WEIGHT observation for this episode). */
+    private Double ancWeight;
+
+    /** Date of last ANC visit (effective date of last ANC_VISIT_NUMBER observation). */
+    private Date ancVisitDate;
+
     private Date lastMenstrualPeriod;
 
     private Date estimatedDeliveryDate;

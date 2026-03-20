@@ -20,7 +20,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -1560,7 +1559,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Map<String, Object> requestData = request instanceof Map
                 ? (Map<String, Object>) request
                 : objectMapper.convertValue(request, Map.class);
-        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
         offlineSyncLog.setRequestData(requestData);
         offlineSyncLog.setMethodName(methodName);
         offlineSyncLog.setSyncMode((String) requestData.get(Constants.SYNC_MODE));

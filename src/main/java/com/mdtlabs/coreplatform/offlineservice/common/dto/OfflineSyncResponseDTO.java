@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -12,6 +13,7 @@ import java.util.List;
  * @author Praveen created on Aprils 10, 2024
  */
 @Data
+@JsonInclude(JsonInclude.Include.NON_NULL)
 public class OfflineSyncResponseDTO implements Serializable {
 
     private List<HouseholdDTO> households;

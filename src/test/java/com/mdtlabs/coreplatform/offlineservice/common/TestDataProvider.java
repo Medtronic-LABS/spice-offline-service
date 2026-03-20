@@ -427,7 +427,7 @@ public class TestDataProvider {
         member.setHouseholdId(TestConstants.STRING_ONE);
         member.setHouseholdReferenceId(TestConstants.STRING_ONE);
         member.setPatientId(TestConstants.PATIENT_ID);
-        member.setVillageId(TestConstants.STRING_ONE);
+        member.setVillageId(TestConstants.ONE);
         member.setAssessments(List.of(getAssessmentData()));
         member.setProvenance(getProvenance());
 

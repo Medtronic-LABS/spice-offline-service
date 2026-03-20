@@ -35,7 +35,7 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String village;
 
-    private String villageId;
+    private Long villageId;
 
     private List<AssessmentDTO> assessments;
 
@@ -89,9 +89,13 @@ public class HouseholdMemberDTO implements Serializable {
     /** Local/offline guardian id when household not yet synced; resolved to guardianFhirId in batch sync. */
     private Long guardianId;
 
-    //to add
-     private String subVillageId;
+    private Long subVillageId;
 
-     //to add
     private String subVillage;
+
+    private Long createdAt;
+
+    private Long updatedAt;
+
+    private Long shasthyaShebikaId;
 }

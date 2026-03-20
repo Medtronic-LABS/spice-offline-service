@@ -64,5 +64,8 @@ public class HouseholdDTO implements Serializable {
     //to add
     private Long shasthyaShebikaId;
 
+    private Long createdAt;
+
+    private Long updatedAt;
 
 }

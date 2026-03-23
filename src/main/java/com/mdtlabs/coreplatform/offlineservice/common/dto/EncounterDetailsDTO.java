@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import java.util.Date;
+import java.util.List;
 
 import lombok.Data;
 
@@ -42,5 +43,8 @@ public class EncounterDetailsDTO {
 
     /** Pregnancy episode ID from mobile; groups ANC, PNC, PW Profile, Pregnancy Outcome for same pregnancy. */
     private String pregnancyEpisodeId;
+
+    /** Clinical labels from mobile; stored on Encounter as FHIR extensions. */
+    private List<String> customStatus;
 
 }

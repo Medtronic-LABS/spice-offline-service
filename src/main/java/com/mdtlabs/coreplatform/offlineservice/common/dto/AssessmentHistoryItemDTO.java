@@ -2,7 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import java.io.Serializable;
 import java.util.Date;
-import java.util.HashMap;
+import java.util.List;
 
 import lombok.Data;
 
@@ -13,6 +13,8 @@ import lombok.Data;
 @Data
 public class AssessmentHistoryItemDTO implements Serializable {
 
+    private static final long serialVersionUID = 1L;
+
     private String householdMemberId;
     private Date visitDate;
     private String serviceProvided;
@@ -21,5 +23,5 @@ public class AssessmentHistoryItemDTO implements Serializable {
     private String encounterId;
     private Date nextFollowUpDate;
     private boolean isLatestVisit;
-    private HashMap<String, Serializable> currentStatus;
+    private List<String> customStatus;
 }

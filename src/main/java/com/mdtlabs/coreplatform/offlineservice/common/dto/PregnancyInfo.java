@@ -56,6 +56,8 @@ public class PregnancyInfo implements Serializable {
 
     private Integer parity;
 
+    private Integer numberOfLivingChildren;
+
     private Date ageOfLastChild;
 
     // ANC pregnancy details (JSON strings for mobile)

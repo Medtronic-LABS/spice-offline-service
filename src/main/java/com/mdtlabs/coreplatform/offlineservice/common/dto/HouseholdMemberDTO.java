@@ -28,6 +28,9 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String phoneNumber;
 
+    /** Category of the phone number (e.g. PERSONAL, FAMILY_MEMBER, FRIEND). */
+    private String phoneNumberCategory;
+
     private String patientId;
 
     private String gender;

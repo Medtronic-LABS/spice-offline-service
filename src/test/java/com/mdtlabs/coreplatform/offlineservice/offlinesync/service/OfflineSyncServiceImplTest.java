@@ -1561,4 +1561,55 @@ class OfflineSyncServiceImplTest {
         commonUtil.close();
     }
 
+    @Test
+    void createOfflineSync_ConnectionRefusedMessage_ThrowsServicesException() {
+        //given – valid requestId; make the first repository save throw with "Connection refused" message
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+
+        OfflineSyncLog mockLog = new OfflineSyncLog();
+        mockLog.setStatus(Constants.IN_PROGRESS);
+
+        RuntimeException connectionRefusedEx = new RuntimeException("Connection refused: message queue server is down");
+
+        //when – first save (in try block) throws; second save (in finally block) returns normally
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class)))
+                .thenThrow(connectionRefusedEx)
+                .thenReturn(mockLog);
+
+        //then – "Connection refused" in message → queueUnavailable=true → ServicesException is thrown
+        assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
+    }
+
+    @Test
+    void createOfflineSync_ConnectExceptionAsRootCause_ThrowsServicesException() {
+        //given – wrap a ConnectException so root-cause traversal finds it
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+
+        OfflineSyncLog mockLog = new OfflineSyncLog();
+        mockLog.setStatus(Constants.IN_PROGRESS);
+
+        java.net.ConnectException connectEx = new java.net.ConnectException("Connection refused");
+        RuntimeException wrappedException = new RuntimeException("Queue publish error", connectEx);
+
+        //when – first save throws wrapped ConnectException; finally save returns normally
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class)))
+                .thenThrow(wrappedException)
+                .thenReturn(mockLog);
+
+        //then – ConnectException root cause → queueUnavailable=true → ServicesException(1009, ...) is thrown
+        assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
+    }
+
+    @Test
+    void getOrganizationIdsBasedOnUserId_NullUserId_ReturnsEmptyList() {
+        //when
+        List<Long> result = offlineSyncService.getOrganizationIdsBasedOnUserId(null);
+
+        //then – should return empty list (not null) after the fix
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+    }
+
 }

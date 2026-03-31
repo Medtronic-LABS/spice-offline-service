@@ -143,8 +143,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     public void createOfflineSync(Map<String, Object> request) {
-        OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.CREATE_METHOD);
+        OfflineSyncLog offlineSyncLog = null;
         try {
+            offlineSyncLog = logOfflineSync(request, Constants.CREATE_METHOD);
             if (Objects.isNull(request) || Objects.isNull(request.get(Constants.REQUEST_ID))) {
                 throw new DataNotAcceptableException(1003);
             }
@@ -159,24 +160,42 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncLog.setStatus(Constants.SUCCESS);
             offlineSyncLog.setResponseData(responseMap);
         } catch (Exception e) {
-            offlineSyncLog.setStatus(Constants.FAILED);
-            Throwable cause = e;
-            while (cause.getCause() != null) {
-                cause = cause.getCause();
-            }
-            String errorDetail = cause.getMessage() != null ? cause.getMessage() : e.getMessage();
-            offlineSyncLog.setErrorMessage(errorDetail);
-            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
-            if (cause != e) {
-                Logger.logError("Root cause: " + cause.getClass().getSimpleName() + " - " + errorDetail);
-            }
-            // Use a clearer error when the message queue (RabbitMQ) is unreachable
-            boolean queueUnavailable = cause instanceof ConnectException
-                    || (errorDetail != null && errorDetail.contains("Connection refused"));
-            throw new ServicesException(queueUnavailable ? 1009 : 1006, errorDetail);
+            handleSyncException(e, offlineSyncLog);
         } finally {
-            offlineSyncLogRepository.save(offlineSyncLog);
+            if (offlineSyncLog != null) {
+                offlineSyncLogRepository.save(offlineSyncLog);
+            }
         }
+    }
+
+    /**
+     * Handles exceptions thrown during offline sync creation.
+     * Marks the log as failed, resolves the root cause, logs the error,
+     * and re-throws a ServicesException with an appropriate error code.
+     *
+     * @param e              the exception that was thrown
+     * @param offlineSyncLog the sync log entry to update, may be null if logging itself failed
+     */
+    private void handleSyncException(Exception e, OfflineSyncLog offlineSyncLog) {
+        if (offlineSyncLog != null) {
+            offlineSyncLog.setStatus(Constants.FAILED);
+        }
+        Throwable cause = e;
+        while (cause.getCause() != null) {
+            cause = cause.getCause();
+        }
+        String errorDetail = cause.getMessage() != null ? cause.getMessage() : e.getMessage();
+        if (offlineSyncLog != null) {
+            offlineSyncLog.setErrorMessage(errorDetail);
+        }
+        Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+        if (cause != e) {
+            Logger.logError("Root cause: " + cause.getClass().getSimpleName() + " - " + errorDetail);
+        }
+        // Use a clearer error when the message queue (RabbitMQ) is unreachable
+        boolean queueUnavailable = cause instanceof ConnectException
+                || (errorDetail != null && errorDetail.contains("Connection refused"));
+        throw new ServicesException(queueUnavailable ? 1009 : 1006, errorDetail);
     }
 
     /**

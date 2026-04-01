@@ -1255,11 +1255,31 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo(StringUtil.concatString("Processing Assessment - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         AssessmentDTO assessment = objectMapper.readValue(data, AssessmentDTO.class);
+        alignAssessmentProvenanceWithVisitDate(assessment);
         String bearerToken = getAccessToken();
         AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
         offlineSync.setFhirId(assessmentResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setReferenceId(assessment.getReferenceId());
+    }
+
+    /**
+     * Ensure assessment provenance date reflects the original visit/assessment created date.
+     * This avoids treating sync time as visit date in downstream history/sync consumers.
+     *
+     * @param assessment - Assessment data being synced
+     */
+    private void alignAssessmentProvenanceWithVisitDate(AssessmentDTO assessment) {
+        if (Objects.isNull(assessment) || Objects.isNull(assessment.getEncounter())
+                || Objects.isNull(assessment.getEncounter().getProvenance())) {
+            return;
+        }
+        Date visitDate = Objects.nonNull(assessment.getEncounter().getStartTime())
+                ? assessment.getEncounter().getStartTime()
+                : assessment.getEncounter().getEndTime();
+        if (Objects.nonNull(visitDate)) {
+            assessment.getEncounter().getProvenance().setModifiedDate(visitDate);
+        }
     }
 
     /**

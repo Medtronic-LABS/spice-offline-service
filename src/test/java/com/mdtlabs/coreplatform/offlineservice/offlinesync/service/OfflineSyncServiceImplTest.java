@@ -44,6 +44,7 @@ import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import feign.FeignException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
@@ -811,10 +812,15 @@ class OfflineSyncServiceImplTest {
     void processAssessmentData() throws JsonProcessingException {
         //given
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
+        Date startTime = new Date();
+        Date initialModifiedDate = new Date(startTime.getTime() + 10_000L);
+        assessment.getEncounter().setStartTime(startTime);
+        assessment.getEncounter().setEndTime(new Date(startTime.getTime() + 20_000L));
+        assessment.getEncounter().setProvenance(TestDataProvider.getProvenance());
+        assessment.getEncounter().getProvenance().setModifiedDate(initialModifiedDate);
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
-        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String accessToken = TestConstants.ACCESS_TOKEN;
         String bearerToken = StringUtil.concatString(accessToken);
@@ -823,15 +829,48 @@ class OfflineSyncServiceImplTest {
         ResponseEntity<AssessmentDTO> response = new ResponseEntity<>(assessmentResponse, HttpStatus.OK);
 
         //when
-        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
-        when(spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment)).thenReturn(response);
+        when(spiceServiceApiInterface.createAssessment(eq(bearerToken), eq(Constants.CLIENT), any(AssessmentDTO.class))).thenReturn(response);
 
         //then
-        offlineSyncService.processRequestQueue(serializedAssessmentData, messageHeaders);
-        verify(offlineSyncRepository, atLeastOnce()).save(any());
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processAssessmentData", serializedAssessmentData, offlineSync);
+        ArgumentCaptor<AssessmentDTO> assessmentCaptor = ArgumentCaptor.forClass(AssessmentDTO.class);
+        verify(spiceServiceApiInterface).createAssessment(eq(bearerToken), eq(Constants.CLIENT), assessmentCaptor.capture());
+        assertEquals(startTime, assessmentCaptor.getValue().getEncounter().getProvenance().getModifiedDate());
+    }
+
+    @Test
+    void processAssessmentDataUsesEndTimeWhenStartTimeIsNull() throws JsonProcessingException {
+        //given
+        AssessmentDTO assessment = TestDataProvider.getAssessmentData();
+        Date endTime = new Date();
+        assessment.getEncounter().setStartTime(null);
+        assessment.getEncounter().setEndTime(endTime);
+        assessment.getEncounter().setProvenance(TestDataProvider.getProvenance());
+        assessment.getEncounter().getProvenance().setModifiedDate(new Date(endTime.getTime() + 10_000L));
+        String serializedAssessmentData = TestDataProvider.serializeData(assessment);
+        Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        AssessmentDTO assessmentResponse = TestDataProvider.getAssessmentData();
+        assessmentResponse.setId(TestConstants.FHIR_ID);
+        ResponseEntity<AssessmentDTO> response = new ResponseEntity<>(assessmentResponse, HttpStatus.OK);
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
+        when(spiceServiceApiInterface.createAssessment(eq(bearerToken), eq(Constants.CLIENT), any(AssessmentDTO.class))).thenReturn(response);
+
+        //then
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processAssessmentData", serializedAssessmentData, offlineSync);
+        ArgumentCaptor<AssessmentDTO> assessmentCaptor = ArgumentCaptor.forClass(AssessmentDTO.class);
+        verify(spiceServiceApiInterface).createAssessment(eq(bearerToken), eq(Constants.CLIENT), assessmentCaptor.capture());
+        assertEquals(endTime, assessmentCaptor.getValue().getEncounter().getProvenance().getModifiedDate());
     }
 
     @Test

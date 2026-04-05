@@ -19,6 +19,7 @@ import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
@@ -45,6 +46,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemD
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ReferenceIdsRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
@@ -168,6 +170,17 @@ public class OfflineSyncController {
     @PostMapping("/member-assessment-history")
     public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(@RequestBody RequestDTO request) {
         return offlineSyncService.getMemberAssessmentHistory(request);
+    }
+
+    /**
+     * Get household and member IDs by household member reference IDs.
+     *
+     * @param request request containing household member reference IDs
+     * @return household/member mapping data
+     */
+    @PostMapping("/get-hh-data-by-referenceIds")
+    public List<HouseholdMemberReferenceDataDTO> getHhDataByReferenceIds(@RequestBody ReferenceIdsRequestDTO request) {
+        return offlineSyncService.getHhDataByReferenceIds(request.getReferenceIds());
     }
 
     /**

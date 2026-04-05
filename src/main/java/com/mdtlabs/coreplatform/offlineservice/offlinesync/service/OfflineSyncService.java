@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
@@ -87,6 +88,14 @@ public interface OfflineSyncService {
      * @return flat list of assessment history items tagged with householdMemberId
      */
     List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request);
+
+    /**
+     * Fetch household/member mapping details by household member reference IDs.
+     *
+     * @param referenceIds household member reference IDs
+     * @return mapping response rows preserving request order
+     */
+    List<HouseholdMemberReferenceDataDTO> getHhDataByReferenceIds(List<String> referenceIds);
 
     /**
      * Upload the signature files to the S3 bucket.

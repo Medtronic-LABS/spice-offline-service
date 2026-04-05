@@ -7,7 +7,9 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ReferenceIdsRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
@@ -36,6 +38,7 @@ import java.util.concurrent.ExecutionException;
 
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -163,5 +166,84 @@ class OfflineSyncControllerTest {
         Assertions.assertNotNull(response);
         Assertions.assertFalse(response.isEmpty());
         Assertions.assertEquals("member-1", response.get(0).getHouseholdMemberId());
+    }
+
+    @Test
+    void getHhDataByReferenceIds() {
+        //given
+        ReferenceIdsRequestDTO request = new ReferenceIdsRequestDTO();
+        request.setReferenceIds(List.of("HM-REF-1001", "HM-REF-1002"));
+        HouseholdMemberReferenceDataDTO row = new HouseholdMemberReferenceDataDTO();
+        row.setReferenceId("HM-REF-1001");
+        row.setHouseholdReferenceId("HH-REF-9001");
+        row.setMemberId("member-fhir-1");
+        row.setHouseholdId("household-fhir-1");
+
+        //when
+        when(offlineSyncService.getHhDataByReferenceIds(request.getReferenceIds())).thenReturn(List.of(row));
+
+        //then
+        List<HouseholdMemberReferenceDataDTO> response = offlineSyncController.getHhDataByReferenceIds(request);
+        Assertions.assertNotNull(response);
+        Assertions.assertFalse(response.isEmpty());
+        Assertions.assertEquals("HM-REF-1001", response.get(0).getReferenceId());
+        verify(offlineSyncService, times(1)).getHhDataByReferenceIds(List.of("HM-REF-1001", "HM-REF-1002"));
+    }
+
+    @Test
+    void getHhDataByReferenceIdsReturnsHouseholdOnlyShape() {
+        ReferenceIdsRequestDTO request = new ReferenceIdsRequestDTO();
+        request.setReferenceIds(List.of("HH-REF-9001"));
+        HouseholdMemberReferenceDataDTO row = new HouseholdMemberReferenceDataDTO();
+        row.setReferenceId("HH-REF-9001");
+        row.setHouseholdReferenceId("HH-REF-9001");
+        row.setMemberId(null);
+        row.setHouseholdId("fhir-household-456");
+
+        when(offlineSyncService.getHhDataByReferenceIds(request.getReferenceIds())).thenReturn(List.of(row));
+
+        List<HouseholdMemberReferenceDataDTO> response = offlineSyncController.getHhDataByReferenceIds(request);
+
+        Assertions.assertEquals(1, response.size());
+        Assertions.assertEquals("HH-REF-9001", response.get(0).getReferenceId());
+        Assertions.assertEquals("HH-REF-9001", response.get(0).getHouseholdReferenceId());
+        Assertions.assertNull(response.get(0).getMemberId());
+        Assertions.assertEquals("fhir-household-456", response.get(0).getHouseholdId());
+        verify(offlineSyncService, times(1)).getHhDataByReferenceIds(List.of("HH-REF-9001"));
+    }
+
+    @Test
+    void getHhDataByReferenceIdsMixedValidAndUnknownPreservesOrder() {
+        ReferenceIdsRequestDTO request = new ReferenceIdsRequestDTO();
+        request.setReferenceIds(List.of("HM-OK", "UNKNOWN-ID", "HH-OK"));
+
+        HouseholdMemberReferenceDataDTO member = new HouseholdMemberReferenceDataDTO();
+        member.setReferenceId("HM-OK");
+        member.setHouseholdReferenceId("HH-X");
+        member.setMemberId("m-x");
+        member.setHouseholdId("h-x");
+
+        HouseholdMemberReferenceDataDTO missing = new HouseholdMemberReferenceDataDTO();
+        missing.setReferenceId("UNKNOWN-ID");
+        missing.setHouseholdReferenceId(null);
+        missing.setMemberId(null);
+        missing.setHouseholdId(null);
+
+        HouseholdMemberReferenceDataDTO household = new HouseholdMemberReferenceDataDTO();
+        household.setReferenceId("HH-OK");
+        household.setHouseholdReferenceId("HH-OK");
+        household.setMemberId(null);
+        household.setHouseholdId("h-y");
+
+        when(offlineSyncService.getHhDataByReferenceIds(request.getReferenceIds()))
+                .thenReturn(List.of(member, missing, household));
+
+        List<HouseholdMemberReferenceDataDTO> response = offlineSyncController.getHhDataByReferenceIds(request);
+
+        Assertions.assertEquals(3, response.size());
+        Assertions.assertNull(response.get(1).getMemberId());
+        Assertions.assertNull(response.get(1).getHouseholdId());
+        verify(offlineSyncService, times(1)).getHhDataByReferenceIds(
+                List.of("HM-OK", "UNKNOWN-ID", "HH-OK"));
     }
 }

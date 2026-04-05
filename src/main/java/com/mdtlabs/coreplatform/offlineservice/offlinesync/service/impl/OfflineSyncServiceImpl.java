@@ -60,6 +60,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
@@ -81,6 +82,7 @@ import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
@@ -1419,6 +1421,33 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String authToken = CommonUtil.getAuthToken();
         String client = CommonUtil.getClient();
         return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
+    }
+
+    @Override
+    public List<HouseholdMemberReferenceDataDTO> getHhDataByReferenceIds(List<String> referenceIds) {
+        if (Objects.isNull(referenceIds) || referenceIds.isEmpty()) {
+            throw new DataNotAcceptableException(1003);
+        }
+
+        List<String> normalizedReferenceIds = referenceIds.stream()
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .toList();
+        if (normalizedReferenceIds.isEmpty()) {
+            throw new DataNotAcceptableException(1003);
+        }
+
+        List<HouseholdMemberReferenceDataProjection> projections = offlineSyncRepository
+                .getHhDataByReferenceIds(String.join(",", normalizedReferenceIds));
+
+        return projections.stream().map(projection -> {
+            HouseholdMemberReferenceDataDTO dto = new HouseholdMemberReferenceDataDTO();
+            dto.setReferenceId(projection.getReferenceId());
+            dto.setHouseholdReferenceId(projection.getHouseholdReferenceId());
+            dto.setMemberId(projection.getMemberId());
+            dto.setHouseholdId(projection.getHouseholdId());
+            return dto;
+        }).toList();
     }
 
     /**

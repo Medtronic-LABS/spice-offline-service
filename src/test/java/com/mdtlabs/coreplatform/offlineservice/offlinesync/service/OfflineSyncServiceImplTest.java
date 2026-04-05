@@ -22,6 +22,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
@@ -39,6 +40,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import feign.FeignException;
@@ -1649,6 +1651,289 @@ class OfflineSyncServiceImplTest {
         //then – should return empty list (not null) after the fix
         assertNotNull(result);
         assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void getHhDataByReferenceIdsWithInvalidInput() {
+        assertThrows(DataNotAcceptableException.class, () -> offlineSyncService.getHhDataByReferenceIds(null));
+
+        List<String> emptyReferenceIds = List.of();
+        assertThrows(DataNotAcceptableException.class,
+                () -> offlineSyncService.getHhDataByReferenceIds(emptyReferenceIds));
+
+        List<String> blankOnlyReferenceIds = List.of("   ");
+        assertThrows(DataNotAcceptableException.class,
+                () -> offlineSyncService.getHhDataByReferenceIds(blankOnlyReferenceIds));
+    }
+
+    @Test
+    void getHhDataByReferenceIdsReturnsMappedResponse() {
+        //given
+        String expectedInput = "HM-REF-1001,HM-REF-1002";
+        HouseholdMemberReferenceDataProjection rowOne = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HM-REF-1001";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-REF-9001";
+            }
+
+            @Override
+            public String getMemberId() {
+                return "member-fhir-1";
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "household-fhir-1";
+            }
+        };
+        HouseholdMemberReferenceDataProjection rowTwo = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HM-REF-1002";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-REF-9002";
+            }
+
+            @Override
+            public String getMemberId() {
+                return "member-fhir-2";
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "household-fhir-2";
+            }
+        };
+        when(offlineSyncRepository.getHhDataByReferenceIds(expectedInput)).thenReturn(List.of(rowOne, rowTwo));
+
+        //when
+        List<HouseholdMemberReferenceDataDTO> response = offlineSyncService.getHhDataByReferenceIds(
+                List.of(" HM-REF-1001 ", "HM-REF-1002"));
+
+        //then
+        assertEquals(2, response.size());
+        assertEquals("HM-REF-1001", response.get(0).getReferenceId());
+        assertEquals("HH-REF-9001", response.get(0).getHouseholdReferenceId());
+        assertEquals("member-fhir-1", response.get(0).getMemberId());
+        assertEquals("household-fhir-1", response.get(0).getHouseholdId());
+        assertEquals("HM-REF-1002", response.get(1).getReferenceId());
+        assertEquals("HH-REF-9002", response.get(1).getHouseholdReferenceId());
+        assertEquals("member-fhir-2", response.get(1).getMemberId());
+        assertEquals("household-fhir-2", response.get(1).getHouseholdId());
+        verify(offlineSyncRepository, times(1)).getHhDataByReferenceIds(expectedInput);
+    }
+
+    @Test
+    void getHhDataByReferenceIdsMapsHouseholdReferenceIdOnlyRow() {
+        String expectedInput = "HH-REF-ONLY-1";
+        HouseholdMemberReferenceDataProjection householdRow = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HH-REF-ONLY-1";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-REF-ONLY-1";
+            }
+
+            @Override
+            public String getMemberId() {
+                return null;
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "household-fhir-only";
+            }
+        };
+        when(offlineSyncRepository.getHhDataByReferenceIds(expectedInput)).thenReturn(List.of(householdRow));
+
+        List<HouseholdMemberReferenceDataDTO> response = offlineSyncService.getHhDataByReferenceIds(
+                List.of("HH-REF-ONLY-1"));
+
+        assertEquals(1, response.size());
+        assertEquals("HH-REF-ONLY-1", response.get(0).getReferenceId());
+        assertEquals("HH-REF-ONLY-1", response.get(0).getHouseholdReferenceId());
+        assertNull(response.get(0).getMemberId());
+        assertEquals("household-fhir-only", response.get(0).getHouseholdId());
+        verify(offlineSyncRepository, times(1)).getHhDataByReferenceIds(expectedInput);
+    }
+
+    @Test
+    void getHhDataByReferenceIdsPassesCommaSeparatedIdsPreservingOrder() {
+        String expectedInput = "HM-REF-A,HH-REF-B,HM-REF-C";
+        HouseholdMemberReferenceDataProjection rowA = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HM-REF-A";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-1";
+            }
+
+            @Override
+            public String getMemberId() {
+                return "m-a";
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "h-1";
+            }
+        };
+        HouseholdMemberReferenceDataProjection rowB = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HH-REF-B";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-REF-B";
+            }
+
+            @Override
+            public String getMemberId() {
+                return null;
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "h-b";
+            }
+        };
+        HouseholdMemberReferenceDataProjection rowC = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HM-REF-C";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-2";
+            }
+
+            @Override
+            public String getMemberId() {
+                return "m-c";
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "h-2";
+            }
+        };
+        when(offlineSyncRepository.getHhDataByReferenceIds(expectedInput)).thenReturn(List.of(rowA, rowB, rowC));
+
+        offlineSyncService.getHhDataByReferenceIds(List.of("HM-REF-A", "HH-REF-B", "HM-REF-C"));
+
+        verify(offlineSyncRepository, times(1)).getHhDataByReferenceIds(expectedInput);
+    }
+
+    /**
+     * Native query returns one row per input id (LATERAL lookups); unknown ids yield referenceId only with nulls
+     * elsewhere — same shape the app must map without error.
+     */
+    @Test
+    void getHhDataByReferenceIdsMapsUnknownIdsToNullFieldsPreservingOrder() {
+        String expectedInput = "HM-VALID,DOES-NOT-EXIST,HH-VALID";
+        HouseholdMemberReferenceDataProjection memberRow = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HM-VALID";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-FROM-MEMBER";
+            }
+
+            @Override
+            public String getMemberId() {
+                return "m-1";
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "h-1";
+            }
+        };
+        HouseholdMemberReferenceDataProjection unknownRow = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "DOES-NOT-EXIST";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return null;
+            }
+
+            @Override
+            public String getMemberId() {
+                return null;
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return null;
+            }
+        };
+        HouseholdMemberReferenceDataProjection householdRow = new HouseholdMemberReferenceDataProjection() {
+            @Override
+            public String getReferenceId() {
+                return "HH-VALID";
+            }
+
+            @Override
+            public String getHouseholdReferenceId() {
+                return "HH-VALID";
+            }
+
+            @Override
+            public String getMemberId() {
+                return null;
+            }
+
+            @Override
+            public String getHouseholdId() {
+                return "h-hh";
+            }
+        };
+        when(offlineSyncRepository.getHhDataByReferenceIds(expectedInput))
+                .thenReturn(List.of(memberRow, unknownRow, householdRow));
+
+        List<HouseholdMemberReferenceDataDTO> response = offlineSyncService.getHhDataByReferenceIds(
+                List.of("HM-VALID", "DOES-NOT-EXIST", "HH-VALID"));
+
+        assertEquals(3, response.size());
+        assertEquals("HM-VALID", response.get(0).getReferenceId());
+        assertEquals("HH-FROM-MEMBER", response.get(0).getHouseholdReferenceId());
+        assertEquals("m-1", response.get(0).getMemberId());
+        assertEquals("h-1", response.get(0).getHouseholdId());
+
+        assertEquals("DOES-NOT-EXIST", response.get(1).getReferenceId());
+        assertNull(response.get(1).getHouseholdReferenceId());
+        assertNull(response.get(1).getMemberId());
+        assertNull(response.get(1).getHouseholdId());
+
+        assertEquals("HH-VALID", response.get(2).getReferenceId());
+        assertEquals("HH-VALID", response.get(2).getHouseholdReferenceId());
+        assertNull(response.get(2).getMemberId());
+        assertEquals("h-hh", response.get(2).getHouseholdId());
+
+        verify(offlineSyncRepository, times(1)).getHhDataByReferenceIds(expectedInput);
     }
 
 }

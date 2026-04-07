@@ -56,5 +56,7 @@ public class GlucoseLogDTO {
 
     private Double glucose;
 
+    private String medicationFrequencyBg;
+
 }
 

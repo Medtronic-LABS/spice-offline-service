@@ -62,6 +62,8 @@ public class BpLogDTO {
 
     private ProvenanceDTO provenance;
 
+    private String medicationFrequencyBp;
+
 }
 
  

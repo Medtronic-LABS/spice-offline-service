@@ -1266,8 +1266,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * Ensure assessment provenance date reflects the original visit/assessment created date.
-     * This avoids treating sync time as visit date in downstream history/sync consumers.
+     * Align encounter.startTime with the assessment date so that the FHIR Encounter period.start
+     * (and therefore visitDate returned by /member-assessment-history) equals the assessment date
+     * the mobile considers authoritative: encounter.provenance.modifiedDate.
+     *
+     * <p>The mobile sends the actual assessment date in provenance.modifiedDate, while
+     * encounter.startTime may reflect when the form was opened rather than when the assessment
+     * was recorded. Overwriting startTime with modifiedDate ensures period.start == assessmentDate.
+     * Falls back to encounter.startTime or endTime when modifiedDate is absent.</p>
      *
      * @param assessment - Assessment data being synced
      */
@@ -1276,11 +1282,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 || Objects.isNull(assessment.getEncounter().getProvenance())) {
             return;
         }
-        Date visitDate = Objects.nonNull(assessment.getEncounter().getStartTime())
-                ? assessment.getEncounter().getStartTime()
-                : assessment.getEncounter().getEndTime();
-        if (Objects.nonNull(visitDate)) {
-            assessment.getEncounter().getProvenance().setModifiedDate(visitDate);
+        Date assessmentDate = assessment.getEncounter().getProvenance().getModifiedDate();
+        if (Objects.isNull(assessmentDate)) {
+            assessmentDate = Objects.nonNull(assessment.getEncounter().getStartTime())
+                    ? assessment.getEncounter().getStartTime()
+                    : assessment.getEncounter().getEndTime();
+        }
+        if (Objects.nonNull(assessmentDate)) {
+            assessment.getEncounter().setStartTime(assessmentDate);
         }
     }
 

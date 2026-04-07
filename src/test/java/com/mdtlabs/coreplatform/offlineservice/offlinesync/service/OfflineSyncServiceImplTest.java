@@ -840,7 +840,7 @@ class OfflineSyncServiceImplTest {
         ReflectionTestUtils.invokeMethod(offlineSyncService, "processAssessmentData", serializedAssessmentData, offlineSync);
         ArgumentCaptor<AssessmentDTO> assessmentCaptor = ArgumentCaptor.forClass(AssessmentDTO.class);
         verify(spiceServiceApiInterface).createAssessment(eq(bearerToken), eq(Constants.CLIENT), assessmentCaptor.capture());
-        assertEquals(startTime, assessmentCaptor.getValue().getEncounter().getProvenance().getModifiedDate());
+        assertEquals(initialModifiedDate, assessmentCaptor.getValue().getEncounter().getProvenance().getModifiedDate());
     }
 
     @Test
@@ -851,7 +851,8 @@ class OfflineSyncServiceImplTest {
         assessment.getEncounter().setStartTime(null);
         assessment.getEncounter().setEndTime(endTime);
         assessment.getEncounter().setProvenance(TestDataProvider.getProvenance());
-        assessment.getEncounter().getProvenance().setModifiedDate(new Date(endTime.getTime() + 10_000L));
+        Date modifiedDate = new Date(endTime.getTime() + 10_000L);
+        assessment.getEncounter().getProvenance().setModifiedDate(modifiedDate);
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
@@ -872,7 +873,7 @@ class OfflineSyncServiceImplTest {
         ReflectionTestUtils.invokeMethod(offlineSyncService, "processAssessmentData", serializedAssessmentData, offlineSync);
         ArgumentCaptor<AssessmentDTO> assessmentCaptor = ArgumentCaptor.forClass(AssessmentDTO.class);
         verify(spiceServiceApiInterface).createAssessment(eq(bearerToken), eq(Constants.CLIENT), assessmentCaptor.capture());
-        assertEquals(endTime, assessmentCaptor.getValue().getEncounter().getProvenance().getModifiedDate());
+        assertEquals(modifiedDate, assessmentCaptor.getValue().getEncounter().getProvenance().getModifiedDate());
     }
 
     @Test

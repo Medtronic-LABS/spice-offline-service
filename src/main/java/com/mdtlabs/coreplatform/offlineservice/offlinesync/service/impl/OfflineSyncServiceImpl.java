@@ -1427,7 +1427,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Override
     public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request) {
-        String authToken = CommonUtil.getAuthToken();
+        String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
     }
@@ -1467,7 +1467,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
         offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
-        String authToken = CommonUtil.getAuthToken();
+        String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         request.setCurrentSyncTime(new Date());
         try {
@@ -1589,7 +1589,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance) {
-        String authToken = CommonUtil.getAuthToken();
+        String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         List<CompletableFuture<Void>> futures = signatureFiles.stream()
                 .map(file -> helperService.uploadConsentFormFileToS3(file)

@@ -106,6 +106,13 @@ public interface OfflineSyncService {
     public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance);
 
     /**
+     * Get cached/fresh job-user access token for internal API calls.
+     *
+     * @return bearer token
+     */
+    String getAccessToken();
+
+    /**
      * fetch offline sync details of user
      *
      * @param userId

@@ -220,7 +220,7 @@ public class OfflineSyncController {
         try {
             Map<Long, String> villageFacilityMap = new HashMap<>();
             List<Long> organizationIds = getUserOrganizationIds(request);
-            List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
+            List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(offlineSyncService.getAccessToken(),
                     CommonUtil.getClient(), organizationIds);
             healthFacilities.forEach(healthFacility ->
                 healthFacility.getLinkedVillages().forEach(village -> villageFacilityMap.put(village.getId(), healthFacility.getFhirId())));

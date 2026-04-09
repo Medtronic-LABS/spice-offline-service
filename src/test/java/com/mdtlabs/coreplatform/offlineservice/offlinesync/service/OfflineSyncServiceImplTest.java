@@ -107,8 +107,6 @@ import static org.mockito.Mockito.when;
 @MockitoSettings(strictness = Strictness.LENIENT)
 class OfflineSyncServiceImplTest {
 
-    private static MockedStatic<CommonUtil> commonUtil;
-
     @InjectMocks
     OfflineSyncServiceImpl offlineSyncService;
 
@@ -144,6 +142,12 @@ class OfflineSyncServiceImplTest {
 
     @Mock
     private ValueOperations valueOperations;
+
+    /** {@link OfflineSyncServiceImpl#getAccessToken()} reads from Redis before Feign calls. */
+    private void stubAccessTokenFromRedis() {
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(any())).thenReturn(TestConstants.TOKEN);
+    }
 
     @Test
     void createOfflineSyncWithoutRequestId() {
@@ -1337,28 +1341,32 @@ class OfflineSyncServiceImplTest {
         List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
         FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
         List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
+            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
-        //when
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-        when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
-        when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
-        when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
-        when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
-        when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
-        when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
-
-        //then
-        OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-        assertNotNull(response);
-        assertEquals(householdDTOList, response.getHouseholds());
-        assertEquals(followUpDTOList, response.getFollowUps());
-        assertEquals(followUpCriteria, response.getFollowUpCriteria());
-        assertEquals(ancResultList, response.getAncResults());
-        commonUtil.close();
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+            assertNotNull(response);
+            assertEquals(householdDTOList, response.getHouseholds());
+            assertEquals(followUpDTOList, response.getFollowUps());
+            assertEquals(followUpCriteria, response.getFollowUpCriteria());
+            assertEquals(ancResultList, response.getAncResults());
+        }
     }
 
     @Test
@@ -1378,29 +1386,31 @@ class OfflineSyncServiceImplTest {
         List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
         List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
         FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
-        List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
+            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
-        //when
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-        when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
-        when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
-        when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
-        when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
-        when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
-        when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
-
-        //then
-        OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-        assertNotNull(response);
-        assertEquals(householdDTOList, response.getHouseholds());
-        assertEquals(memberDTOList, response.getMembers());
-        assertEquals(pregnancyInfoList, response.getPregnancyInfos());
-        assertNull(response.getAncResults());
-        commonUtil.close();
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+            assertNotNull(response);
+            assertEquals(householdDTOList, response.getHouseholds());
+            assertEquals(memberDTOList, response.getMembers());
+            assertEquals(pregnancyInfoList, response.getPregnancyInfos());
+            assertNull(response.getAncResults());
+        }
     }
 
     @Test
@@ -1413,23 +1423,22 @@ class OfflineSyncServiceImplTest {
         Map<String, Object> mockRequestData = new HashMap<>();
         mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
         mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenThrow(new RuntimeException());
 
-        //when
-        commonUtil = mockStatic(CommonUtil.class);
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
-        when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-        when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                .thenThrow(new RuntimeException());
-
-        //then
-        ServicesException exception = assertThrows(
-                ServicesException.class,
-                () -> offlineSyncService.fetchSyncedData(requestDTO)
-        );
-        assertEquals(1006, exception.getCode());
-        commonUtil.close();
+            //then
+            ServicesException exception = assertThrows(
+                    ServicesException.class,
+                    () -> offlineSyncService.fetchSyncedData(requestDTO)
+            );
+            assertEquals(1006, exception.getCode());
+        }
     }
 
 
@@ -1440,17 +1449,16 @@ class OfflineSyncServiceImplTest {
         ProvenanceDTO provenance = new ProvenanceDTO();
         provenance.setUserId(TestConstants.USER_ID);
         provenance.setSpiceUserId(TestConstants.ONE);
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.completedFuture(TestConstants.URL));
 
-        //when
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.completedFuture(TestConstants.URL));
-
-        //then
-        offlineSyncService.uploadSignatures(signatureFiles, provenance);
-        verify(spiceServiceApiInterface, atLeast(signatureFiles.size())).updateSignature(any(), any(), any());
-        commonUtil.close();
+            //then
+            offlineSyncService.uploadSignatures(signatureFiles, provenance);
+            verify(spiceServiceApiInterface, atLeast(signatureFiles.size())).updateSignature(any(), any(), any());
+        }
     }
 
     @Test
@@ -1477,36 +1485,37 @@ class OfflineSyncServiceImplTest {
         List<FollowUpDTO> lostToFollowUps = List.of(TestDataProvider.getLostToFollowUp());
         List<FollowUpDTO> medicalReviewFollowUps = List.of(TestDataProvider.getMedicalReviewFollowUp());
         FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(requestData);
+            when(spiceServiceApiInterface.listPatientDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getScreeningFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(screeningFollowUps);
+            when(spiceServiceApiInterface.getAssessmentFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(assessmentFollowUps);
+            when(spiceServiceApiInterface.getLostToFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(lostToFollowUps);
+            when(spiceServiceApiInterface.getMedicalReviewFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(medicalReviewFollowUps);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(followUpCriteria);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
-        //when
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-        when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(requestData);
-        when(spiceServiceApiInterface.getScreeningFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(screeningFollowUps);
-        when(spiceServiceApiInterface.getAssessmentFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(assessmentFollowUps);
-        when(spiceServiceApiInterface.getLostToFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(lostToFollowUps);
-        when(spiceServiceApiInterface.getMedicalReviewFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(medicalReviewFollowUps);
-        when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                .thenReturn(followUpCriteria);
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
 
-        //then
-        OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-
-        assertNotNull(response);
-        assertNotNull(response.getFollowUps());
-        assertTrue(response.getFollowUps().containsAll(screeningFollowUps));
-        assertTrue(response.getFollowUps().containsAll(assessmentFollowUps));
-        assertTrue(response.getFollowUps().containsAll(lostToFollowUps));
-        assertTrue(response.getFollowUps().containsAll(medicalReviewFollowUps));
-        assertEquals(followUpCriteria, response.getFollowUpCriteria());
-
-        commonUtil.close();
+            assertNotNull(response);
+            assertNotNull(response.getFollowUps());
+            assertTrue(response.getFollowUps().containsAll(screeningFollowUps));
+            assertTrue(response.getFollowUps().containsAll(assessmentFollowUps));
+            assertTrue(response.getFollowUps().containsAll(lostToFollowUps));
+            assertTrue(response.getFollowUps().containsAll(medicalReviewFollowUps));
+            assertEquals(followUpCriteria, response.getFollowUpCriteria());
+        }
     }
 
     @Test
@@ -1529,33 +1538,34 @@ class OfflineSyncServiceImplTest {
         List<FollowUpDTO> lostToFollowUps = List.of(TestDataProvider.getLostToFollowUp());
         List<FollowUpDTO> medicalReviewFollowUps = List.of(TestDataProvider.getMedicalReviewFollowUp());
         FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
 
-        OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
+            OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
 
-        //when
-        when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-        when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(requestData);
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(spiceServiceApiInterface.getScreeningFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(null);
-        when(spiceServiceApiInterface.getAssessmentFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(assessmentFollowUps);
-        when(spiceServiceApiInterface.getLostToFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(lostToFollowUps);
-        when(spiceServiceApiInterface.getMedicalReviewFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
-                .thenReturn(medicalReviewFollowUps);
-        when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                .thenReturn(followUpCriteria);
+            //when
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(requestData);
+            when(spiceServiceApiInterface.listPatientDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getScreeningFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(null);
+            when(spiceServiceApiInterface.getAssessmentFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(assessmentFollowUps);
+            when(spiceServiceApiInterface.getLostToFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(lostToFollowUps);
+            when(spiceServiceApiInterface.getMedicalReviewFollowUps(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any(PatientRequestDTO.class)))
+                    .thenReturn(medicalReviewFollowUps);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(followUpCriteria);
 
-        //then
-        ServicesException thrownException = assertThrows(ServicesException.class,
-                () -> offlineSyncService.fetchSyncedData(requestDTO));
+            //then
+            ServicesException thrownException = assertThrows(ServicesException.class,
+                    () -> offlineSyncService.fetchSyncedData(requestDTO));
 
-        assertEquals(1006, thrownException.getCode());
-
-        commonUtil.close();
+            assertEquals(1006, thrownException.getCode());
+        }
     }
 
 
@@ -1566,18 +1576,17 @@ class OfflineSyncServiceImplTest {
         ProvenanceDTO provenance = new ProvenanceDTO();
         provenance.setUserId(TestConstants.USER_ID);
         provenance.setSpiceUserId(TestConstants.ONE);
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException()));
 
-        //when
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException()));
-
-        //then
-        assertThrows(ServicesException.class, () ->
-                offlineSyncService.uploadSignatures(signatureFiles, provenance)
-        );
-        commonUtil.close();
+            //then
+            assertThrows(ServicesException.class, () ->
+                    offlineSyncService.uploadSignatures(signatureFiles, provenance)
+            );
+        }
     }
 
     @Test
@@ -1587,20 +1596,19 @@ class OfflineSyncServiceImplTest {
         requestDTO.setVillageIds(List.of("1", "2"));
         AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
         item.setHouseholdMemberId("member-1");
-        commonUtil = mockStatic(CommonUtil.class);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(spiceServiceApiInterface.getMemberAssessmentHistory(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(List.of(item));
 
-        //when
-        commonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-        commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-        when(spiceServiceApiInterface.getMemberAssessmentHistory(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                .thenReturn(List.of(item));
-
-        //then
-        List<AssessmentHistoryItemDTO> response = offlineSyncService.getMemberAssessmentHistory(requestDTO);
-        assertNotNull(response);
-        assertEquals(1, response.size());
-        assertEquals("member-1", response.get(0).getHouseholdMemberId());
-        commonUtil.close();
+            //then
+            List<AssessmentHistoryItemDTO> response = offlineSyncService.getMemberAssessmentHistory(requestDTO);
+            assertNotNull(response);
+            assertEquals(1, response.size());
+            assertEquals("member-1", response.get(0).getHouseholdMemberId());
+        }
     }
 
     @Test

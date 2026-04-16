@@ -341,8 +341,8 @@ class OfflineSyncControllerTest {
         try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
             commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             when(offlineSyncService.getAccessToken()).thenReturn(TestConstants.TOKEN);
-            when(adminServiceApiInterface.getFacilityByTenants(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
-                    eq(List.of(10L)))).thenReturn(List.of(facility));
+            when(adminServiceApiInterface.getFacilityByTenants(TestConstants.TOKEN, TestConstants.CLIENT,
+                    List.of(10L))).thenReturn(List.of(facility));
             doNothing().when(offlineSyncService).createOfflineSync(request);
 
             SuccessResponse<Boolean> response = offlineSyncController.createOfflineSync(request);
@@ -382,8 +382,8 @@ class OfflineSyncControllerTest {
             commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             when(offlineSyncService.getOrganizationIdsBasedOnUserId(77L)).thenReturn(List.of(5L));
             when(offlineSyncService.getAccessToken()).thenReturn(TestConstants.TOKEN);
-            when(adminServiceApiInterface.getFacilityByTenants(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
-                    eq(List.of(5L)))).thenReturn(List.of(facility));
+            when(adminServiceApiInterface.getFacilityByTenants(TestConstants.TOKEN, TestConstants.CLIENT,
+                    List.of(5L))).thenReturn(List.of(facility));
             doNothing().when(offlineSyncService).createOfflineSync(request);
 
             offlineSyncController.createOfflineSync(request);
@@ -447,8 +447,8 @@ class OfflineSyncControllerTest {
         try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
             commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             when(offlineSyncService.getAccessToken()).thenReturn(TestConstants.TOKEN);
-            when(adminServiceApiInterface.getFacilityByTenants(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
-                    eq(List.of(11L)))).thenReturn(List.of(facility));
+            when(adminServiceApiInterface.getFacilityByTenants(TestConstants.TOKEN, TestConstants.CLIENT,
+                    List.of(11L))).thenReturn(List.of(facility));
             doNothing().when(offlineSyncService).createOfflineSync(request);
 
             offlineSyncController.createOfflineSync(request);
@@ -483,8 +483,8 @@ class OfflineSyncControllerTest {
         try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
             commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             when(offlineSyncService.getAccessToken()).thenReturn(TestConstants.TOKEN);
-            when(adminServiceApiInterface.getFacilityByTenants(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
-                    eq(List.of(12L)))).thenReturn(List.of(facility));
+            when(adminServiceApiInterface.getFacilityByTenants(TestConstants.TOKEN, TestConstants.CLIENT,
+                    List.of(12L))).thenReturn(List.of(facility));
             doNothing().when(offlineSyncService).createOfflineSync(request);
 
             offlineSyncController.createOfflineSync(request);

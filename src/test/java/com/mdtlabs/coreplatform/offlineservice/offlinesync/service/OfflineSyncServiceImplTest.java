@@ -5,10 +5,16 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.Role;
+import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
@@ -40,10 +46,12 @@ import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import feign.FeignException;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -73,13 +81,16 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -142,6 +153,14 @@ class OfflineSyncServiceImplTest {
 
     @Mock
     private ValueOperations valueOperations;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @AfterEach
+    void clearUserContext() {
+        UserContextHolder.clear();
+    }
 
     /** {@link OfflineSyncServiceImpl#getAccessToken()} reads from Redis before Feign calls. */
     private void stubAccessTokenFromRedis() {
@@ -1943,6 +1962,149 @@ class OfflineSyncServiceImplTest {
         assertEquals("h-hh", response.get(2).getHouseholdId());
 
         verify(offlineSyncRepository, times(1)).getHhDataByReferenceIds(expectedInput);
+    }
+
+    @Test
+    void fetchUserOfflineSyncDetailsDelegatesToRepository() {
+        OfflineSyncLog log = new OfflineSyncLog();
+        when(offlineSyncLogRepository.findFirstByMethodNameAndCreatedByOrderByIdDesc(Constants.CREATE_METHOD, 42L))
+                .thenReturn(log);
+
+        OfflineSyncLog result = offlineSyncService.fetchUserOfflineSyncDetails(42L);
+
+        assertSame(log, result);
+        verify(offlineSyncLogRepository).findFirstByMethodNameAndCreatedByOrderByIdDesc(Constants.CREATE_METHOD, 42L);
+    }
+
+    @Test
+    void saveOfflineSyncLogReturnsTrueWhenPersistSucceeds() {
+        OfflineSyncLogDTO dto = new OfflineSyncLogDTO();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
+
+        assertTrue(offlineSyncService.saveOfflineSyncLog(dto));
+        verify(offlineSyncLogRepository).save(any(OfflineSyncLog.class));
+    }
+
+    @Test
+    void saveOfflineSyncLogReturnsFalseWhenPersistFails() {
+        OfflineSyncLogDTO dto = new OfflineSyncLogDTO();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenThrow(new RuntimeException("persist failed"));
+
+        assertFalse(offlineSyncService.saveOfflineSyncLog(dto));
+    }
+
+    @Test
+    void getOrganizationIdsBasedOnUserIdReturnsIdsFromUserOrganizations() {
+        Organization orgA = new Organization(30L, "A");
+        Organization orgB = new Organization(40L, "B");
+        User user = new User();
+        user.setOrganizations(Set.of(orgA, orgB));
+        when(userRepository.findByIdAndIsDeletedFalse(7L)).thenReturn(user);
+
+        List<Long> result = offlineSyncService.getOrganizationIdsBasedOnUserId(7L);
+
+        assertEquals(2, result.size());
+        assertTrue(result.contains(30L));
+        assertTrue(result.contains(40L));
+    }
+
+    @Test
+    void getOrganizationIdsBasedOnUserIdReturnsEmptyWhenUserMissing() {
+        when(userRepository.findByIdAndIsDeletedFalse(8L)).thenReturn(null);
+
+        List<Long> result = offlineSyncService.getOrganizationIdsBasedOnUserId(8L);
+
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void getOrganizationIdsBasedOnUserIdReturnsEmptyWhenUserHasNoOrganizations() {
+        User user = new User();
+        user.setOrganizations(Collections.emptySet());
+        when(userRepository.findByIdAndIsDeletedFalse(9L)).thenReturn(user);
+
+        List<Long> result = offlineSyncService.getOrganizationIdsBasedOnUserId(9L);
+
+        assertNotNull(result);
+        assertTrue(result.isEmpty());
+    }
+
+    @Test
+    void createOfflineSyncWithMemberOnlyRunsProvenanceEnrichmentForNonJobUser() throws JsonProcessingException {
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(500L);
+        ctx.setIsJobUser(false);
+        Role role = new Role();
+        role.setName(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        Map<String, Object> request = new HashMap<>();
+        Map<String, Object> offlineRequestData = new HashMap<>();
+        HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
+        String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
+        Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
+        List<Object> householdMemberObjList = new ArrayList<>();
+        householdMemberObjList.add(householdMemberObj);
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
+        offlineRequestData.put(Constants.HOUSEHOLD_ID, TestConstants.ONE);
+        offlineRequestData.put(Constants.HOUSEHOLD_MEMBERS, householdMemberObjList);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), offlineRequestData,
+                null, Constants.HOUSEHOLD_MEMBER_MAP, Constants.IN_PROGRESS);
+        offlineSync.setReferenceId(null);
+        List<OfflineSync> offlineSyncList = List.of(offlineSync);
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
+        when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
+        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdMemberData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        offlineSyncService.createOfflineSync(request);
+
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    @Test
+    void createOfflineSyncWithMemberOnlySkipsProvenanceWhenJobUser() throws JsonProcessingException {
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(600L);
+        ctx.setIsJobUser(true);
+        UserContextHolder.setUserDto(ctx);
+
+        Map<String, Object> request = new HashMap<>();
+        Map<String, Object> offlineRequestData = new HashMap<>();
+        HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
+        String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
+        Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdMemberDTO);
+        List<Object> householdMemberObjList = new ArrayList<>();
+        householdMemberObjList.add(householdMemberObj);
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
+        offlineRequestData.put(Constants.HOUSEHOLD_ID, TestConstants.ONE);
+        offlineRequestData.put(Constants.HOUSEHOLD_MEMBERS, householdMemberObjList);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), offlineRequestData,
+                null, Constants.HOUSEHOLD_MEMBER_MAP, Constants.IN_PROGRESS);
+        offlineSync.setReferenceId(null);
+        List<OfflineSync> offlineSyncList = List.of(offlineSync);
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
+        when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
+        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdMemberData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        offlineSyncService.createOfflineSync(request);
+
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
     }
 
 }

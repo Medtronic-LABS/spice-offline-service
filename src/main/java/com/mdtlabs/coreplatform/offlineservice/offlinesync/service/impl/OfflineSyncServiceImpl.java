@@ -1477,6 +1477,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         request.setCurrentSyncTime(new Date());
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        if (ctxOpt.isPresent()) {
+            request.setRoleName(ctxOpt.get().getRoles().get(0).getName());
+        }
         try {
             if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
                     && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {

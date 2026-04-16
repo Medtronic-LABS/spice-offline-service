@@ -81,6 +81,9 @@ public class Constants {
     public static final String LAST_SYNC_DATE = "lastSyncDate";
     public static final String SPICE_USER_ID = "spiceUserId";
 
+    /** JSON key for role snapshot on provenance when queuing offline household members. */
+    public static final String SPICE_ROLE = "spiceRole";
+
     public static final String COMMUNITY_PROFILE = "CommunityProfile";
     public static final String COMMUNITY_PROFILES = "communityProfiles";
 

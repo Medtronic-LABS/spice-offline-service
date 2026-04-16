@@ -1516,7 +1516,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 }).get();
                  executor.shutdown();
             } else {
-                if (Objects.isNull(request.getVillageIds()) || request.getVillageIds().isEmpty()) throw new ServicesException(1006);
+              
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.TEN);
                 CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                         client, request), executor);

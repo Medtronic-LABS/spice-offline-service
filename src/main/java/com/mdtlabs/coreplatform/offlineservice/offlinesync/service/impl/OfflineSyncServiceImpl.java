@@ -1700,12 +1700,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             return;
         }
         Map<String, Object> provenance = (Map<String, Object>) provObj;
-        if (provenance.get(Constants.SPICE_USER_ID) == null) {
-            provenance.put(Constants.SPICE_USER_ID, ctx.getId());
-        }
-        Object roleVal = provenance.get(Constants.SPICE_ROLE);
-        if (roleVal == null || (roleVal instanceof String s && s.isBlank())) {
-            resolveCreatorRoleNameFromContext(ctx).ifPresent(r -> provenance.put(Constants.SPICE_ROLE, r));
+        provenance.computeIfAbsent(Constants.SPICE_USER_ID, k -> ctx.getId());
+        provenance.compute(Constants.SPICE_ROLE, (k, v) -> (v instanceof String s && s.isBlank()) ? null : v);
+        if (!provenance.containsKey(Constants.SPICE_ROLE)) {
+            resolveCreatorRoleNameFromContext(ctx).ifPresent(r -> provenance.computeIfAbsent(Constants.SPICE_ROLE, k -> r));
         }
     }
 

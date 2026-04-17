@@ -50,4 +50,6 @@ public class RequestDTO {
 
     private ProvenanceDTO provenance;
 
+    private String roleName;
+
 }

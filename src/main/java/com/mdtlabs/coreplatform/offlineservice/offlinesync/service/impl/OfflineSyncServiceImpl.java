@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -45,6 +46,9 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.RoleDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
 import com.mdtlabs.coreplatform.commonservice.common.ErrorConstants;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
@@ -338,6 +342,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                             String requestId, String appVersion, String deviceId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         households.forEach(household -> {
+            enrichNestedHouseholdMembersProvenanceInHouseholdMap(household);
             Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) household.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.HOUSEHOLD);
@@ -396,6 +401,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Map<String, Map<String, Object>> householdMemberMap = new HashMap<>();
 
         householdMembers.forEach(householdMember -> {
+            enrichHouseholdMemberMapProvenanceFromContext(householdMember);
             String householdId = (String) householdMember.get(Constants.HOUSEHOLD_ID);
             if (Objects.isNull(householdMemberMap.get(householdId))) {
                 householdMemberMap.put(householdId, Map.of(Constants.HOUSEHOLD_MEMBERS, new ArrayList<>()));
@@ -574,6 +580,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                   String appVersion, String deviceId, Long userId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         householdMembers.forEach(householdMember -> {
+            enrichHouseholdMemberDtoProvenanceFromContext(householdMember);
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.HOUSEHOLD_MEMBER);
             offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
@@ -1470,6 +1477,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         request.setCurrentSyncTime(new Date());
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        if (ctxOpt.isPresent()) {
+            request.setRoleName(ctxOpt.get().getRoles().get(0).getName());
+        }
         try {
             if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
                     && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
@@ -1516,7 +1527,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 }).get();
                  executor.shutdown();
             } else {
-                if (Objects.isNull(request.getVillageIds()) || request.getVillageIds().isEmpty()) throw new ServicesException(1006);
+              
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.TEN);
                 CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
                         client, request), executor);
@@ -1642,6 +1653,94 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSyncLog.setAppVersion((String) requestData.get(Constants.APP_VERSION_NAME));
         offlineSyncLog.setDeviceId((String) requestData.get(Constants.DEVICE_ID));
         return offlineSyncLogRepository.save(offlineSyncLog);
+    }
+
+    private Optional<UserContextDTO> activeNonJobUserContext() {
+        UserContextDTO ctx = UserContextHolder.getUserDto();
+        if (ctx == null || Boolean.TRUE.equals(ctx.getIsJobUser())) {
+            return Optional.empty();
+        }
+        return Optional.of(ctx);
+    }
+
+    /**
+     * Snapshot actual Spice user id and role on member provenance while the real user context is active (offline queue).
+     */
+    private void enrichHouseholdMemberDtoProvenanceFromContext(HouseholdMemberDTO member) {
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        if (ctxOpt.isEmpty() || member.getProvenance() == null) {
+            return;
+        }
+        UserContextDTO ctx = ctxOpt.get();
+        if (member.getProvenance().getSpiceUserId() == null) {
+            member.getProvenance().setSpiceUserId(ctx.getId());
+        }
+        if (member.getProvenance().getSpiceRole() == null || member.getProvenance().getSpiceRole().isBlank()) {
+            resolveCreatorRoleNameFromContext(ctx).ifPresent(member.getProvenance()::setSpiceRole);
+        }
+        if (member.getCreatedBySpiceUserId() == null && member.getProvenance().getSpiceUserId() != null) {
+            member.setCreatedBySpiceUserId(member.getProvenance().getSpiceUserId());
+        }
+        if ((member.getCreatedByRoleName() == null || member.getCreatedByRoleName().isBlank())
+                && member.getProvenance().getSpiceRole() != null
+                && !member.getProvenance().getSpiceRole().isBlank()) {
+            member.setCreatedByRoleName(member.getProvenance().getSpiceRole());
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void enrichHouseholdMemberMapProvenanceFromContext(Map<String, Object> householdMember) {
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        if (ctxOpt.isEmpty()) {
+            return;
+        }
+        UserContextDTO ctx = ctxOpt.get();
+        Object provObj = householdMember.get(Constants.PROVENANCE);
+        if (!(provObj instanceof Map)) {
+            return;
+        }
+        Map<String, Object> provenance = (Map<String, Object>) provObj;
+        provenance.computeIfAbsent(Constants.SPICE_USER_ID, k -> ctx.getId());
+        provenance.compute(Constants.SPICE_ROLE, (k, v) -> (v instanceof String s && s.isBlank()) ? null : v);
+        if (!provenance.containsKey(Constants.SPICE_ROLE)) {
+            resolveCreatorRoleNameFromContext(ctx).ifPresent(r -> provenance.computeIfAbsent(Constants.SPICE_ROLE, k -> r));
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private void enrichNestedHouseholdMembersProvenanceInHouseholdMap(Map<String, Object> household) {
+        Object membersObj = household.get(Constants.HOUSEHOLD_MEMBERS);
+        if (!(membersObj instanceof List<?> list)) {
+            return;
+        }
+        for (Object o : list) {
+            if (o instanceof Map<?, ?>) {
+                enrichHouseholdMemberMapProvenanceFromContext((Map<String, Object>) o);
+            }
+        }
+    }
+
+    private Optional<String> resolveCreatorRoleNameFromContext(UserContextDTO ctx) {
+        if (ctx.getRoles() == null || ctx.getRoles().isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> names = ctx.getRoles().stream()
+                .map(RoleDTO::getName)
+                .filter(Objects::nonNull)
+                .toList();
+        if (names.isEmpty()) {
+            return Optional.empty();
+        }
+        List<String> priority = List.of(
+                com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI,
+                com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
+                com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER);
+        for (String role : priority) {
+            if (names.contains(role)) {
+                return Optional.of(role);
+            }
+        }
+        return Optional.of(names.get(0));
     }
 
     /**

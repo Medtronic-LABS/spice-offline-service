@@ -17,6 +17,9 @@ public class ProvenanceDTO {
 
     private Long spiceUserId;
 
+    /** Role name of the Spice user at offline capture time. */
+    private String spiceRole;
+
     private String organizationId;
 
     private Date modifiedDate;

@@ -16,6 +16,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.stream.Collectors;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -1434,9 +1435,48 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Override
     public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request) {
+        enrichMemberAssessmentHistoryRequestFromUserContext(request);
         String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
+    }
+
+    /**
+     * Sets {@code userId} and {@code roleName} from the active (non-job) user when the sync payload omits them.
+     * Job-user context is skipped so callers can rely on explicit DTO fields or downstream defaults.
+     */
+    private void enrichMemberAssessmentHistoryRequestFromUserContext(RequestDTO request) {
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        if (ctxOpt.isEmpty()) {
+            return;
+        }
+        UserContextDTO ctx = ctxOpt.get();
+        if (Objects.isNull(request.getUserId())) {
+            request.setUserId(ctx.getId());
+        }
+        if (request.getRoleName() == null || request.getRoleName().isBlank()) {
+            resolveMemberAssessmentHistoryRoleNameFromContext(ctx).ifPresent(request::setRoleName);
+        }
+    }
+
+    private Optional<String> resolveMemberAssessmentHistoryRoleNameFromContext(UserContextDTO ctx) {
+        if (ctx.getRoles() == null || ctx.getRoles().isEmpty()) {
+            return Optional.empty();
+        }
+        Set<String> names = ctx.getRoles().stream()
+                .map(RoleDTO::getName)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (names.contains(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER)) {
+            return Optional.of(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER);
+        }
+        if (names.contains(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER)) {
+            return Optional.of(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER);
+        }
+        if (names.contains(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI)) {
+            return Optional.of(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI);
+        }
+        return Optional.empty();
     }
 
     @Override

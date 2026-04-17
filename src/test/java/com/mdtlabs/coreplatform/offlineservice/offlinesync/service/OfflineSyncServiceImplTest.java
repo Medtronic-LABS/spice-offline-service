@@ -1631,6 +1631,62 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
+    void getMemberAssessmentHistory_enrichesUserIdAndRoleFromNonJobUserContext() {
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(77L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of("1"));
+        requestDTO.setSkip(0);
+        requestDTO.setLimit(10);
+        AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(spiceServiceApiInterface.getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
+                    any(RequestDTO.class))).thenReturn(List.of(item));
+
+            offlineSyncService.getMemberAssessmentHistory(requestDTO);
+
+            ArgumentCaptor<RequestDTO> captor = ArgumentCaptor.forClass(RequestDTO.class);
+            verify(spiceServiceApiInterface).getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
+                    captor.capture());
+            RequestDTO sent = captor.getValue();
+            assertEquals(77L, sent.getUserId());
+            assertEquals(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI, sent.getRoleName());
+        }
+    }
+
+    @Test
+    void getMemberAssessmentHistory_jobUserContext_doesNotEnrichUserIdOrRole() {
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(1L);
+        ctx.setIsJobUser(Boolean.TRUE);
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of("1"));
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> commonUtil = mockStatic(CommonUtil.class)) {
+            commonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(spiceServiceApiInterface.getMemberAssessmentHistory(anyString(), anyString(), any(RequestDTO.class)))
+                    .thenReturn(Collections.emptyList());
+
+            offlineSyncService.getMemberAssessmentHistory(requestDTO);
+
+            ArgumentCaptor<RequestDTO> captor = ArgumentCaptor.forClass(RequestDTO.class);
+            verify(spiceServiceApiInterface).getMemberAssessmentHistory(anyString(), anyString(), captor.capture());
+            assertNull(captor.getValue().getUserId());
+            assertNull(captor.getValue().getRoleName());
+        }
+    }
+
+    @Test
     void createOfflineSync_ConnectionRefusedMessage_ThrowsServicesException() {
         //given – valid requestId; make the first repository save throw with "Connection refused" message
         Map<String, Object> request = new HashMap<>();

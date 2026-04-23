@@ -1,7 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import lombok.Data;
-
 import java.io.Serializable;
 import java.util.Date;
 
@@ -72,4 +71,9 @@ public class PregnancyInfo implements Serializable {
     private String typeOfAbortion;
     private Long neonateHouseholdMemberLocalId;
 
+    // PNC mother details (same JSON shape as request)
+    private String pncIllness;
+    private String highRiskMother;
+    private String gapsInPnc;
+    
 }

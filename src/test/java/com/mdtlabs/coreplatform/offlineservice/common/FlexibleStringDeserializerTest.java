@@ -43,12 +43,13 @@ class FlexibleStringDeserializerTest {
     }
 
     @Test
-    void assessmentDetails_shouldSetGeneralInformationNullWhenBlankString() throws Exception {
+    void assessmentDetails_shouldSetGeneralInformationEmptyMapWhenBlankString() throws Exception {
         String json = "{\"generalInformation\":\"   \"}";
 
         AssessmentDetailsDTO dto = objectMapper.readValue(json, AssessmentDetailsDTO.class);
 
-        Assertions.assertNull(dto.getGeneralInformation());
+        Assertions.assertNotNull(dto.getGeneralInformation());
+        Assertions.assertTrue(dto.getGeneralInformation().isEmpty());
     }
 
     @Test

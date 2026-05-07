@@ -20,13 +20,13 @@ public class FlexibleStringDeserializer extends JsonDeserializer<Map<String, Obj
     public Map<String, Object> deserialize(JsonParser parser, DeserializationContext context) throws IOException {
         JsonNode node = parser.getCodec().readTree(parser);
         if (node == null || node.isNull()) {
-            return null;
+            return new HashMap<>();
         }
         ObjectMapper mapper = new ObjectMapper();
         if (node.getNodeType() == JsonNodeType.STRING) {
             String text = node.asText();
             if (text == null || text.isBlank()) {
-                return null;
+                return new HashMap<>();
             }
             return mapper.readValue(text, new TypeReference<Map<String, Object>>() {
             });

@@ -1,6 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.mdtlabs.coreplatform.offlineservice.common.FlexibleStringDeserializer;
 import lombok.Data;
+import java.util.Map;
 
 /**
  * <p>
@@ -12,7 +15,8 @@ import lombok.Data;
 @Data
 public class AssessmentDetailsDTO {
 
-    private String generalInformation;
+    @JsonDeserialize(using = FlexibleStringDeserializer.class)
+    private Map<String, Object> generalInformation;
 
     private ICCMDTO iccm;
 

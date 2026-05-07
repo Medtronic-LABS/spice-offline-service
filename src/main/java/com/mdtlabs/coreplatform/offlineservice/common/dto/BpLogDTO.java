@@ -1,5 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import com.fasterxml.jackson.databind.annotation.JsonSerialize;
+import com.mdtlabs.coreplatform.offlineservice.common.YesNoBooleanDeserializer;
+import com.mdtlabs.coreplatform.offlineservice.common.YesNoBooleanSerializer;
 import lombok.Data;
 
 import java.util.Date;
@@ -14,6 +18,8 @@ import java.util.List;
 public class BpLogDTO {
     private double avgSystolic;
 
+    @JsonDeserialize(using = YesNoBooleanDeserializer.class)
+    @JsonSerialize(using = YesNoBooleanSerializer.class)
     private Boolean isBeforeHtnDiagnosis;
 
     private double avgDiastolic;

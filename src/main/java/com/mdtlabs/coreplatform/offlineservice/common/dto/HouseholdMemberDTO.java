@@ -104,6 +104,8 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Long shasthyaShebikaId;
 
+    private Long shasthyaKormiId;
+
     /** Spice user id who created this member (optional; spice-service may enrich from token). */
     private Long createdBySpiceUserId;
 

@@ -2,6 +2,8 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository;
 
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncSummaryProjection;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -9,6 +11,7 @@ import org.springframework.stereotype.Repository;
 
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 
+import java.util.Date;
 import java.util.List;
 
 /**
@@ -30,6 +33,43 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + " AND (COALESCE(:statuses) is null OR (offlineSync.status in (:statuses)))"
             + " AND (COALESCE(:types) is null OR (offlineSync.type in (:types)))"
             + " AND offlineSync.isDeleted = false";
+
+    public static final String GET_LATEST_OFFLINE_SYNC_STATUS = "SELECT os.id AS id, os.status AS status, "
+            + "os.updated_at AS updatedAt FROM public.offline_sync os "
+            + "WHERE os.is_deleted = false ORDER BY os.id DESC LIMIT 1";
+
+    public static final String GET_NEXT_OFFLINE_SYNC_STATUS = "SELECT os.id AS id, os.status AS status, "
+            + "os.updated_at AS updatedAt FROM public.offline_sync os "
+            + "WHERE os.id > :id AND os.is_deleted = false ORDER BY os.id ASC LIMIT 1";
+
+    public static final String GET_OFFLINE_SYNC_SUMMARY = "SELECT "
+            + "CAST(COALESCE(request_data -> 'provenance' ->> 'spiceUserId', "
+            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId') AS int) AS spiceUserId, "
+            + "type AS type, "
+            + "CASE WHEN type = 'Assessment' THEN request_data ->> 'assessmentType' ELSE 'NA' END AS assessmentType, "
+            + "status AS status, "
+            + "COUNT(*) AS count "
+            + "FROM public.offline_sync "
+            + "WHERE type IN ('Household', 'HouseholdMember', 'Assessment') "
+            + "AND is_deleted = false "
+            + "AND (CAST(:startDate AS timestamp) IS NULL OR updated_at >= CAST(:startDate AS timestamp)) "
+            + "AND (CAST(:endDate AS timestamp) IS NULL OR updated_at <= CAST(:endDate AS timestamp)) "
+            + "AND (COALESCE(:spiceUserIds) IS NULL OR CAST(COALESCE(request_data -> 'provenance' ->> 'spiceUserId', "
+            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId') AS int) IN (:spiceUserIds)) "
+            + "AND (CAST(:status AS text) IS NULL OR status = :status) "
+            + "GROUP BY spiceUserId, type, assessmentType, status "
+            + "ORDER BY spiceUserId, type, assessmentType, status";
+
+    public static final String GET_IN_PROGRESS_COUNT = "select count(*) from public.offline_sync "
+            + "where status = :status and is_deleted = false";
+
+    public static final String GET_IN_PROGRESS_COUNT_FILTERED = "SELECT count(*) FROM public.offline_sync "
+            + "WHERE is_deleted = false "
+            + "AND (CAST(:status AS text) IS NULL OR status = :status) "
+            + "AND (CAST(:type AS text) IS NULL OR type = :type) "
+            + "AND (CAST(:assessmentType AS text) IS NULL OR type != 'Assessment' OR request_data ->> 'assessmentType' = :assessmentType) "
+            + "AND (COALESCE(:spiceUserIds) IS NULL OR CAST(COALESCE(request_data -> 'provenance' ->> 'spiceUserId', "
+            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId') AS int) IN (:spiceUserIds))";
 
     public static final String GET_HH_DATA_BY_REFERENCE_IDS = "WITH input_refs AS ("
             + " SELECT trim(ref_id) AS ref_id, ord"
@@ -59,6 +99,7 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + " WHERE m.reference_id = i.ref_id"
             + " AND m.type = 'HouseholdMember'"
             + " AND m.is_deleted = false"
+            + " AND (m.request_data -> 'id') = CAST('null' AS jsonb)"
             + " ORDER BY m.id DESC"
             + " LIMIT 1"
             + " ) m ON true"
@@ -68,6 +109,7 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + " WHERE h.reference_id = i.ref_id"
             + " AND h.type = 'Household'"
             + " AND h.is_deleted = false"
+            + " AND (h.request_data -> 'id') = CAST('null' AS jsonb)"
             + " AND NOT EXISTS ("
             + " SELECT 1 FROM offline_sync mem_only"
             + " WHERE mem_only.reference_id = i.ref_id"
@@ -84,6 +126,7 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + " AND hh.reference_id = (m.request_data ->> 'householdReferenceId')"
             + " AND hh.type = 'Household'"
             + " AND hh.is_deleted = false"
+            + " AND (hh.request_data -> 'id') = CAST('null' AS jsonb)"
             + " ORDER BY hh.id DESC"
             + " LIMIT 1"
             + " ) hh_member ON true"
@@ -139,4 +182,57 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
      */
     @Query(value = GET_HH_DATA_BY_REFERENCE_IDS, nativeQuery = true)
     List<HouseholdMemberReferenceDataProjection> getHhDataByReferenceIds(@Param("referenceIds") String referenceIds);
+
+    /**
+     * Get the latest offline sync record (by highest id).
+     *
+     * @return projection with id, status, updatedAt
+     */
+    @Query(value = GET_LATEST_OFFLINE_SYNC_STATUS, nativeQuery = true)
+    OfflineSyncStatusProjection getLatestOfflineSyncStatus();
+
+    /**
+     * Get the next offline sync record after a given id.
+     *
+     * @param id - the id to search after
+     * @return projection with id, status, updatedAt
+     */
+    @Query(value = GET_NEXT_OFFLINE_SYNC_STATUS, nativeQuery = true)
+    OfflineSyncStatusProjection getNextOfflineSyncStatus(@Param("id") Long id);
+
+    /**
+     * Get aggregated counts of offline sync records grouped by spiceUserId, type, assessmentType, status.
+     *
+     * @param spiceUserIds filter to a list of spice users
+     * @return list of summary projections
+     */
+    @Query(value = GET_OFFLINE_SYNC_SUMMARY, nativeQuery = true)
+    List<OfflineSyncSummaryProjection> getOfflineSyncSummary(@Param("startDate") Date startDate,
+                                                                @Param("endDate") Date endDate, 
+                                                                @Param("spiceUserIds") List<Integer> spiceUserIds,  
+                                                                @Param("status") String status);
+
+    /**
+     * Get count of offline sync records with a specific status.
+     *
+     * @param status status to filter by
+     * @return count of records
+     */
+    @Query(value = GET_IN_PROGRESS_COUNT, nativeQuery = true)
+    Long getInProgressCount(@Param("status") String status);
+
+    /**
+     * Get count of offline sync records filtered by status, type, assessment type, and spice user IDs.
+     *
+     * @param status         status to filter by (optional)
+     * @param type           type to filter by (optional)
+     * @param assessmentType assessment type to filter by, only applies when type is 'Assessment' (optional)
+     * @param spiceUserIds   list of spice user IDs to filter by (optional)
+     * @return count of matching records
+     */
+    @Query(value = GET_IN_PROGRESS_COUNT_FILTERED, nativeQuery = true)
+    Long getInProgressCountFiltered(@Param("status") String status,
+                                    @Param("type") String type,
+                                    @Param("assessmentType") String assessmentType,
+                                    @Param("spiceUserIds") List<Integer> spiceUserIds);
 }

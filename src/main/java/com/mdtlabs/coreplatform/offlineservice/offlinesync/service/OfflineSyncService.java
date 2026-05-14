@@ -4,6 +4,8 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
@@ -14,6 +16,7 @@ import org.springframework.messaging.MessageHeaders;
 
 import org.springframework.web.multipart.MultipartFile;
 
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutionException;
@@ -128,4 +131,56 @@ public interface OfflineSyncService {
      * @return          linked organization ids.
      */
     List<Long> getOrganizationIdsBasedOnUserId(Long userId);
+
+    /**
+     * Get the latest offline sync record status.
+     *
+     * @return OfflineSyncStatusDTO with id, status, updatedAt
+     */
+    OfflineSyncStatusDTO getLatestOfflineSyncStatus();
+
+    /**
+     * Get the next offline sync record after a given id.
+     *
+     * @param id the id to search after
+     * @return OfflineSyncStatusDTO with id, status, updatedAt
+     */
+    OfflineSyncStatusDTO getNextOfflineSyncStatus(Long id);
+
+    /**
+     * Get count of offline sync records with 'InProgress' status.
+     *
+     * @return count of records
+     */
+    Long getInProgressCount();
+
+    /**
+     * Get count of offline sync records with a specific status.
+     *
+     * @param status status to filter by
+     * @return count of records
+     */
+    Long getInProgressCount(String status);
+
+    /**
+     * Get count of offline sync records filtered by status, type, assessment type, and spice user IDs.
+     *
+     * @param status         status to filter by (optional)
+     * @param type           type to filter by (optional)
+     * @param assessmentType assessment type to filter by, only applies when type is 'Assessment' (optional)
+     * @param spiceUserIds   list of spice user IDs to filter by (optional)
+     * @return count of matching records
+     */
+    Long getStatusCountFiltered(String status, String type, String assessmentType, List<Integer> spiceUserIds);
+
+    /**
+     * Get aggregated summary of offline sync records grouped by spice user, type, assessment type, and status.
+     *
+     * @param startDate filter to a start date
+     * @param endDate filter to a end date
+     * @param spiceUserIds filter to a list of spice users
+     * @param status filter to a list of status
+     * @return list of OfflineSyncSummaryDTO
+     */
+    List<OfflineSyncSummaryDTO> getOfflineSyncSummary(Date startDate, Date endDate, List<Integer> spiceUserIds, String status);
 }

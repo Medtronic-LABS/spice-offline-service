@@ -74,6 +74,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollow
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
@@ -88,6 +90,8 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyn
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncSummaryProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
@@ -128,6 +132,38 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.smart-anc}")
     private Boolean isSmartAnc;
+
+    /**
+     * Time-to-live (in seconds) for the in-process FollowUpCriteria cache. The underlying
+     * values are derived from @Value-injected static config in spice-service and do not change
+     * at runtime, so a long TTL (default 5 min) is safe and removes one Feign round-trip
+     * (offline-service → spice-service) per /fetch-synced-data request per appType.
+     */
+    @Value("${app.follow-up-criteria-cache-ttl-seconds:300}")
+    private long followUpCriteriaCacheTtlSeconds;
+
+    /**
+     * Cached FollowUpCriteria keyed by appType (lower-cased, blank → "default").
+     * Populated lazily on first request and re-validated on TTL expiry.
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, CachedFollowUpCriteria> followUpCriteriaCache =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * Simple value holder with an expiry epoch. Kept private + immutable so the cache can
+     * be mutated atomically by replacing the map entry (no partial-update races).
+     */
+    private static final class CachedFollowUpCriteria {
+        final FollowUpCriteria value;
+        final long expiresAtEpochMs;
+        CachedFollowUpCriteria(FollowUpCriteria value, long expiresAtEpochMs) {
+            this.value = value;
+            this.expiresAtEpochMs = expiresAtEpochMs;
+        }
+        boolean isFresh() {
+            return System.currentTimeMillis() < expiresAtEpochMs;
+        }
+    }
 
     private ModelMapper modelMapper = new ModelMapper();
 
@@ -1545,7 +1581,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         () -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO),
                         executor);
                 CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getFollowUpCriteria(authToken, client, request), executor);
+                        () -> getFollowUpCriteriaCached(authToken, client, request), executor);
                 CompletableFuture<Void> allOf = CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps,
                         lostToFollowUps, medicalReviewFollowUps, followUpCriteria);
                 allOf.thenRun(() -> {
@@ -1577,7 +1613,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         client, request), executor);
                 CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
                         client, request), executor);
-                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpCriteria(authToken,
+                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> getFollowUpCriteriaCached(authToken,
                         client, request), executor);
                 CompletableFuture<List<HouseholdMemberLinkDTO>> householdMemberLinks = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberLinkList(authToken,
                         client, request), executor);
@@ -1623,7 +1659,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
             offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
             offlineSyncLog.setStatus(Constants.SUCCESS);
-            offlineSyncLog.setResponseData(objectMapper.convertValue(offlineSyncResponse, Map.class));
+            // Persist only a compact summary (list sizes), NOT the full response payload.
+            // Previously the entire OfflineSyncResponseDTO was converted to a Map and stored in
+            // offline_sync_log.response_data, which under load produced 10-80 MB jsonb rows per
+            // sync request. That:
+            //   (a) doubled the heap footprint of this service on the hot path (convertValue
+            //       allocates a map of the same nested shape as the DTO),
+            //   (b) issued a large synchronous DB write at the end of every sync,
+            //   (c) caused the offline_sync_log table to grow uncontrollably.
+            // If the full payload is ever needed for forensics, dump it to S3 asynchronously
+            // from a background job instead of storing it inline.
+            offlineSyncLog.setResponseData(buildSyncResponseSummary(offlineSyncResponse));
         } catch (Exception e) {
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
@@ -1634,6 +1680,64 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncLogRepository.save(offlineSyncLog);
         }
         return offlineSyncResponse;
+    }
+
+    /**
+     * Returns the FollowUpCriteria for the given appType, served from a short-lived in-process
+     * cache (TTL = {@code app.follow-up-criteria-cache-ttl-seconds}, default 300s).
+     * <p>
+     * The upstream FollowUpCriteria values in spice-service are built purely from
+     * {@code @Value}-injected static config (no DB, no FHIR) and never change at runtime, so
+     * the cache primarily eliminates a redundant Feign round-trip on every /fetch-synced-data
+     * request. Under a 5-thread load test against the same appType this reduces 5 Feign calls
+     * per burst to 1 (cold) + 4 (cache hits).
+     * <p>
+     * Concurrency: we accept a benign race where two threads may both observe an expired
+     * entry and both call the upstream (dog-piling). This is a deliberate trade-off for
+     * simplicity — the upstream call is cheap and the dog-piling window is tiny. If this ever
+     * becomes measurable, wrap the populate path in a {@link java.util.concurrent.ConcurrentHashMap#compute}
+     * block keyed on appType.
+     */
+    private FollowUpCriteria getFollowUpCriteriaCached(String authToken, String client, RequestDTO request) {
+        String appType = request == null || request.getAppType() == null || request.getAppType().isBlank()
+                ? "default"
+                : request.getAppType().trim().toLowerCase(java.util.Locale.ROOT);
+        CachedFollowUpCriteria cached = followUpCriteriaCache.get(appType);
+        if (cached != null && cached.isFresh()) {
+            return cached.value;
+        }
+        FollowUpCriteria fresh = spiceServiceApiInterface.getFollowUpCriteria(authToken, client, request);
+        if (fresh != null) {
+            long ttlMs = Math.max(1L, followUpCriteriaCacheTtlSeconds) * 1000L;
+            followUpCriteriaCache.put(appType, new CachedFollowUpCriteria(fresh, System.currentTimeMillis() + ttlMs));
+        }
+        return fresh;
+    }
+
+    /**
+     * Builds a compact summary of an {@link OfflineSyncResponseDTO} suitable for storing in
+     * offline_sync_log.response_data. Captures the size of every sub-list plus lastSyncTime,
+     * which is enough to triage "did the client receive data?" without persisting the full
+     * response payload.
+     */
+    private Map<String, Object> buildSyncResponseSummary(OfflineSyncResponseDTO response) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        if (response == null) {
+            return summary;
+        }
+        summary.put("households", response.getHouseholds() == null ? 0 : response.getHouseholds().size());
+        summary.put("members", response.getMembers() == null ? 0 : response.getMembers().size());
+        summary.put("householdMemberLinks", response.getHouseholdMemberLinks() == null ? 0 : response.getHouseholdMemberLinks().size());
+        summary.put("pregnancyInfos", response.getPregnancyInfos() == null ? 0 : response.getPregnancyInfos().size());
+        summary.put("followUps", response.getFollowUps() == null ? 0 : response.getFollowUps().size());
+        summary.put("communityProfiles", response.getCommunityProfiles() == null ? 0 : response.getCommunityProfiles().size());
+        summary.put("treatmentDetails", response.getTreatmentDetails() == null ? 0 : response.getTreatmentDetails().size());
+        summary.put("rxBuddies", response.getRxBuddies() == null ? 0 : response.getRxBuddies().size());
+        summary.put("ancResults", response.getAncResults() == null ? 0 : response.getAncResults().size());
+        summary.put("patientDetails", response.getPatientDetails() == null ? 0 : response.getPatientDetails().size());
+        summary.put("hasFollowUpCriteria", response.getFollowUpCriteria() != null);
+        summary.put("lastSyncTime", response.getLastSyncTime());
+        return summary;
     }
 
     /**
@@ -1815,5 +1919,76 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             return false;
         }
 
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public OfflineSyncStatusDTO getLatestOfflineSyncStatus() {
+        OfflineSyncStatusProjection projection = offlineSyncRepository.getLatestOfflineSyncStatus();
+        if (Objects.isNull(projection)) {
+            return null;
+        }
+        OfflineSyncStatusDTO dto = new OfflineSyncStatusDTO();
+        dto.setId(projection.getId());
+        dto.setStatus(projection.getStatus());
+        dto.setUpdatedAt(projection.getUpdatedAt());
+        return dto;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public OfflineSyncStatusDTO getNextOfflineSyncStatus(Long id) {
+        OfflineSyncStatusProjection projection = offlineSyncRepository.getNextOfflineSyncStatus(id);
+        if (Objects.isNull(projection)) {
+            return null;
+        }
+        OfflineSyncStatusDTO dto = new OfflineSyncStatusDTO();
+        dto.setId(projection.getId());
+        dto.setStatus(projection.getStatus());
+        dto.setUpdatedAt(projection.getUpdatedAt());
+        return dto;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Long getInProgressCount() {
+        return offlineSyncRepository.getInProgressCount(Constants.IN_PROGRESS);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Long getInProgressCount(String status) {
+        return offlineSyncRepository.getInProgressCount(status);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public Long getStatusCountFiltered(String status, String type, String assessmentType, List<Integer> spiceUserIds) {
+        return offlineSyncRepository.getInProgressCountFiltered(status, type, assessmentType, spiceUserIds);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public List<OfflineSyncSummaryDTO> getOfflineSyncSummary(Date startDate, Date endDate, List<Integer> spiceUserIds, String status) {
+        List<OfflineSyncSummaryProjection> projections = offlineSyncRepository.getOfflineSyncSummary(startDate, endDate, spiceUserIds, status);
+        return projections.stream().map(projection -> new OfflineSyncSummaryDTO(
+                projection.getSpiceUserId(),
+                projection.getType(),
+                projection.getAssessmentType(),
+                projection.getStatus(),
+                projection.getCount()
+        )).toList();
     }
 }

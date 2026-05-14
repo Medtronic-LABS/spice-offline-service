@@ -23,22 +23,27 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferen
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.SearchRequestDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ReferenceIdsRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
@@ -206,6 +211,73 @@ public class OfflineSyncController {
     }
 
     /**
+     * Get the latest offline sync record (highest id) with id, status, and updatedAt.
+     *
+     * @return 200 with OfflineSyncStatusDTO, or 404 if no records exist
+     */
+    @GetMapping("/latest-status")
+    public ResponseEntity<OfflineSyncStatusDTO> getLatestOfflineSyncStatus() {
+        OfflineSyncStatusDTO result = offlineSyncService.getLatestOfflineSyncStatus();
+        if (Objects.isNull(result)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Get the next offline sync record after the given id, ordered ascending.
+     *
+     * @param id the id to search after
+     * @return 200 with OfflineSyncStatusDTO, or 404 if no next record exists
+     */
+    @GetMapping("/next-status/{id}")
+    public ResponseEntity<OfflineSyncStatusDTO> getNextOfflineSyncStatus(@PathVariable Long id) {
+        OfflineSyncStatusDTO result = offlineSyncService.getNextOfflineSyncStatus(id);
+        if (Objects.isNull(result)) {
+            return ResponseEntity.notFound().build();
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Get aggregated summary of offline sync records grouped by spice user, type,
+     * assessment type, and status for Household, HouseholdMember, and Assessment types.
+     * All query parameters are optional and narrow the result set when provided.
+     *
+     * @param startDate   include rows updated on or after this date (ISO format, nullable)
+     * @param endDate     include rows updated on or before this date (ISO format, nullable)
+     * @param spiceUserId filter to a specific spice user id (nullable)
+     * @param status      filter to a specific status value (nullable)
+     * @return list of OfflineSyncSummaryDTO
+     */
+    @GetMapping("/summary")
+    public List<OfflineSyncSummaryDTO> getOfflineSyncSummary(
+            @RequestParam(required = false) Date startDate,
+            @RequestParam(required = false) Date endDate,
+            @RequestParam(required = false) List<Integer> spiceUserIds,
+            @RequestParam(required = false) String status) {
+        return offlineSyncService.getOfflineSyncSummary(startDate, endDate, spiceUserIds, status);
+    }
+
+    /**
+     * Get count of offline sync records filtered by status, type, assessment type, and spice user IDs.
+     *
+     * @param spiceUserIds   list of spice user IDs to filter by (optional)
+     * @param type           type to filter by (optional)
+     * @param assessmentType assessment type to filter by, only applies when type is 'Assessment' (optional)
+     * @param status         status to filter by (optional)
+     * @return count of matching records
+     */
+    @GetMapping("/count")
+    public Long getStatusCountFiltered(
+            @RequestParam(required = false) List<Integer> spiceUserIds,
+            @RequestParam(required = false) String type,
+            @RequestParam(required = false) String assessmentType,
+            @RequestParam(required = false) String status) {
+        return offlineSyncService.getStatusCountFiltered(status, type, assessmentType, spiceUserIds);
+    }
+
+    /**
      * Upload organization data in provenance
      *
      * @param request - Request object
@@ -214,7 +286,7 @@ public class OfflineSyncController {
         try {
             Map<Long, String> villageFacilityMap = new HashMap<>();
             List<Long> organizationIds = getUserOrganizationIds(request);
-            List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(offlineSyncService.getAccessToken(),
+            List<HealthFacilityDTO> healthFacilities = adminServiceApiInterface.getFacilityByTenants(CommonUtil.getAuthToken(),
                     CommonUtil.getClient(), organizationIds);
             healthFacilities.forEach(healthFacility ->
                 healthFacility.getLinkedVillages().forEach(village -> villageFacilityMap.put(village.getId(), healthFacility.getFhirId())));

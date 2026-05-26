@@ -51,6 +51,7 @@ import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.RoleDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
 import com.mdtlabs.coreplatform.commonservice.common.ErrorConstants;
+import com.mdtlabs.coreplatform.commonservice.common.exception.BadRequestException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
@@ -1547,6 +1548,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     @Override
     public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) {
+        if (Objects.isNull(request) || Objects.isNull(request.getVillageIds()) || request.getVillageIds().isEmpty()) {
+            throw new BadRequestException(1010);
+        }
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
         offlineSyncLog.setLastSyncTime(request.getLastSyncTime());

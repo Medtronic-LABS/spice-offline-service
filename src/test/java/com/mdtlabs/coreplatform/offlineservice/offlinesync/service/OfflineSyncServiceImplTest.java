@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.exception.BadRequestException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
@@ -1342,6 +1343,39 @@ class OfflineSyncServiceImplTest {
         //then
         FileDTO response = offlineSyncService.getJsonFile(request);
         assertEquals(fileName, response.getName());
+    }
+
+    @Test
+    void fetchSyncedDataThrowsBadRequestWhenVillageIdsNull() {
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(null);
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+                () -> offlineSyncService.fetchSyncedData(requestDTO));
+
+        assertEquals(1010, exception.getCode());
+        verify(offlineSyncLogRepository, never()).save(any());
+    }
+
+    @Test
+    void fetchSyncedDataThrowsBadRequestWhenVillageIdsEmpty() {
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of());
+
+        BadRequestException exception = assertThrows(BadRequestException.class,
+                () -> offlineSyncService.fetchSyncedData(requestDTO));
+
+        assertEquals(1010, exception.getCode());
+        verify(offlineSyncLogRepository, never()).save(any());
+    }
+
+    @Test
+    void fetchSyncedDataThrowsBadRequestWhenRequestNull() {
+        BadRequestException exception = assertThrows(BadRequestException.class,
+                () -> offlineSyncService.fetchSyncedData(null));
+
+        assertEquals(1010, exception.getCode());
+        verify(offlineSyncLogRepository, never()).save(any());
     }
 
     @Test

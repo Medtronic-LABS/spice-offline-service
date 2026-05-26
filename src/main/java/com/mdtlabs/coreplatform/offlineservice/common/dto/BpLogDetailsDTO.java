@@ -10,9 +10,9 @@ import lombok.Data;
 @Data
 public class BpLogDetailsDTO {
 
-    private String systolic;
-    
-    private String diastolic;
-    
-    private String pulse;
+    private Integer systolic;
+
+    private Integer diastolic;
+
+    private Integer pulse;
 }

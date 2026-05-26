@@ -2,12 +2,18 @@ package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import java.util.List;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import lombok.Data;
 
 /**
  * DTO for Eye Care assessment details.
+ * <p>
+ * {@code eyeTestOutcomes} binds JSON arrays, e.g. {@code "eyeTestOutcomes": ["presbyopia"]}.
+ * </p>
  */
 @Data
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class EyeCareDTO {
 
     private List<String> eyeTestOutcomes;
@@ -24,4 +30,3 @@ public class EyeCareDTO {
 
     private String referPlace;
 }
-

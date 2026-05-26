@@ -64,5 +64,9 @@ public class GlucoseLogDTO {
 
     private String medicationFrequencyBg;
 
+    private String diagnosedGlucose;
+
+    private String diagnosedGlucoseMedication;
+
 }
 

@@ -94,6 +94,13 @@ public class HouseholdMemberDTO implements Serializable {
     /** Local/offline guardian id when household not yet synced; resolved to guardianFhirId in batch sync. */
     private Long guardianId;
 
+    /**
+     * Guardian referenceId — the guardian member's baseEntityId/referenceId (a UUID). Used by
+     * data migration to link a child to its mother by UUID when {@code guardianId} (the numeric
+     * in-app local id) is absent; resolved to guardianFhirId in batch sync.
+     */
+    private String guardianReferenceId;
+
     private Long subVillageId;
 
     private String subVillage;

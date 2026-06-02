@@ -118,4 +118,6 @@ public class HouseholdMemberDTO implements Serializable {
 
     /** Role name at member creation (optional). */
     private String createdByRoleName;
+
+    private String qrCode;
 }

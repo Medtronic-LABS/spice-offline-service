@@ -52,4 +52,10 @@ public class RequestDTO {
 
     private String roleName;
 
+    /**
+     * Optional FHIR Practitioner resource id (numeric part of Practitioner/{id} on Encounter.participant).
+     * When set, results are limited to encounters that practitioner participated in.
+     */
+    private String practitionerId;
+
 }

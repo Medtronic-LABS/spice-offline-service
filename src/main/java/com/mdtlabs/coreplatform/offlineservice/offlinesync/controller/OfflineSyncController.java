@@ -161,9 +161,10 @@ public class OfflineSyncController {
     }
 
     /**
-     * Gets member assessment history for all members in the given villages.
+     * Gets member assessment history scoped by villageIds, memberId, and/or optional practitionerId.
      *
-     * @param request request with villageIds, optional lastSyncTime, currentSyncTime
+     * @param request request with villageIds and/or memberId and/or practitionerId, optional lastSyncTime,
+     *                currentSyncTime
      * @return flat list of assessment history items tagged with householdMemberId
      */
     @PostMapping("/member-assessment-history")

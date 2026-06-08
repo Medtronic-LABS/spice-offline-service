@@ -58,6 +58,8 @@ public class FollowUpDTO implements Serializable {
 
     private String referredSiteId;
 
+    private String referralFacilityType;
+
     private String villageId;
 
     private Long calledAt;

@@ -21,6 +21,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -1607,16 +1608,22 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 }).get();
                  executor.shutdown();
             } else {
-              
+                boolean skipPoFoVillageScopedData = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.TEN);
-                CompletableFuture<List<HouseholdDTO>> households = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdList(authToken,
-                        client, request), executor);
-                CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken,
-                        client, request), executor);
-                CompletableFuture<List<PregnancyInfo>> pregnancyInfos = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken,
-                        client, request), executor);
-                CompletableFuture<List<FollowUpDTO>> followUps = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getFollowUpList(authToken,
-                        client, request), executor);
+                CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
+                        skipPoFoVillageScopedData,
+                        () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
+                        executor);
+                CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
+                        () -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request), executor);
+                CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
+                        skipPoFoVillageScopedData,
+                        () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
+                        executor);
+                CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
+                        skipPoFoVillageScopedData,
+                        () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
+                        executor);
                 CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> getFollowUpCriteriaCached(authToken,
                         client, request), executor);
                 CompletableFuture<List<HouseholdMemberLinkDTO>> householdMemberLinks = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getHouseholdMemberLinkList(authToken,
@@ -1629,7 +1636,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
                 CompletableFuture<List<RxBuddyDTO>> rxBuddies = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getRxBuddyList(authToken,
                         client, request), executor);
-                if (Boolean.TRUE.equals(isSmartAnc)) {
+                if (Boolean.TRUE.equals(isSmartAnc) && !skipPoFoVillageScopedData) {
                     ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
                             client, request), executor);
                 }
@@ -1809,6 +1816,19 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             return Optional.empty();
         }
         return Optional.of(ctx);
+    }
+
+    private boolean isProgramOrganizerOrFieldOrganizerRole(String roleName) {
+        return com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER.equals(roleName)
+                || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER.equals(roleName);
+    }
+
+    private static <T> CompletableFuture<List<T>> supplyListAsyncOrEmpty(
+            boolean skipCall, Supplier<List<T>> supplier, ExecutorService executor) {
+        if (skipCall) {
+            return CompletableFuture.completedFuture(Collections.emptyList());
+        }
+        return CompletableFuture.supplyAsync(supplier, executor);
     }
 
     /**

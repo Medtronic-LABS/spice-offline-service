@@ -59,6 +59,8 @@ import feign.FeignException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.ArgumentMatchers;
 import org.mockito.InjectMocks;
@@ -1465,6 +1467,65 @@ class OfflineSyncServiceImplTest {
             assertEquals(memberDTOList, response.getMembers());
             assertEquals(pregnancyInfoList, response.getPregnancyInfos());
             assertNull(response.getAncResults());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER
+    })
+    void fetchSyncedData_poOrFoRole_skipsHouseholdsFollowUpsAndPregnancyInfos(String roleName) {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(99L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(roleName);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(99L);
+        requestDTO.setDataRequired(true);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(
+                TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
+        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(memberDTOList);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(followUpCriteria);
+            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenReturn(Collections.emptyList());
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+
+            assertNotNull(response);
+            assertTrue(response.getHouseholds().isEmpty());
+            assertTrue(response.getFollowUps().isEmpty());
+            assertTrue(response.getPregnancyInfos().isEmpty());
+            assertEquals(memberDTOList, response.getMembers());
+            verify(spiceServiceApiInterface, never()).getHouseholdList(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, never()).getFollowUpList(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillages(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, atLeastOnce()).getHouseholdMemberList(anyString(), anyString(), any());
         }
     }
 

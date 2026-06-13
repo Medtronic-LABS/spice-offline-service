@@ -50,4 +50,14 @@ public class FollowUpCriteria implements Serializable {
 
     private int lostToFollowupRemainingDays;
 
+    private int screeningRetryAttempts;
+
+    private int missedVisitRetryAttempts;
+
+    private int overdueRetryAttempts;
+
+    private int lostToRetryAttempts;
+
+    private int redRiskRetryAttempts;
+
 }

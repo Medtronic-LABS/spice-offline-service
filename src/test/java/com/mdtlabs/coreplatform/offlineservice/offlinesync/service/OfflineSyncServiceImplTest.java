@@ -25,10 +25,12 @@ import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
@@ -1104,12 +1106,117 @@ class OfflineSyncServiceImplTest {
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
         when(objectMapper.readValue(serializedFollowUpData, FollowUpDTO.class)).thenReturn(followUpDTO);
-        when(spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUpDTO)).thenThrow(FeignException.FeignClientException.class);
+        when(spiceServiceApiInterface.updateCallRegister(eq(bearerToken), eq(Constants.CLIENT), any(CallRegisterDetailDTO.class)))
+                .thenThrow(FeignException.FeignClientException.class);
 
         //then
         offlineSyncService.processRequestQueue(serializedFollowUpData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
+        verify(spiceServiceApiInterface).updateCallRegister(eq(bearerToken), eq(Constants.CLIENT), any(CallRegisterDetailDTO.class));
+        verify(spiceServiceApiInterface, never()).createFollowUp(anyString(), anyString(), any());
+        verify(spiceServiceApiInterface, never()).updateFollowUp(anyString(), anyString(), any());
+    }
+
+    @Test
+    void processFollowUpData_withCallRegisterDetails_syncsCallRegisterDetails() throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
+        followUpDTO.setId(38L);
+        String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(followUpDTO), null, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedFollowUpData, FollowUpDTO.class)).thenReturn(followUpDTO);
+        when(spiceServiceApiInterface.updateCallRegister(eq(bearerToken), eq(Constants.CLIENT), any(CallRegisterDetailDTO.class)))
+                .thenReturn(ResponseEntity.ok(null));
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processFollowUpData", serializedFollowUpData, offlineSync);
+
+        ArgumentCaptor<CallRegisterDetailDTO> detailCaptor = ArgumentCaptor.forClass(CallRegisterDetailDTO.class);
+        verify(spiceServiceApiInterface).updateCallRegister(eq(bearerToken), eq(Constants.CLIENT), detailCaptor.capture());
+        assertEquals(38L, detailCaptor.getValue().getCallRegisterId());
+        verify(spiceServiceApiInterface, never()).createFollowUp(anyString(), anyString(), any());
+        verify(spiceServiceApiInterface, never()).updateFollowUp(anyString(), anyString(), any());
         assertEquals(Constants.SUCCESS, offlineSync.getStatus());
+        assertEquals("38", offlineSync.getReferenceId());
+    }
+
+    @Test
+    void processFollowUpData_withoutCallRegisterDetails_createsFollowUpWhenIdIsNull() throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUpDTO();
+        followUpDTO.setFollowUpDetails(null);
+        followUpDTO.setId(null);
+        String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(followUpDTO), null, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        FollowUpDTO createdFollowUp = TestDataProvider.getFollowUpDTO();
+        createdFollowUp.setId(99L);
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedFollowUpData, FollowUpDTO.class)).thenReturn(followUpDTO);
+        when(spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUpDTO)).thenReturn(createdFollowUp);
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processFollowUpData", serializedFollowUpData, offlineSync);
+
+        verify(spiceServiceApiInterface).createFollowUp(bearerToken, Constants.CLIENT, followUpDTO);
+        verify(spiceServiceApiInterface, never()).updateFollowUp(anyString(), anyString(), any());
+        verify(spiceServiceApiInterface, never()).updateCallRegister(anyString(), anyString(), any());
+        assertEquals(Constants.SUCCESS, offlineSync.getStatus());
+        assertEquals("99", offlineSync.getReferenceId());
+    }
+
+    @Test
+    void processFollowUpData_withoutCallRegisterDetails_updatesFollowUpWhenIdPresent() throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUpDTO();
+        followUpDTO.setFollowUpDetails(Collections.emptyList());
+        followUpDTO.setId(55L);
+        String serializedFollowUpData = TestDataProvider.serializeData(followUpDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(followUpDTO), null, Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedFollowUpData, FollowUpDTO.class)).thenReturn(followUpDTO);
+        when(spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUpDTO)).thenReturn(followUpDTO);
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processFollowUpData", serializedFollowUpData, offlineSync);
+
+        verify(spiceServiceApiInterface).updateFollowUp(bearerToken, Constants.CLIENT, followUpDTO);
+        verify(spiceServiceApiInterface, never()).createFollowUp(anyString(), anyString(), any());
+        verify(spiceServiceApiInterface, never()).updateCallRegister(anyString(), anyString(), any());
+        assertEquals(Constants.SUCCESS, offlineSync.getStatus());
+        assertEquals("55", offlineSync.getReferenceId());
+    }
+
+    @Test
+    void syncCallRegisterDetails_invokesUpdateCallRegisterForEachDetail() {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
+        followUpDTO.setId(38L);
+        FollowUpDetailDTO secondDetail = new FollowUpDetailDTO();
+        secondDetail.setAttempts(2L);
+        secondDetail.setCallDate(new Date());
+        followUpDTO.getFollowUpDetails().add(secondDetail);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+
+        when(spiceServiceApiInterface.updateCallRegister(eq(bearerToken), eq(Constants.CLIENT), any(CallRegisterDetailDTO.class)))
+                .thenReturn(ResponseEntity.ok(null));
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "syncCallRegisterDetails", bearerToken, followUpDTO);
+
+        verify(spiceServiceApiInterface, times(2)).updateCallRegister(eq(bearerToken), eq(Constants.CLIENT), any(CallRegisterDetailDTO.class));
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -16,6 +17,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.enumeration.AppointmentTyp
  * @author Maria Antony Created on April 29, 2024.
  */
 @Data
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class FollowUpDTO implements Serializable {
 
     private Long id;

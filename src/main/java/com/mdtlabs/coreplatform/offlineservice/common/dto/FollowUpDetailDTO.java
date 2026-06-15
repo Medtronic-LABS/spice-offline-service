@@ -1,9 +1,13 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonSetter;
 import com.mdtlabs.coreplatform.offlineservice.common.enumeration.CallStatus;
 import lombok.Data;
 
 import java.util.Date;
+import java.util.Objects;
 
 /**
  * <p>
@@ -13,11 +17,12 @@ import java.util.Date;
  * @author Maria Antony Created on April 29, 2024.
  */
 @Data
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class FollowUpDetailDTO {
 
-    private Date callDate;
+    private Long id;
 
-    private Integer duration;
+    private Date callDate;
 
     private CallStatus status;
 
@@ -38,5 +43,51 @@ public class FollowUpDetailDTO {
     private String longitude;
 
     private boolean isInitiated;
+
+    /** Mobile call-register fields (mapped to spice before sync). */
+    private Boolean wrongNumber;
+
+    private String callType;
+
+    private Long followUpId;
+
+    private Boolean isSynced;
+
+    private String calledByUserId;
+
+    private String calledByUserName;
+
+    private String calledByUserRole;
+
+    private String visitRejectReason;
+
+    private String otherVisitRejectReason;
+
+    private Boolean isWillingToVisitUHC;
+
+    @JsonProperty("duration")
+    private Double durationMinutes;
+
+    private Double latitudeValue;
+
+    private Double longitudeValue;
+
+    @JsonSetter("latitude")
+    public void setLatitudeFromMobile(Number latitude) {
+        if (Objects.isNull(latitude)) {
+            return;
+        }
+        this.latitudeValue = latitude.doubleValue();
+        this.latitude = String.valueOf(latitude);
+    }
+
+    @JsonSetter("longitude")
+    public void setLongitudeFromMobile(Number longitude) {
+        if (Objects.isNull(longitude)) {
+            return;
+        }
+        this.longitudeValue = longitude.doubleValue();
+        this.longitude = String.valueOf(longitude);
+    }
 
 }

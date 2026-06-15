@@ -72,6 +72,11 @@ public class Constants {
     public static final String PREGNANCYOUTCOME = "PREGNANCYOUTCOME";
     public static final String CHILDREN = "children";
     public static final String NON_COMMUNITY = "NON_COMMUNITY";
+    public static final String COMMUNITY = "COMMUNITY";
+    public static final String WRONG_NUMBER = "WRONG_NUMBER";
+    public static final String SUCCESSFUL = "SUCCESSFUL";
+    public static final String UN_SUCCESSFUL = "UNSUCCESSFUL";
+    public static final String UN_ANSWERED = "UN_ANSWERED";
 
     public static final String AFRICA = "AFRICA";
     public static final String REQUEST_FROM = "requestFrom";

@@ -8,10 +8,12 @@ import feign.FeignException;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
@@ -179,6 +181,20 @@ public interface SpiceServiceApiInterface {
     @PostMapping("/follow-up/update")
     FollowUpDTO updateFollowUp(@RequestHeader("Authorization") String token, @RequestHeader("client") String client,
                                @RequestBody FollowUpDTO followUp) throws FeignException;
+
+    /**
+     * Updates call register (Spice v1.0 PUT /call-register).
+     *
+     * @param token                   auth token
+     * @param client                  auth client
+     * @param callRegisterDetailDTO   call register detail payload
+     * @return spice success response body
+     * @throws FeignException
+     */
+    @PutMapping("/call-register")
+    ResponseEntity<Object> updateCallRegister(@RequestHeader("Authorization") String token,
+                                              @RequestHeader("client") String client,
+                                              @RequestBody CallRegisterDetailDTO callRegisterDetailDTO) throws FeignException;
 
     /**
      * Retrieve followup list.

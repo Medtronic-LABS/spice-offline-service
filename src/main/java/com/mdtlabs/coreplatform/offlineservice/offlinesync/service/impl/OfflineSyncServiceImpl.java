@@ -30,6 +30,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.CommunityProfileDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
@@ -87,6 +88,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.TreatmentDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
+import com.mdtlabs.coreplatform.offlineservice.helper.CallRegisterFollowUpMapper;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
@@ -1350,11 +1352,24 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         FollowUpDTO followUp = objectMapper.readValue(data, FollowUpDTO.class);
         String bearerToken = getAccessToken();
-        FollowUpDTO followUpResponse = Objects.isNull(followUp.getId()) ?
-                spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
-                spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
+        FollowUpDTO followUpResponse;
+        if (CallRegisterFollowUpMapper.hasCallRegisterDetails(followUp)) {
+            CallRegisterFollowUpMapper.prepareForCallRegisterSync(followUp);
+            syncCallRegisterDetails(bearerToken, followUp);
+            followUpResponse = followUp;
+        } else {
+            followUpResponse = Objects.isNull(followUp.getId()) ?
+                    spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
+                    spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
+        }
         offlineSync.setStatus(Constants.SUCCESS);
         offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
+    }
+
+    private void syncCallRegisterDetails(String bearerToken, FollowUpDTO followUp) {
+        for (CallRegisterDetailDTO callRegisterDetail : CallRegisterFollowUpMapper.toCallRegisterDetailDTOs(followUp)) {
+            spiceServiceApiInterface.updateCallRegister(bearerToken, Constants.CLIENT, callRegisterDetail);
+        }
     }
 
     /**

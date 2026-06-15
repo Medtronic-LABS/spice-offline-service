@@ -42,6 +42,8 @@ public class HouseholdMemberDTO implements Serializable {
 
     private Long villageId;
 
+    private String otherVillage;
+
     private List<AssessmentDTO> assessments;
 
     private Date dateOfBirth;

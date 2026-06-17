@@ -89,6 +89,9 @@ public class Constants {
     /** JSON key for role snapshot on provenance when queuing offline household members. */
     public static final String SPICE_ROLE = "spiceRole";
 
+    public static final String CREATED_BY_SPICE_USER_ID = "createdBySpiceUserId";
+    public static final String CREATED_BY_ROLE_NAME = "createdByRoleName";
+
     public static final String COMMUNITY_PROFILE = "CommunityProfile";
     public static final String COMMUNITY_PROFILES = "communityProfiles";
 

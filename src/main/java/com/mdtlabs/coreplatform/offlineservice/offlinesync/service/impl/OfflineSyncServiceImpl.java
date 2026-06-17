@@ -1888,6 +1888,19 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (!provenance.containsKey(Constants.SPICE_ROLE)) {
             resolveCreatorRoleNameFromContext(ctx).ifPresent(r -> provenance.computeIfAbsent(Constants.SPICE_ROLE, k -> r));
         }
+        if (householdMember.get(Constants.CREATED_BY_SPICE_USER_ID) == null) {
+            Object spiceUserId = provenance.get(Constants.SPICE_USER_ID);
+            if (spiceUserId != null) {
+                householdMember.put(Constants.CREATED_BY_SPICE_USER_ID, spiceUserId);
+            }
+        }
+        Object roleName = householdMember.get(Constants.CREATED_BY_ROLE_NAME);
+        if (roleName == null || (roleName instanceof String s && s.isBlank())) {
+            Object spiceRole = provenance.get(Constants.SPICE_ROLE);
+            if (spiceRole instanceof String r && !r.isBlank()) {
+                householdMember.put(Constants.CREATED_BY_ROLE_NAME, r);
+            }
+        }
     }
 
     @SuppressWarnings("unchecked")

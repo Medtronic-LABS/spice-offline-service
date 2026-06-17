@@ -22,6 +22,8 @@ public class FollowUpDetailDTO {
 
     private Long id;
 
+    private Long callRegisterId;
+
     private Date callDate;
 
     private CallStatus status;
@@ -45,6 +47,7 @@ public class FollowUpDetailDTO {
     private boolean isInitiated;
 
     /** Mobile call-register fields (mapped to spice before sync). */
+    @JsonProperty("isWrongNumber")
     private Boolean wrongNumber;
 
     private String callType;
@@ -55,7 +58,7 @@ public class FollowUpDetailDTO {
 
     private String calledByUserId;
 
-    private String calledByUserName;
+    private String calledByUserFullName;
 
     private String calledByUserRole;
 
@@ -64,6 +67,22 @@ public class FollowUpDetailDTO {
     private String otherVisitRejectReason;
 
     private Boolean isWillingToVisitUHC;
+
+    private Long referenceId;
+
+    private Long createdBy;
+
+    private Long updatedBy;
+
+    private Date createdAt;
+
+    private Date updatedAt;
+
+    @JsonProperty("isActive")
+    private boolean isActive;
+
+    @JsonProperty("isDeleted")
+    private boolean isDeleted;
 
     @JsonProperty("duration")
     private Double durationMinutes;

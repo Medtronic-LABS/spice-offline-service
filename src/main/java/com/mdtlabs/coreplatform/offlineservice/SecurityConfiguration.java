@@ -76,7 +76,7 @@ public class SecurityConfiguration {
 		config.addAllowedMethod(HttpMethod.DELETE);
 		config.addAllowedMethod(HttpMethod.PATCH);
 		config.addAllowedMethod(HttpMethod.OPTIONS);
-		source.registerCorsConfiguration("*" + "/" + "*", config);
+		source.registerCorsConfiguration("/**", config);
 		return source;
 	}
 

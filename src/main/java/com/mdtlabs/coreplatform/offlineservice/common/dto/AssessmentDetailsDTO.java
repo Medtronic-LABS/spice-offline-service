@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.mdtlabs.coreplatform.offlineservice.common.FlexibleStringDeserializer;
 import lombok.Data;
@@ -39,6 +40,9 @@ public class AssessmentDetailsDTO {
     private NCDDTO ncd;
 
     private EyeCareDTO eyeCare;
+
+    @JsonProperty("eye_care")
+    private EyeCareSectionDTO eyeCareSection;
 
     private CataractDTO cataract;
 

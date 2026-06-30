@@ -1580,7 +1580,8 @@ class OfflineSyncServiceImplTest {
     @ParameterizedTest
     @ValueSource(strings = {
             com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
-            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER,
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP
     })
     void fetchSyncedData_poOrFoRole_skipsHouseholdsFollowUpsAndPregnancyInfos(String roleName) {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);

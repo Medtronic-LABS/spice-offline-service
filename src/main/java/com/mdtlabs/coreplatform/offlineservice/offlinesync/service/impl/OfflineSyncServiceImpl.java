@@ -1526,6 +1526,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (names.contains(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER)) {
             return Optional.of(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER);
         }
+        if (names.contains(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP)) {
+            return Optional.of(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP);
+        }
         if (names.contains(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI)) {
             return Optional.of(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI);
         }
@@ -1576,6 +1579,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
         if (ctxOpt.isPresent()) {
             request.setRoleName(ctxOpt.get().getRoles().get(0).getName());
+            if (Objects.isNull(request.getUserId())) {
+                request.setUserId(ctxOpt.get().getId());
+            }
         }
         try {
             if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
@@ -1623,20 +1629,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 }).get();
                  executor.shutdown();
             } else {
-                boolean skipPoFoVillageScopedData = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
+                boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.TEN);
                 CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
-                        skipPoFoVillageScopedData,
+                        skipVillageScopedData,
                         () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
                         executor);
                 CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
                         () -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request), executor);
                 CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
-                        skipPoFoVillageScopedData,
+                        skipVillageScopedData,
                         () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
                         executor);
                 CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
-                        skipPoFoVillageScopedData,
+                        skipVillageScopedData,
                         () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
                         executor);
                 CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> getFollowUpCriteriaCached(authToken,
@@ -1651,7 +1657,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
                 CompletableFuture<List<RxBuddyDTO>> rxBuddies = CompletableFuture.supplyAsync(() -> spiceServiceApiInterface.getRxBuddyList(authToken,
                         client, request), executor);
-                if (Boolean.TRUE.equals(isSmartAnc) && !skipPoFoVillageScopedData) {
+                if (Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData) {
                     ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
                             client, request), executor);
                 }
@@ -1833,9 +1839,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         return Optional.of(ctx);
     }
 
-    private boolean isProgramOrganizerOrFieldOrganizerRole(String roleName) {
+    private boolean isVillageScopeSkipRole(String roleName) {
         return com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER.equals(roleName)
-                || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER.equals(roleName);
+                || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER.equals(roleName)
+                || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP.equals(roleName);
     }
 
     private static <T> CompletableFuture<List<T>> supplyListAsyncOrEmpty(

@@ -28,6 +28,8 @@ public class CataractDetailsDTO {
     
     private String typeOfGlass;
 
+    private String referPlace;
+
     private List<String> historyOfOtherDiseases;
 
     private List<String> operationName;

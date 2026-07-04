@@ -17,6 +17,8 @@ public class PrescriptionDTO {
 
     private String frequencyName;
 
+    private Date prescribedSince;
+
     private String categoryName;
 
     private Boolean isActive;

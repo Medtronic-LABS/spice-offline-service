@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.producer;
 
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import io.awspring.cloud.sqs.operations.SqsTemplate;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +25,12 @@ public class ProducerService {
 
     @Value("${app.mq-producer-channnel}")
     public String producerChannel;
+
+    @Value("${app.mq-trace-enabled:false}")
+    public boolean mqTraceEnabled;
+
+    @Value("${HOSTNAME:local}")
+    public String instanceId;
 
     private final StreamBridge streamBridge;
 
@@ -51,22 +58,61 @@ public class ProducerService {
                     .copyHeaders(messageHeaders)
                     .build();
 
-            streamBridge.send(producerChannel, message);
+            Object traceId = messageAttributes.get(Constants.FIELD_TRACE_ID);
+            try {
+                boolean sent = streamBridge.send(producerChannel, message);
+                if (mqTraceEnabled) {
+                    Logger.logInfo(String.format(
+                            "[MQ-TRACE] PRODUCER publish (single) channel=%s traceId=%s groupId=%s sent=%s payloadBytes=%d",
+                            producerChannel, String.valueOf(traceId), messageGroupId, sent,
+                            messageBody == null ? 0 : messageBody.length()));
+                }
+            } catch (Exception e) {
+                if (mqTraceEnabled) {
+                    Logger.logError(String.format(
+                            "[MQ-TRACE] PRODUCER publish FAILED (single) channel=%s traceId=%s groupId=%s error=%s",
+                            producerChannel, String.valueOf(traceId), messageGroupId, e.getMessage()), e);
+                }
+                throw e;
+            }
         }
     }
 
-    public void sendBulkMessage(List<Message<String>> messageEntries, String requestQueueURL)
-    {
-
-        if (Boolean.TRUE.equals(isAwsSqsEnabled))
+    public void sendBulkMessage(List<Message<String>> messageEntries, String requestQueueURL) {
+        if (Boolean.TRUE.equals(isAwsSqsEnabled)) {
             sqsTemplate.sendMany(requestQueueURL, messageEntries);
+        }
         if (Boolean.TRUE.equals(isRabbitMqSqsEnabled)) {
             // Send each message individually; the RabbitMQ binder expects one message per send().
             // Sending a List as payload causes MessageHandlingException and does not match consumer expectations.
             // Trade-off: N sends instead of one; batch size is already capped (e.g. 10) upstream.
-            for (Message<String> message : messageEntries) {
-                streamBridge.send(producerChannel, message);
+            if (mqTraceEnabled) {
+                Logger.logInfo(String.format(
+                        "[MQ-TRACE] PRODUCER publish (bulk) channel=%s count=%d",
+                        producerChannel, messageEntries.size()));
             }
+            for (Message<String> message : messageEntries) {
+                publishBulkMessage(message);
+            }
+        }
+    }
+
+    private void publishBulkMessage(Message<String> message) {
+        Object traceId = message.getHeaders().get(Constants.FIELD_TRACE_ID);
+        try {
+            boolean sent = streamBridge.send(producerChannel, message);
+            if (mqTraceEnabled) {
+                Logger.logInfo(String.format(
+                        "[MQ-TRACE] PRODUCER publish instance=%s channel=%s traceId=%s sent=%s",
+                        instanceId, producerChannel, String.valueOf(traceId), sent));
+            }
+        } catch (Exception e) {
+            if (mqTraceEnabled) {
+                Logger.logError(String.format(
+                        "[MQ-TRACE] PRODUCER publish FAILED instance=%s channel=%s traceId=%s error=%s",
+                        instanceId, producerChannel, String.valueOf(traceId), e.getMessage()), e);
+            }
+            throw e;
         }
     }
 }

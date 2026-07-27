@@ -21,10 +21,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -118,5 +120,85 @@ class ProducerServiceTest {
         producerService.sendBulkMessage(messageEntries, TestConstants.QUEUE_URL);
         verify(sqsTemplate, never()).sendMany(TestConstants.QUEUE_URL, messageEntries);
 
+    }
+
+    @Test
+    void sendMessageLogsTraceOnSuccessWhenMqTraceEnabled() throws JsonProcessingException {
+        //given
+        Map<String, Object> messageAttributes = new HashMap<>();
+        String serializedData = TestDataProvider.serializeData(TestDataProvider.getHouseholdData());
+        ReflectionTestUtils.setField(producerService, TestConstants.ISAWSSQSENABLED, Boolean.FALSE);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISRABBITMQSQSENABLED, Boolean.TRUE);
+        ReflectionTestUtils.setField(producerService, "mqTraceEnabled", true);
+        ReflectionTestUtils.setField(producerService, "producerChannel", TestConstants.CLIENT);
+
+        //when
+        when(streamBridge.send(anyString(), any(Message.class))).thenReturn(true);
+
+        //then
+        producerService.sendMessage(serializedData, TestConstants.GROUP_ID,
+                messageAttributes, TestConstants.QUEUE_URL);
+        verify(streamBridge, atLeastOnce()).send(anyString(), any(Message.class));
+    }
+
+    @Test
+    void sendMessageLogsTraceAndRethrowsWhenMqTraceEnabledAndSendFails() throws JsonProcessingException {
+        //given
+        Map<String, Object> messageAttributes = new HashMap<>();
+        String serializedData = TestDataProvider.serializeData(new HashMap<>());
+        ReflectionTestUtils.setField(producerService, TestConstants.ISAWSSQSENABLED, Boolean.FALSE);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISRABBITMQSQSENABLED, Boolean.TRUE);
+        ReflectionTestUtils.setField(producerService, "mqTraceEnabled", true);
+        ReflectionTestUtils.setField(producerService, "producerChannel", TestConstants.CLIENT);
+
+        //when
+        doThrow(new RuntimeException(TestConstants.EXCEPTION)).when(streamBridge).send(anyString(), any(Message.class));
+
+        //then
+        assertThrows(RuntimeException.class, () -> producerService.sendMessage(serializedData, TestConstants.GROUP_ID,
+                messageAttributes, TestConstants.QUEUE_URL));
+    }
+
+    @Test
+    void sendBulkMessageLogsTraceOnSuccessWhenMqTraceEnabled() throws JsonProcessingException {
+        //given
+        String serializedData = TestDataProvider.serializeData(new HashMap<>());
+        Message<String> message = MessageBuilder
+                .withPayload(serializedData)
+                .copyHeaders(TestDataProvider.getMessageHeader(TestConstants.ONE))
+                .build();
+        List<Message<String>> messageEntries = List.of(message);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISAWSSQSENABLED, Boolean.FALSE);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISRABBITMQSQSENABLED, Boolean.TRUE);
+        ReflectionTestUtils.setField(producerService, "mqTraceEnabled", true);
+        ReflectionTestUtils.setField(producerService, "producerChannel", TestConstants.CLIENT);
+        ReflectionTestUtils.setField(producerService, "instanceId", TestConstants.CLIENT);
+
+        when(streamBridge.send(anyString(), any(Message.class))).thenReturn(true);
+
+        //then
+        producerService.sendBulkMessage(messageEntries, TestConstants.QUEUE_URL);
+        verify(streamBridge, atLeastOnce()).send(anyString(), any(Message.class));
+    }
+
+    @Test
+    void sendBulkMessageLogsTraceAndRethrowsWhenMqTraceEnabledAndSendFails() throws JsonProcessingException {
+        //given
+        String serializedData = TestDataProvider.serializeData(new HashMap<>());
+        Message<String> message = MessageBuilder
+                .withPayload(serializedData)
+                .copyHeaders(TestDataProvider.getMessageHeader(TestConstants.ONE))
+                .build();
+        List<Message<String>> messageEntries = List.of(message);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISAWSSQSENABLED, Boolean.FALSE);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISRABBITMQSQSENABLED, Boolean.TRUE);
+        ReflectionTestUtils.setField(producerService, "mqTraceEnabled", true);
+        ReflectionTestUtils.setField(producerService, "producerChannel", TestConstants.CLIENT);
+
+        doThrow(new RuntimeException(TestConstants.EXCEPTION)).when(streamBridge).send(anyString(), any(Message.class));
+
+        //then
+        assertThrows(RuntimeException.class,
+                () -> producerService.sendBulkMessage(messageEntries, TestConstants.QUEUE_URL));
     }
 }

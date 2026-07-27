@@ -30,6 +30,12 @@ public class RabbitMQConsumerService implements Consumer<Message<String>>
 
     ObjectMapper objectMapper;
 
+    @org.springframework.beans.factory.annotation.Value("${app.mq-trace-enabled:false}")
+    boolean mqTraceEnabled;
+
+    @org.springframework.beans.factory.annotation.Value("${HOSTNAME:local}")
+    String instanceId;
+
     public RabbitMQConsumerService(OfflineSyncService offlineSyncService, ObjectMapper objectMapper){
         this.offlineSyncService = offlineSyncService;
         this.objectMapper = objectMapper;
@@ -45,10 +51,18 @@ public class RabbitMQConsumerService implements Consumer<Message<String>>
             Logger.logInfo("Listening Data from Rabbit MQ");
             List<ConsumerData> consumerArr = objectMapper.readValue(messages.getPayload(), new TypeReference<List<ConsumerData>>() {});
 
+            if (mqTraceEnabled) {
+                List<Object> receivedTraceIds = consumerArr.stream()
+                        .map(cd -> cd.getHeaders() == null ? null : cd.getHeaders().get(com.mdtlabs.coreplatform.offlineservice.common.Constants.FIELD_TRACE_ID))
+                        .toList();
+                Logger.logInfo(StringUtil.concatString("[MQ-TRACE] CONSUMER received instance=", instanceId,
+                        " records=", String.valueOf(consumerArr.size()), " traceIds=", String.valueOf(receivedTraceIds)));
+            }
+
             consumerArr.forEach( message ->
                         offlineSyncService.processRequestQueue(message.getPayload(), new MessageHeaders(message.getHeaders())));
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Error processing message from request queue(Rabbit MQ): ", e.getMessage()));
+            Logger.logError(StringUtil.concatString("[MQ-TRACE] CONSUMER error processing message from request queue(Rabbit MQ): ", e.getMessage()));
         }
 
     }

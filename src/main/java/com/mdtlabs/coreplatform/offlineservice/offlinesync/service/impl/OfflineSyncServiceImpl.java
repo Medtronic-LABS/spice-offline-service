@@ -137,6 +137,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     @Value("${app.smart-anc}")
     private Boolean isSmartAnc;
 
+    @Value("${app.mq-trace-enabled:false}")
+    private boolean mqTraceEnabled;
+
+    @Value("${HOSTNAME:local}")
+    private String instanceId;
+
     /**
      * Time-to-live (in seconds) for the in-process FollowUpCriteria cache. The underlying
      * values are derived from @Value-injected static config in spice-service and do not change
@@ -199,6 +205,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             enrichAssessmentsWithReferredSiteIdFromFacilityType(request);
             Logger.logInfo("Constructing message queue");
             List<OfflineSync> offlineSyncs = constructOfflineSync(request);
+            if (mqTraceEnabled) {
+                Map<String, Long> byType = offlineSyncs.stream()
+                        .collect(Collectors.groupingBy(os -> String.valueOf(os.getType()), Collectors.counting()));
+                Logger.logInfo(StringUtil.concatString("[MQ-TRACE] createOfflineSync instance=", instanceId,
+                        " requestId=", String.valueOf(request.get(Constants.REQUEST_ID)), " constructedRows=",
+                        String.valueOf(offlineSyncs.size()), " byType=", String.valueOf(byType),
+                        " traceIds=", String.valueOf(offlineSyncs.stream().map(OfflineSync::getId).toList())));
+            }
             if (!offlineSyncs.isEmpty()) {
                 processMessageEntries(constructMessageEntries(offlineSyncs));
             }
@@ -739,6 +753,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param messageEntries - List of message entries
      */
     private void processMessageEntries(List<Message<String>> messageEntries) {
+        if (mqTraceEnabled) {
+            Logger.logInfo(StringUtil.concatString("[MQ-TRACE] processMessageEntries totalMessages=",
+                    String.valueOf(messageEntries.size()), " mode=",
+                    (Constants.TEN < messageEntries.size() ? "batched" : "bulk")));
+        }
         if (Constants.TEN < messageEntries.size()) {
             processBatchRequest(messageEntries);
         } else {
@@ -756,6 +775,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         int batchSize = Constants.TEN;
         for (int i = Constants.ZERO; i < messageEntries.size(); i += batchSize) {
             int end = Math.min(i + batchSize, messageEntries.size());
+            if (mqTraceEnabled) {
+                Logger.logInfo(StringUtil.concatString("[MQ-TRACE] processBatchRequest batch=[",
+                        String.valueOf(i), ",", String.valueOf(end), ") of ",
+                        String.valueOf(messageEntries.size())));
+            }
             producerService.sendBulkMessage(messageEntries.subList(i, end), requestQueueURL);
         }
     }
@@ -810,10 +834,24 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public void processRequestQueue(String data, MessageHeaders headers) {
         Long traceId = Long.valueOf(headers.get(Constants.FIELD_TRACE_ID).toString());
         OfflineSync offlineSync = offlineSyncRepository.findByIdAndIsDeletedFalse(traceId);
+        if (offlineSync == null) {
+            // Message consumed but no matching offline_sync row for this traceId (e.g. read-before-commit
+            // race across replicas, or a stale/duplicate message). Without this guard the next line NPEs
+            // and accept() silently swallows it — the message is acked and lost with no trace.
+            Logger.logError(StringUtil.concatString(
+                    "[MQ-TRACE] CONSUMER row-not-found traceId=", String.valueOf(traceId),
+                    " instance=", instanceId, " -- message dropped, no offline_sync row to process"));
+            return;
+        }
         Logger.logInfo(StringUtil.concatString("Processing request queue - ", String.valueOf(traceId),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         try {
             processRequestData(data, offlineSync);
+            if (mqTraceEnabled) {
+                Logger.logInfo(StringUtil.concatString("[MQ-TRACE] CONSUMER completed traceId=",
+                        String.valueOf(traceId), " type=", String.valueOf(offlineSync.getType()),
+                        " finalStatus=", String.valueOf(offlineSync.getStatus()), " instance=", instanceId));
+            }
         } catch (Exception e) {
             String errorMessage = e instanceof FeignException.FeignClientException feignException ?
                     feignException.contentUTF8() : e.getMessage();

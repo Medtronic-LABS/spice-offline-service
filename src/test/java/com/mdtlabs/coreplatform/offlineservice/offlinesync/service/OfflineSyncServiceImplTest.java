@@ -418,6 +418,58 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
+    void processBatchRequest_logsTraceWhenMqTraceEnabled() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, "mqTraceEnabled", true);
+        ReflectionTestUtils.setField(offlineSyncService, "instanceId", TestConstants.CLIENT);
+        Map<String, Object> request = new HashMap<>();
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
+        Map<String, Object> householdMemberLinks = TestDataProvider.convertToHashMap(TestDataProvider.getHouseholdMemberLinkDTO());
+
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        request.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        request.put(Constants.REFERENCE_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
+        request.put(Constants.HOUSEHOLD_MEMBER_LINKS, List.of(householdMemberLinks));
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
+                TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
+                householdMemberObj, TestDataProvider.getFixedDate(), Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        List<OfflineSync> offlineSyncList = List.of(offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync,
+                offlineSync);
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+
+        //when
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
+        when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
+        when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
+        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        //then
+        offlineSyncService.createOfflineSync(request);
+        verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    @Test
     void createOfflineSyncWithMemberOnly() throws JsonProcessingException {
         //given
         Map<String, Object> request = new HashMap<>();
@@ -640,6 +692,37 @@ class OfflineSyncServiceImplTest {
         //then
         offlineSyncService.processRequestQueue(serializedData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
+    }
+
+    @Test
+    void processRequestQueue_logsTraceOnCompletionWhenMqTraceEnabled() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, "mqTraceEnabled", true);
+        ReflectionTestUtils.setField(offlineSyncService, "instanceId", TestConstants.CLIENT);
+        String serializedData = TestDataProvider.serializeData(new HashMap<>());
+        Map<String, Object> obj = TestDataProvider.convertToHashMap(new HashMap<>());
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, obj, null, Constants.TYPE, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedData, messageHeaders);
+        verify(offlineSyncRepository, atLeastOnce()).save(any());
+    }
+
+    @Test
+    void processRequestQueue_rowNotFound_logsErrorAndReturnsWithoutProcessing() {
+        //given
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(TestConstants.ONE)).thenReturn(null);
+
+        //then
+        offlineSyncService.processRequestQueue(TestConstants.EXCEPTION, messageHeaders);
+        verify(offlineSyncRepository, never()).save(any());
     }
 
     @Test
@@ -1695,6 +1778,55 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
+    void fetchSyncedData_enrichesUserIdFromContext_whenRequestOmitsUserId() {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(99L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setDataRequired(true);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(
+                TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
+        List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
+        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdMemberList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(memberDTOList);
+            when(spiceServiceApiInterface.getFollowUpList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(followUpDTOList);
+            when(spiceServiceApiInterface.getFollowUpCriteria(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(followUpCriteria);
+            when(spiceServiceApiInterface.getHouseholdMemberLinkList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getCommunityProfileList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getTreatmentDetails(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getRxBuddyList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+                    .thenReturn(Collections.emptyList());
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            offlineSyncService.fetchSyncedData(requestDTO);
+
+            assertEquals(99L, requestDTO.getUserId());
+        }
+    }
+
+    @Test
     void testFetchSyncedDataWithException() {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
@@ -1921,6 +2053,36 @@ class OfflineSyncServiceImplTest {
             RequestDTO sent = captor.getValue();
             assertEquals(77L, sent.getUserId());
             assertEquals(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_SHASTIYA_KORMI, sent.getRoleName());
+        }
+    }
+
+    @Test
+    void getMemberAssessmentHistory_chcpRole_resolvesRoleFromContext() {
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(88L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of("1"));
+        AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            when(spiceServiceApiInterface.getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
+                    any(RequestDTO.class))).thenReturn(List.of(item));
+
+            offlineSyncService.getMemberAssessmentHistory(requestDTO);
+
+            ArgumentCaptor<RequestDTO> captor = ArgumentCaptor.forClass(RequestDTO.class);
+            verify(spiceServiceApiInterface).getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
+                    captor.capture());
+            RequestDTO sent = captor.getValue();
+            assertEquals(88L, sent.getUserId());
+            assertEquals(com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP, sent.getRoleName());
         }
     }
 

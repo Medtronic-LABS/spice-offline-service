@@ -1630,6 +1630,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                  executor.shutdown();
             } else {
                 boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
+                boolean skipFollowUps = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
                 ExecutorService executor = Executors.newFixedThreadPool(Constants.TEN);
                 CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
                         skipVillageScopedData,
@@ -1642,7 +1643,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
                         executor);
                 CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
-                        skipVillageScopedData,
+                        skipFollowUps,
                         () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
                         executor);
                 CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> getFollowUpCriteriaCached(authToken,
@@ -1843,6 +1844,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         return com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER.equals(roleName)
                 || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER.equals(roleName)
                 || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_CHCP.equals(roleName);
+    }
+
+    /**
+     * PO/FO do not sync village-scoped follow-ups. CHCP syncs follow-ups created by the logged-in user.
+     */
+    private boolean isProgramOrganizerOrFieldOrganizerRole(String roleName) {
+        return com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER.equals(roleName)
+                || com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER.equals(roleName);
     }
 
     private static <T> CompletableFuture<List<T>> supplyListAsyncOrEmpty(

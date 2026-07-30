@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.helper;
 
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
@@ -14,6 +15,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDetailDTO;
  * Maps mobile offline call-register payloads to the Spice v1.0 follow-up / call-register format.
  */
 public final class CallRegisterFollowUpMapper {
+
+    private static final String WRONG_NUMBER_LABEL = "wrong number";
 
     private CallRegisterFollowUpMapper() {
     }
@@ -38,7 +41,7 @@ public final class CallRegisterFollowUpMapper {
         if (Objects.isNull(followUp.getCallRegisterId()) && Objects.nonNull(followUp.getId())) {
             followUp.setCallRegisterId(followUp.getId());
         }
-        mapCallRegisterDetails(followUp.getFollowUpDetails());
+        mapCallRegisterDetails(followUp.getFollowUpDetails(), Boolean.TRUE.equals(followUp.getIsWrongNumber()));
         if (Objects.isNull(followUp.getCalledAt())) {
             followUp.getFollowUpDetails().stream()
                     .map(FollowUpDetailDTO::getCallDate)
@@ -63,14 +66,20 @@ public final class CallRegisterFollowUpMapper {
         }
         Long callRegisterId = Objects.nonNull(followUp.getId()) ? followUp.getId() : followUp.getCallRegisterId();
         Long spiceUserId = Objects.nonNull(followUp.getProvenance()) ? followUp.getProvenance().getSpiceUserId() : null;
+        boolean parentWrongNumber = Boolean.TRUE.equals(followUp.getIsWrongNumber());
         return followUp.getFollowUpDetails().stream()
                 .sorted(Comparator.comparing(detail -> detail.getAttempts() != null ? detail.getAttempts() : 0L))
-                .map(detail -> toCallRegisterDetailDTO(callRegisterId, detail, spiceUserId))
+                .map(detail -> toCallRegisterDetailDTO(callRegisterId, detail, spiceUserId, parentWrongNumber))
                 .toList();
     }
 
     public static CallRegisterDetailDTO toCallRegisterDetailDTO(Long callRegisterId, FollowUpDetailDTO detail,
                                                                 Long spiceUserId) {
+        return toCallRegisterDetailDTO(callRegisterId, detail, spiceUserId, false);
+    }
+
+    public static CallRegisterDetailDTO toCallRegisterDetailDTO(Long callRegisterId, FollowUpDetailDTO detail,
+                                                                Long spiceUserId, boolean parentWrongNumber) {
         CallRegisterDetailDTO dto = new CallRegisterDetailDTO();
         dto.setCallRegisterId(callRegisterId);
         dto.setCallDate(detail.getCallDate());
@@ -83,7 +92,7 @@ public final class CallRegisterFollowUpMapper {
         dto.setVisitedFacilityId(detail.getVisitedFacilityId());
         dto.setOtherVisitedFacilityName(detail.getOtherVisitedFacilityName());
         dto.setStatus(mapDetailStatus(detail));
-        dto.setWrongNumber(isWrongNumberDetail(detail));
+        dto.setWrongNumber(parentWrongNumber || isWrongNumberDetail(detail));
         dto.setCallType(detail.getCallType());
         dto.setFollowUpId(detail.getFollowUpId());
         dto.setIsSynced(detail.getIsSynced());
@@ -103,7 +112,7 @@ public final class CallRegisterFollowUpMapper {
         };
     }
 
-    private static void mapCallRegisterDetails(List<FollowUpDetailDTO> followUpDetails) {
+    private static void mapCallRegisterDetails(List<FollowUpDetailDTO> followUpDetails, boolean parentWrongNumber) {
         if (Objects.isNull(followUpDetails)) {
             return;
         }
@@ -114,9 +123,10 @@ public final class CallRegisterFollowUpMapper {
             if (StringUtil.isBlank(detail.getOtherReason()) && StringUtil.isNotBlank(detail.getOtherVisitRejectReason())) {
                 detail.setOtherReason(detail.getOtherVisitRejectReason());
             }
-            if (isWrongNumberDetail(detail)) {
+            if (parentWrongNumber || isWrongNumberDetail(detail)) {
                 detail.setWrongNumber(true);
-                if (StringUtil.isBlank(detail.getReason())) {
+                if (StringUtil.isBlank(detail.getReason()) || isWrongNumberReason(detail.getReason())
+                        || isWrongNumberReason(detail.getVisitRejectReason())) {
                     detail.setReason(Constants.WRONG_NUMBER);
                 }
             }
@@ -125,7 +135,16 @@ public final class CallRegisterFollowUpMapper {
 
     private static boolean isWrongNumberDetail(FollowUpDetailDTO detail) {
         return Boolean.TRUE.equals(detail.getWrongNumber())
-                || Constants.WRONG_NUMBER.equalsIgnoreCase(detail.getReason())
-                || Constants.WRONG_NUMBER.equalsIgnoreCase(detail.getVisitRejectReason());
+                || isWrongNumberReason(detail.getReason())
+                || isWrongNumberReason(detail.getVisitRejectReason());
+    }
+
+    private static boolean isWrongNumberReason(String reason) {
+        if (StringUtil.isBlank(reason)) {
+            return false;
+        }
+        String normalized = reason.trim().toLowerCase(Locale.ROOT).replace('_', ' ');
+        return WRONG_NUMBER_LABEL.equals(normalized)
+                || Constants.WRONG_NUMBER.equalsIgnoreCase(reason.trim());
     }
 }

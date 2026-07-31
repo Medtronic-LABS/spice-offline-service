@@ -70,4 +70,44 @@ class CallRegisterFollowUpMapperTest {
         assertEquals(Constants.WRONG_NUMBER, dto.getReason());
         assertEquals("Testing", dto.getOtherReason());
     }
+
+    @Test
+    void prepareForCallRegisterSync_normalizesWrongNumberDisplayLabel() {
+        FollowUpDetailDTO detail = new FollowUpDetailDTO();
+        detail.setId(1L);
+        detail.setStatus(CallStatus.UNSUCCESSFUL);
+        detail.setWrongNumber(true);
+        detail.setReason("Wrong Number");
+
+        FollowUpDTO followUp = new FollowUpDTO();
+        followUp.setId(1L);
+        followUp.setIsWrongNumber(true);
+        followUp.setFollowUpDetails(List.of(detail));
+
+        CallRegisterFollowUpMapper.prepareForCallRegisterSync(followUp);
+
+        CallRegisterDetailDTO dto = CallRegisterFollowUpMapper.toCallRegisterDetailDTOs(followUp).get(0);
+        assertTrue(dto.isWrongNumber());
+        assertEquals(Constants.WRONG_NUMBER, dto.getReason());
+        assertEquals(Constants.UN_SUCCESSFUL, dto.getStatus());
+    }
+
+    @Test
+    void toCallRegisterDetailDTOs_usesParentWrongNumberWhenDetailFlagMissing() {
+        FollowUpDetailDTO detail = new FollowUpDetailDTO();
+        detail.setId(1L);
+        detail.setStatus(CallStatus.UNSUCCESSFUL);
+        detail.setReason("Long Distance");
+
+        FollowUpDTO followUp = new FollowUpDTO();
+        followUp.setId(1L);
+        followUp.setIsWrongNumber(true);
+        followUp.setFollowUpDetails(List.of(detail));
+
+        CallRegisterFollowUpMapper.prepareForCallRegisterSync(followUp);
+
+        CallRegisterDetailDTO dto = CallRegisterFollowUpMapper.toCallRegisterDetailDTOs(followUp).get(0);
+        assertTrue(dto.isWrongNumber());
+        assertEquals("Long Distance", dto.getReason());
+    }
 }

@@ -1,6 +1,8 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.Data;
 
 import java.io.Serializable;
@@ -32,6 +34,11 @@ public class CallRegisterDetailDTO implements Serializable {
 
     private String otherVisitedFacilityName;
 
+    /**
+     * Keep Feign/mobile JSON as {@code wrongNumber}; also accept {@code isWrongNumber}.
+     */
+    @JsonProperty("wrongNumber")
+    @JsonAlias("isWrongNumber")
     private boolean wrongNumber;
 
     private String notes;

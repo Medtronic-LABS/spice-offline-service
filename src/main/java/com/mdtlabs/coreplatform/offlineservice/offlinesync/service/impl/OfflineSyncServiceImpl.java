@@ -829,6 +829,29 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * UHIS-1986: picks the right downstream bearer token for a call to spice-service/fhir-mapper.
+     * <p>
+     * This must only be used by SYNCHRONOUS request-handling methods (i.e. ones invoked directly
+     * from an {@code OfflineSyncController} endpoint on the original request thread) - never by
+     * anything reached from {@link #processRequestQueue}. The RabbitMQ consumer runs on a separate
+     * thread with no {@link UserContextHolder} populated at all (Spring Cloud Stream/AMQP does not
+     * propagate security context across the queue boundary), so JOB_USER is the only viable
+     * identity there and must stay unconditional.
+     * <p>
+     * For a synchronous caller, the real user's own bearer token (and therefore their own FHIR
+     * partition/district, resolved once at login per UHIS-1885) is already sitting in
+     * {@link UserContextHolder} for the duration of the request - forwarding it instead of minting
+     * a JOB_USER token lets fhir-mapper's existing ambient district scoping work correctly, rather
+     * than falling back to an unscoped {@code _ALL} read under an identity with no district of its
+     * own. Falls back to JOB_USER only if the caller genuinely isn't a real user (e.g. a
+     * JOB_USER-authenticated call hitting this endpoint directly), matching prior behavior for that
+     * edge case.
+     */
+    private String resolveDownstreamAuthToken() {
+        return activeNonJobUserContext().isPresent() ? CommonUtil.getAuthToken() : getAccessToken();
+    }
+
+    /**
      * {@inheritDoc}
      */
     public void processRequestQueue(String data, MessageHeaders headers) {
@@ -1527,7 +1550,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     @Override
     public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request) {
         enrichMemberAssessmentHistoryRequestFromUserContext(request);
-        String authToken = getAccessToken();
+        String authToken = resolveDownstreamAuthToken();
         String client = CommonUtil.getClient();
         return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
     }
@@ -1611,10 +1634,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
         offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
-        String authToken = getAccessToken();
         String client = CommonUtil.getClient();
         request.setCurrentSyncTime(new Date());
         Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        String authToken = ctxOpt.isPresent() ? CommonUtil.getAuthToken() : getAccessToken();
         if (ctxOpt.isPresent()) {
             request.setRoleName(ctxOpt.get().getRoles().get(0).getName());
             if (Objects.isNull(request.getUserId())) {
@@ -1815,7 +1838,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance) {
-        String authToken = getAccessToken();
+        String authToken = resolveDownstreamAuthToken();
         String client = CommonUtil.getClient();
         List<CompletableFuture<Void>> futures = signatureFiles.stream()
                 .map(file -> helperService.uploadConsentFormFileToS3(file)

@@ -1592,6 +1592,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
             when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
@@ -1637,6 +1638,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
             when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
@@ -1689,6 +1691,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
             when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
@@ -1745,6 +1748,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
             when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
@@ -1802,6 +1806,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
             when(spiceServiceApiInterface.getHouseholdMemberList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
@@ -1840,6 +1845,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
@@ -1866,6 +1872,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.completedFuture(TestConstants.URL));
 
             //then
@@ -1902,6 +1909,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
             when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(requestData);
             when(spiceServiceApiInterface.listPatientDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
@@ -1954,6 +1962,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
 
             OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
 
@@ -1993,6 +2002,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException()));
 
             //then
@@ -2013,6 +2023,7 @@ class OfflineSyncServiceImplTest {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(spiceServiceApiInterface.getMemberAssessmentHistory(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(List.of(item));
 
@@ -2042,6 +2053,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(spiceServiceApiInterface.getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
                     any(RequestDTO.class))).thenReturn(List.of(item));
 
@@ -2072,6 +2084,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(spiceServiceApiInterface.getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
                     any(RequestDTO.class))).thenReturn(List.of(item));
 
@@ -2098,6 +2111,7 @@ class OfflineSyncServiceImplTest {
         stubAccessTokenFromRedis();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(spiceServiceApiInterface.getMemberAssessmentHistory(anyString(), anyString(), any(RequestDTO.class)))
                     .thenReturn(Collections.emptyList());
 

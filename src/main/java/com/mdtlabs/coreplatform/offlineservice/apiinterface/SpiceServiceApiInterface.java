@@ -357,30 +357,6 @@ public interface SpiceServiceApiInterface {
                                                @RequestBody RequestDTO request);
 
     /**
-     * Create community profile
-     *
-     * @param token    auth token
-     * @param client   auth client
-     * @param communityProfileDTO - CommunityProfileDTO Entity
-     * @return CommunityProfileDTO
-     * @throws FeignException
-     */
-    @PostMapping("/community-profile/create")
-    public CommunityProfileDTO createCommunityProfile(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody CommunityProfileDTO communityProfileDTO) throws FeignException;
-
-    /**
-     * Update community profile
-     *
-     * @param token    auth token
-     * @param client   auth client
-     * @param communityProfileDTO - CommunityProfileDTO Entity
-     * @return CommunityProfileDTO
-     * @throws FeignException
-     */
-    @PostMapping("/community-profile/update")
-    public CommunityProfileDTO updateCommunityProfile(@RequestHeader("Authorization") String token, @RequestHeader("client") String client, @RequestBody CommunityProfileDTO communityProfileDTO) throws FeignException;
-
-    /**
      * Retrieve community profile list.
      *
      * @param token      auth token

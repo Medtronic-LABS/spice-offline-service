@@ -340,7 +340,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
             List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
             List<Map<String, Object>> householdMemberLinks = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINKS);
-            List<Map<String, Object>> communityProfiles = (List<Map<String, Object>>) request.get(Constants.COMMUNITY_PROFILES);
             List<Map<String, Object>> rxBuddies = (List<Map<String, Object>>) request.get(Constants.RX_BUDDIES);
             if (Objects.nonNull(households)) {
                 offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
@@ -354,9 +353,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
             if (Objects.nonNull(householdMemberLinks)) {
                 offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
-            }
-            if (Objects.nonNull(communityProfiles)) {
-                offlineSyncs.addAll(constructOfflineCommunityProfiles(communityProfiles, requestId, appVersion, deviceId));
             }
             if (Objects.nonNull(rxBuddies)) {
                 offlineSyncs.addAll(constructOfflineRxBuddies(rxBuddies, requestId, appVersion, deviceId));
@@ -407,34 +403,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
             offlineSync.setReferenceId(String.valueOf(household.get(Constants.REFERENCE_ID)));
-            offlineSync.setStatus(Constants.IN_PROGRESS);
-            offlineSyncs.add(offlineSync);
-        });
-        return offlineSyncs;
-    }
-
-    /**
-     * Construct community profile request.
-     *
-     * @param communityProfiles - List of community profile DTO
-     * @param requestId  - Request ID
-     * @param appVersion - App version
-     * @param deviceId   - Device Id
-     * @return - offline Sync
-     */
-    private List<OfflineSync> constructOfflineCommunityProfiles(List<Map<String, Object>> communityProfiles,
-                                                            String requestId, String appVersion, String deviceId) {
-        List<OfflineSync> offlineSyncs = new ArrayList<>();
-        communityProfiles.forEach(communityProfile -> {
-            Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) communityProfile.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
-            OfflineSync offlineSync = new OfflineSync();
-            offlineSync.setType(Constants.COMMUNITY_PROFILE);
-            offlineSync.setRequestData(communityProfile);
-            offlineSync.setRequestTime(Date.from(modifiedDateInstant));
-            offlineSync.setRequestId(requestId);
-            offlineSync.setAppVersion(appVersion);
-            offlineSync.setDeviceId(deviceId);
-            offlineSync.setReferenceId(String.valueOf(communityProfile.get(Constants.REFERENCE_ID)));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -930,9 +898,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 break;
             case Constants.FOLLOW_UPS:
                 processFollowUpData(data, offlineSync);
-                break;
-            case Constants.COMMUNITY_PROFILE:
-                processCommunityProfileData(data, offlineSync);
                 break;
             case Constants.RX_BUDDY:
                 processRxBuddyData(data, offlineSync);
@@ -1431,24 +1396,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         for (CallRegisterDetailDTO callRegisterDetail : CallRegisterFollowUpMapper.toCallRegisterDetailDTOs(followUp)) {
             spiceServiceApiInterface.updateCallRegister(bearerToken, Constants.CLIENT, callRegisterDetail);
         }
-    }
-
-    /**
-     * Process community profile data.
-     *
-     * @param data        - community profile data
-     * @param offlineSync - offline sync
-     */
-    private void processCommunityProfileData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo(StringUtil.concatString("Processing community profile - ", String.valueOf(offlineSync.getId()),
-                " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
-        CommunityProfileDTO communityProfile = objectMapper.readValue(data, CommunityProfileDTO.class);
-        String bearerToken = getAccessToken();
-        CommunityProfileDTO communityProfileResponse = Objects.isNull(communityProfile.getId()) ?
-                spiceServiceApiInterface.createCommunityProfile(bearerToken, Constants.CLIENT, communityProfile) :
-                spiceServiceApiInterface.updateCommunityProfile(bearerToken, Constants.CLIENT, communityProfile);
-        offlineSync.setFhirId(communityProfileResponse.getId());
-        offlineSync.setStatus(Constants.SUCCESS);
     }
 
     /**

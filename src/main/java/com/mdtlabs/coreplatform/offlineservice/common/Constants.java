@@ -50,6 +50,8 @@ public class Constants {
     public static final String ASSESSMENTS = "assessments";
     public static final String FOLLOW_UPS = "followUps";
     public static final String REFERENCE_ID = "referenceId";
+    public static final String TXN_ID = "txnId";
+    public static final String DEDUP_SKIPPING_DUPLICATE_TXN_ID = "[DEDUP] Skipping duplicate txnId=";
     public static final String UPDATED_AT = "updatedAt";
     public static final String VILLAGE_ID = "villageId";
     public static final String ORGANIZATION_ID = "organizationId";

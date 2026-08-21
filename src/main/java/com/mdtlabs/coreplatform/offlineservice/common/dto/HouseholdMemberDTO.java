@@ -20,6 +20,8 @@ public class HouseholdMemberDTO implements Serializable {
 
     private String referenceId;
 
+    private String txnId;
+
     private String baseEntityId;
 
     private String householdReferenceId;

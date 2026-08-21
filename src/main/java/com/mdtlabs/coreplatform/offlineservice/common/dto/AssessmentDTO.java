@@ -24,6 +24,8 @@ public class AssessmentDTO {
 
     private String referenceId;
 
+    private String txnId;
+
     private Long followUpId;
 
     private String referredSiteId;

@@ -22,6 +22,10 @@ public class FollowUpDTO implements Serializable {
 
     private Long id;
 
+    private String referenceId;
+
+    private String txnId;
+
     private String householdId;
 
     private String memberId;

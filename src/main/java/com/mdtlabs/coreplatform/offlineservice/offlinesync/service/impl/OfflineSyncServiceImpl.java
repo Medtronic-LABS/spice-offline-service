@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Collections;
@@ -37,6 +38,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.messaging.Message;
@@ -202,6 +204,15 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             if (Objects.isNull(request) || Objects.isNull(request.get(Constants.REQUEST_ID))) {
                 throw new DataNotAcceptableException(1003);
             }
+            String requestId = (String) request.get(Constants.REQUEST_ID);
+            if (offlineSyncRepository.existsByRequestIdAndIsDeletedFalse(requestId)) {
+                Logger.logInfo("[DEDUP] Skipping duplicate requestId=" + requestId);
+                Map<String, Object> responseMap = new LinkedHashMap<>();
+                responseMap.put(Constants.MESSAGE, Constants.OFFLINE_CREATE_MESSAGE);
+                offlineSyncLog.setStatus(Constants.SUCCESS);
+                offlineSyncLog.setResponseData(responseMap);
+                return;
+            }
             enrichAssessmentsWithReferredSiteIdFromFacilityType(request);
             Logger.logInfo("Constructing message queue");
             List<OfflineSync> offlineSyncs = constructOfflineSync(request);
@@ -326,39 +337,250 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private List<OfflineSync> constructOfflineSync(Map<String, Object> request) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
+        List<OfflineSync> txnLedgers = new ArrayList<>();
         String requestId = (String) request.get(Constants.REQUEST_ID);
         String appVersion = (String) request.get(Constants.APP_VERSION_NAME);
         String deviceId = (String) request.get(Constants.DEVICE_ID);
+        Set<String> existingTxnIds = findExistingTxnIds(collectTxnIdsFromRequest(request));
         if (Constants.NON_COMMUNITY.equals(request.get(Constants.APP_TYPE))) {
-            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
-            if (Objects.nonNull(followUps)) {
+            List<Map<String, Object>> followUps = filterItemsByTxnId(
+                    (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS), existingTxnIds);
+            if (!followUps.isEmpty()) {
                 offlineSyncs.addAll(constructOfflineFollowupMapData(followUps, requestId, appVersion, deviceId));
             }
         } else {
-            List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
-            List<Map<String, Object>> householdMembers = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS);
-            List<Map<String, Object>> assessments = (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS);
-            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
-            List<Map<String, Object>> householdMemberLinks = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINKS);
-            List<Map<String, Object>> rxBuddies = (List<Map<String, Object>>) request.get(Constants.RX_BUDDIES);
-            if (Objects.nonNull(households)) {
-                offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
-            }
-            if (Objects.nonNull(householdMembers)) {
-                offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
-            }
-            if (Objects.nonNull(assessments) || Objects.nonNull(followUps)) {
-                offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(Objects.requireNonNullElse(assessments, Collections.emptyList()),
-                        Objects.requireNonNullElse(followUps, Collections.emptyList()), requestId, appVersion, deviceId));
-            }
-            if (Objects.nonNull(householdMemberLinks)) {
-                offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
-            }
-            if (Objects.nonNull(rxBuddies)) {
-                offlineSyncs.addAll(constructOfflineRxBuddies(rxBuddies, requestId, appVersion, deviceId));
+            addCommunityOfflineSyncs(request, existingTxnIds, requestId, appVersion, deviceId, offlineSyncs, txnLedgers);
+        }
+        // Persist ledgers for map-nested txnIds but only queue processable rows.
+        if (!txnLedgers.isEmpty()) {
+            saveOfflineSyncsIdempotent(txnLedgers);
+        }
+        return saveOfflineSyncsIdempotent(offlineSyncs);
+    }
+
+    /**
+     * Builds community (household / member / assessment / follow-up / rx buddy) ingest rows.
+     */
+    private void addCommunityOfflineSyncs(Map<String, Object> request, Set<String> existingTxnIds,
+                                          String requestId, String appVersion, String deviceId,
+                                          List<OfflineSync> offlineSyncs, List<OfflineSync> txnLedgers) {
+        List<Map<String, Object>> households = filterItemsByTxnId(
+                (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS), existingTxnIds);
+        List<Map<String, Object>> householdMembers = filterItemsByTxnId(
+                (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS), existingTxnIds);
+        List<Map<String, Object>> assessments = filterItemsByTxnId(
+                (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS), existingTxnIds);
+        List<Map<String, Object>> followUps = filterItemsByTxnId(
+                (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS), existingTxnIds);
+        List<Map<String, Object>> householdMemberLinks =
+                (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBER_LINKS);
+        List<Map<String, Object>> rxBuddies = filterItemsByTxnId(
+                (List<Map<String, Object>>) request.get(Constants.RX_BUDDIES), existingTxnIds);
+        if (!households.isEmpty()) {
+            filterNestedHouseholdMembers(households, existingTxnIds);
+            offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
+            for (Map<String, Object> household : households) {
+                txnLedgers.addAll(constructTxnLedgerRows(
+                        (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS),
+                        Constants.HOUSEHOLD_MEMBER, requestId, appVersion, deviceId));
             }
         }
-        return offlineSyncRepository.saveAll(offlineSyncs);
+        if (!householdMembers.isEmpty()) {
+            // Ledger rows claim member txnIds at ingest; map rows are what get queued.
+            txnLedgers.addAll(constructTxnLedgerRows(householdMembers, Constants.HOUSEHOLD_MEMBER,
+                    requestId, appVersion, deviceId));
+            offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
+        }
+        if (!assessments.isEmpty() || !followUps.isEmpty()) {
+            txnLedgers.addAll(constructTxnLedgerRows(assessments, Constants.ASSESSMENT,
+                    requestId, appVersion, deviceId));
+            txnLedgers.addAll(constructTxnLedgerRows(followUps, Constants.FOLLOW_UP,
+                    requestId, appVersion, deviceId));
+            offlineSyncs.addAll(constructOfflineMemberAssessmentFollowupMapData(
+                    assessments, followUps, requestId, appVersion, deviceId));
+        }
+        if (Objects.nonNull(householdMemberLinks)) {
+            offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
+        }
+        if (!rxBuddies.isEmpty()) {
+            offlineSyncs.addAll(constructOfflineRxBuddies(rxBuddies, requestId, appVersion, deviceId));
+        }
+    }
+
+    private void filterNestedHouseholdMembers(List<Map<String, Object>> households, Set<String> existingTxnIds) {
+        for (Map<String, Object> household : households) {
+            List<Map<String, Object>> nestedMembers =
+                    (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS);
+            if (Objects.nonNull(nestedMembers)) {
+                household.put(Constants.HOUSEHOLD_MEMBERS, filterItemsByTxnId(nestedMembers, existingTxnIds));
+            }
+        }
+    }
+
+    /**
+     * Builds non-queued offline_sync rows that claim txnIds for items later expanded from map rows
+     * (members / assessments / follow-ups). Enables txnId dedup before the map consumer runs.
+     */
+    private List<OfflineSync> constructTxnLedgerRows(List<Map<String, Object>> items, String type,
+                                                     String requestId, String appVersion, String deviceId) {
+        List<OfflineSync> ledgers = new ArrayList<>();
+        if (Objects.isNull(items)) {
+            return ledgers;
+        }
+        for (Map<String, Object> item : items) {
+            String txnId = extractTxnId(item);
+            if (Objects.isNull(txnId)) {
+                continue;
+            }
+            OfflineSync offlineSync = new OfflineSync();
+            offlineSync.setType(type);
+            offlineSync.setRequestData(item);
+            offlineSync.setRequestId(requestId);
+            offlineSync.setAppVersion(appVersion);
+            offlineSync.setDeviceId(deviceId);
+            offlineSync.setTxnId(txnId);
+            Object referenceId = item.get(Constants.REFERENCE_ID);
+            if (Objects.nonNull(referenceId)) {
+                offlineSync.setReferenceId(String.valueOf(referenceId));
+            }
+            offlineSync.setStatus(Constants.IN_PROGRESS);
+            ledgers.add(offlineSync);
+        }
+        return ledgers;
+    }
+
+    /**
+     * Collects non-blank txnIds from typed items in the create payload (not householdMemberLinks).
+     */
+    private Set<String> collectTxnIdsFromRequest(Map<String, Object> request) {
+        Set<String> txnIds = new HashSet<>();
+        List<Map<String, Object>> households = (List<Map<String, Object>>) request.get(Constants.HOUSEHOLDS);
+        addTxnIdsFromItems(txnIds, households);
+        if (Objects.nonNull(households)) {
+            for (Map<String, Object> household : households) {
+                addTxnIdsFromItems(txnIds, (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS));
+            }
+        }
+        addTxnIdsFromItems(txnIds, (List<Map<String, Object>>) request.get(Constants.HOUSEHOLD_MEMBERS));
+        addTxnIdsFromItems(txnIds, (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS));
+        addTxnIdsFromItems(txnIds, (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS));
+        addTxnIdsFromItems(txnIds, (List<Map<String, Object>>) request.get(Constants.RX_BUDDIES));
+        return txnIds;
+    }
+
+    private void addTxnIdsFromItems(Set<String> txnIds, List<Map<String, Object>> items) {
+        if (Objects.isNull(items)) {
+            return;
+        }
+        for (Map<String, Object> item : items) {
+            String txnId = extractTxnId(item);
+            if (Objects.nonNull(txnId)) {
+                txnIds.add(txnId);
+            }
+        }
+    }
+
+    private String extractTxnId(Map<String, Object> item) {
+        if (Objects.isNull(item) || Objects.isNull(item.get(Constants.TXN_ID))) {
+            return null;
+        }
+        return normalizeTxnId(String.valueOf(item.get(Constants.TXN_ID)));
+    }
+
+    /**
+     * txnId is optional for backward compatibility with older mobile apps.
+     * Blank / literal "null" values are treated as absent so they never hit the unique index.
+     */
+    private String normalizeTxnId(String txnId) {
+        if (Objects.isNull(txnId)) {
+            return null;
+        }
+        String normalized = txnId.trim();
+        return normalized.isEmpty() || "null".equalsIgnoreCase(normalized) ? null : normalized;
+    }
+
+    private Set<String> findExistingTxnIds(Set<String> txnIds) {
+        if (txnIds.isEmpty()) {
+            return Set.of();
+        }
+        List<String> existing = offlineSyncRepository.findExistingTxnIds(new ArrayList<>(txnIds));
+        if (Objects.isNull(existing) || existing.isEmpty()) {
+            return Set.of();
+        }
+        return new HashSet<>(existing);
+    }
+
+    /**
+     * Drops items whose txnId was already ingested.
+     * Items without txnId (legacy clients) are never filtered out and sync as before.
+     * Returns an empty list when the input list is null; otherwise a (possibly empty) filtered list.
+     */
+    private List<Map<String, Object>> filterItemsByTxnId(List<Map<String, Object>> items, Set<String> existingTxnIds) {
+        if (Objects.isNull(items)) {
+            return Collections.emptyList();
+        }
+        if (existingTxnIds.isEmpty()) {
+            return items;
+        }
+        List<Map<String, Object>> filtered = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            String txnId = extractTxnId(item);
+            if (Objects.nonNull(txnId) && existingTxnIds.contains(txnId)) {
+                Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
+                continue;
+            }
+            filtered.add(item);
+        }
+        return filtered;
+    }
+
+    /**
+     * Persists offline_sync rows after dropping any remaining known txnIds. On a unique-index race,
+     * falls back to per-row save so other new items in the batch are not rolled back.
+     * Rows without txnId (legacy) are always inserted; blank txnIds are normalized to null first.
+     */
+    private List<OfflineSync> saveOfflineSyncsIdempotent(List<OfflineSync> offlineSyncs) {
+        if (offlineSyncs.isEmpty()) {
+            return offlineSyncs;
+        }
+        for (OfflineSync offlineSync : offlineSyncs) {
+            offlineSync.setTxnId(normalizeTxnId(offlineSync.getTxnId()));
+        }
+        Set<String> incomingTxnIds = offlineSyncs.stream()
+                .map(OfflineSync::getTxnId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<String> existingTxnIds = findExistingTxnIds(incomingTxnIds);
+        List<OfflineSync> toInsert = offlineSyncs.stream()
+                .filter(offlineSync -> {
+                    String txnId = offlineSync.getTxnId();
+                    if (Objects.isNull(txnId)) {
+                        return true;
+                    }
+                    if (existingTxnIds.contains(txnId)) {
+                        Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
+                        return false;
+                    }
+                    return true;
+                })
+                .toList();
+        if (toInsert.isEmpty()) {
+            return List.of();
+        }
+        try {
+            return offlineSyncRepository.saveAll(toInsert);
+        } catch (DataIntegrityViolationException e) {
+            Logger.logInfo("[DEDUP] Batch insert hit unique txn_id constraint; retrying per row");
+            List<OfflineSync> saved = new ArrayList<>();
+            for (OfflineSync offlineSync : toInsert) {
+                try {
+                    saved.add(offlineSyncRepository.saveAndFlush(offlineSync));
+                } catch (DataIntegrityViolationException dive) {
+                    Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + offlineSync.getTxnId());
+                }
+            }
+            return saved;
+        }
     }
 
     private List<OfflineSync> constructOfflineFollowupMapData(List<Map<String, Object>> followUps, String requestId,
@@ -374,6 +596,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
+            offlineSync.setTxnId(extractTxnId(followUp));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -403,6 +626,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
             offlineSync.setReferenceId(String.valueOf(household.get(Constants.REFERENCE_ID)));
+            offlineSync.setTxnId(extractTxnId(household));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -522,6 +746,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
             offlineSync.setReferenceId(String.valueOf(rxBuddy.get(Constants.REFERENCE_ID)));
+            offlineSync.setTxnId(extractTxnId(rxBuddy));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSyncs.add(offlineSync);
         });
@@ -555,6 +780,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
             offlineSync.setStatus(Constants.IN_PROGRESS);
+            offlineSync.setTxnId(normalizeTxnId(rxBuddy.getTxnId()));
+            offlineSync.setReferenceId(rxBuddy.getReferenceId());
             offlineSync.setCreatedBy(userId);
             offlineSync.setUpdatedBy(userId);
             offlineSyncs.add(offlineSync);
@@ -613,6 +840,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
             offlineSync.setReferenceId(householdMember.getReferenceId());
+            offlineSync.setTxnId(normalizeTxnId(householdMember.getTxnId()));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSync.setCreatedBy(userId);
             offlineSync.setUpdatedBy(userId);
@@ -643,6 +871,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
+            offlineSync.setReferenceId(assessment.getReferenceId());
+            offlineSync.setTxnId(normalizeTxnId(assessment.getTxnId()));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSync.setCreatedBy(userId);
             offlineSync.setUpdatedBy(userId);
@@ -673,6 +903,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSync.setRequestId(requestId);
             offlineSync.setAppVersion(appVersion);
             offlineSync.setDeviceId(deviceId);
+            offlineSync.setReferenceId(followUp.getReferenceId());
+            offlineSync.setTxnId(normalizeTxnId(followUp.getTxnId()));
             offlineSync.setStatus(Constants.IN_PROGRESS);
             offlineSync.setCreatedBy(userId);
             offlineSync.setUpdatedBy(userId);
@@ -977,8 +1209,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                            HouseholdDTO householdResponse, OfflineSync householdOfflineSync) {
         String bearerToken = getAccessToken();
         householdMembers.forEach(householdMember -> {
-            OfflineSync offlineSync = new OfflineSync();
-            mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
+            OfflineSync offlineSync = resolveHouseholdMemberOfflineSync(householdMember, householdOfflineSync);
+            if (Objects.isNull(offlineSync)) {
+                Logger.logInfo("[DEDUP] Skipping already-successful member txnId=" + householdMember.getTxnId());
+                return;
+            }
             HouseholdMemberDTO householdMemberResponse = householdResponse.getHouseholdMembers().stream()
                     .filter(member -> member.getReferenceId().equals(householdMember.getReferenceId())).toList().get(Constants.ZERO);
             offlineSync.setFhirId(householdMemberResponse.getId());
@@ -1024,6 +1259,27 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * Prefer an existing txnId ledger row for nested household members; skip if already successful.
+     */
+    private OfflineSync resolveHouseholdMemberOfflineSync(HouseholdMemberDTO householdMember,
+                                                          OfflineSync householdOfflineSync) {
+        String txnId = normalizeTxnId(householdMember.getTxnId());
+        if (Objects.nonNull(txnId)) {
+            OfflineSync existing = offlineSyncRepository.findByTxnIdAndIsDeletedFalse(txnId);
+            if (Objects.nonNull(existing)) {
+                if (Constants.SUCCESS.equals(existing.getStatus())) {
+                    return null;
+                }
+                mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, existing);
+                return existing;
+            }
+        }
+        OfflineSync offlineSync = new OfflineSync();
+        mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
+        return offlineSync;
+    }
+
+    /**
      * <p>
      * Map household member details to offlineSync Database.
      * </p>
@@ -1041,6 +1297,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSync.setAppVersion(householdOfflineSync.getAppVersion());
         offlineSync.setDeviceId(householdOfflineSync.getDeviceId());
         offlineSync.setReferenceId(householdMember.getReferenceId());
+        offlineSync.setTxnId(normalizeTxnId(householdMember.getTxnId()));
         offlineSync.setCreatedBy(householdOfflineSync.getCreatedBy());
         offlineSync.setUpdatedBy(householdOfflineSync.getCreatedBy());
     }
@@ -1158,7 +1415,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private void processRxBuddies(List<RxBuddyDTO> rxBuddies, String requestId,
                                   String appVersion, String deviceId, Long userId) {
-        List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructRxBuddyData(rxBuddies, requestId, appVersion, deviceId, userId));
+        List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
+                rxBuddies, requestId, appVersion, deviceId, userId,
+                this::constructRxBuddyData, RxBuddyDTO::getTxnId);
         offlineSyncs.forEach(offlineSync -> {
             try {
                 processRxBuddyData(objectMapper.writeValueAsString(offlineSync.getRequestData()), offlineSync);
@@ -1180,10 +1439,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private void processMultipleMembers(List<HouseholdMemberDTO> householdMembers, String requestId,
                                         String appVersion, String deviceId, Long userId) {
-        List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructMemberData(householdMembers, requestId, appVersion, deviceId, userId));
+        List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
+                householdMembers, requestId, appVersion, deviceId, userId,
+                this::constructMemberData, HouseholdMemberDTO::getTxnId);
         offlineSyncs.forEach(offlineSync -> {
             try {
-                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.HOUSEHOLD_MEMBER, offlineSync);
+                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()),
+                        Constants.HOUSEHOLD_MEMBER, offlineSync);
                 offlineSyncRepository.save(offlineSync);
             } catch (JsonProcessingException e) {
                 Logger.logError("Error while processing member request", e.getMessage());
@@ -1203,7 +1465,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private void processMultipleAssessments(List<AssessmentDTO> assessments, String requestId,
                                             String appVersion, String deviceId, Long userId) {
         assessments.sort(Comparator.comparingLong(AssessmentDTO::getUpdatedAt));
-        List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructAssessmentData(assessments, requestId, appVersion, deviceId, userId));
+        List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
+                assessments, requestId, appVersion, deviceId, userId,
+                this::constructAssessmentData, AssessmentDTO::getTxnId);
         offlineSyncs.forEach(offlineSync -> {
             try {
                 processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.ASSESSMENT, offlineSync);
@@ -1226,7 +1490,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private void processMultipleFollowUps(List<FollowUpDTO> followUps, String requestId,
                                           String appVersion, String deviceId, Long userId) {
         followUps.sort(Comparator.comparingLong(FollowUpDTO::getUpdatedAt));
-        List<OfflineSync> offlineSyncs = offlineSyncRepository.saveAll(constructFollowUpData(followUps, requestId, appVersion, deviceId, userId));
+        List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
+                followUps, requestId, appVersion, deviceId, userId,
+                this::constructFollowUpData, FollowUpDTO::getTxnId);
         offlineSyncs.forEach(offlineSync -> {
             try {
                 processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.FOLLOW_UP, offlineSync);
@@ -1235,6 +1501,51 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 Logger.logError("Error while processing followup request", e.getMessage());
             }
         });
+    }
+
+    @FunctionalInterface
+    private interface OfflineSyncListConstructor<T> {
+        List<OfflineSync> construct(List<T> items, String requestId, String appVersion, String deviceId, Long userId);
+    }
+
+    /**
+     * Reuses ingest-time txnId ledger rows when present; skips already-successful items; creates new rows otherwise.
+     */
+    private <T> List<OfflineSync> resolveOrCreateOfflineSyncs(List<T> items, String requestId, String appVersion,
+                                                              String deviceId, Long userId,
+                                                              OfflineSyncListConstructor<T> constructor,
+                                                              java.util.function.Function<T, String> txnIdGetter) {
+        List<T> toCreate = new ArrayList<>();
+        List<OfflineSync> toProcess = new ArrayList<>();
+        for (T item : items) {
+            String txnId = normalizeTxnId(txnIdGetter.apply(item));
+            OfflineSync existing = null;
+            if (Objects.nonNull(txnId)) {
+                existing = offlineSyncRepository.findByTxnIdAndIsDeletedFalse(txnId);
+            }
+            if (Objects.isNull(existing)) {
+                toCreate.add(item);
+            } else if (Constants.SUCCESS.equals(existing.getStatus())) {
+                Logger.logInfo("[DEDUP] Skipping already-successful txnId=" + txnId);
+            } else {
+                List<OfflineSync> refreshed = constructor.construct(
+                        List.of(item), requestId, appVersion, deviceId, userId);
+                if (!refreshed.isEmpty()) {
+                    OfflineSync built = refreshed.get(Constants.ZERO);
+                    existing.setRequestData(built.getRequestData());
+                    existing.setReferenceId(built.getReferenceId());
+                    existing.setRequestTime(built.getRequestTime());
+                    existing.setAppVersion(appVersion);
+                    existing.setDeviceId(deviceId);
+                }
+                toProcess.add(existing);
+            }
+        }
+        if (!toCreate.isEmpty()) {
+            toProcess.addAll(saveOfflineSyncsIdempotent(
+                    constructor.construct(toCreate, requestId, appVersion, deviceId, userId)));
+        }
+        return toProcess;
     }
 
     /**

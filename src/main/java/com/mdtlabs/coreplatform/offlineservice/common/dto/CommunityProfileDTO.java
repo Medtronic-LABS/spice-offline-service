@@ -17,6 +17,10 @@ public class CommunityProfileDTO {
 
     private String id;
 
+    private String referenceId;
+
+    private String txnId;
+
     private ProvenanceDTO provenance;
 
     private String description;

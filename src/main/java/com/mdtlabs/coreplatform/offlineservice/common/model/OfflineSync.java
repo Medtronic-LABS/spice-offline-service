@@ -38,6 +38,9 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.REFERENCE_ID)
     private String referenceId;
 
+    @Column(name = FieldConstants.TXN_ID, nullable = true)
+    private String txnId;
+
     @Column(name = FieldConstants.FHIR_ID)
     private String fhirId;
 

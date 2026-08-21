@@ -158,6 +158,32 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
     public OfflineSync findByRequestIdAndReferenceIdAndType(String id, String referenceId, String type);
 
     /**
+     * Whether any non-deleted offline_sync row already exists for this batch requestId.
+     *
+     * @param requestId client-generated batch id
+     * @return true if this request was already ingested
+     */
+    boolean existsByRequestIdAndIsDeletedFalse(String requestId);
+
+    /**
+     * Return the offline_sync row for a txnId, if any.
+     *
+     * @param txnId client-generated item txn id
+     * @return matching row or null
+     */
+    OfflineSync findByTxnIdAndIsDeletedFalse(String txnId);
+
+    /**
+     * Return txn_ids from the given set that are already present on non-deleted rows.
+     *
+     * @param txnIds candidate txn ids from an incoming sync payload
+     * @return existing txn ids
+     */
+    @Query("select offlineSync.txnId from OfflineSync offlineSync "
+            + "where offlineSync.txnId in :txnIds and offlineSync.isDeleted = false")
+    List<String> findExistingTxnIds(@Param("txnIds") List<String> txnIds);
+
+    /**
      * Get offline sync requests based on request.
      *
      * @param requestId - Request id.

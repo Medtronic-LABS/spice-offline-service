@@ -175,6 +175,13 @@ class OfflineSyncServiceImplTest {
         when(valueOperations.get(any())).thenReturn(TestConstants.TOKEN);
     }
 
+    /** Default stubs for createOfflineSync dedup repository methods. */
+    private void stubCreateOfflineSyncDedup() {
+        when(offlineSyncRepository.existsByRequestIdAndIsDeletedFalse(anyString())).thenReturn(false);
+        when(offlineSyncRepository.findExistingTxnIds(any())).thenReturn(Collections.emptyList());
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+    }
+
     @Test
     void createOfflineSyncWithoutRequestId() {
         //given
@@ -192,6 +199,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithoutData() {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
 
@@ -204,11 +212,141 @@ class OfflineSyncServiceImplTest {
         //then
         offlineSyncService.createOfflineSync(request);
         verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
+        verify(offlineSyncRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void createOfflineSyncSkipsDuplicateRequestId() {
+        // Resend same requestId → zero new rows (no insert, no queue).
+        stubCreateOfflineSyncDedup();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("ref-1", "txn-1")));
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(offlineSyncRepository.existsByRequestIdAndIsDeletedFalse(TestConstants.REQUEST_ID)).thenReturn(true);
+
+        offlineSyncService.createOfflineSync(request);
+
+        verify(offlineSyncRepository, never()).saveAll(any());
+        verify(offlineSyncRepository, never()).findExistingTxnIds(any());
+        verify(producerService, never()).sendBulkMessage(any(), any());
+        verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createOfflineSyncSkipsDuplicateTxnIdButInsertsSiblings() throws JsonProcessingException {
+        // Resend same txnId under a different requestId → that item skipped; siblings still insert.
+        stubCreateOfflineSyncDedup();
+        String duplicateTxnId = "txn-already-ingested";
+        String siblingTxnId = "txn-new-sibling";
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, "request-id-retry-2");
+        request.put(Constants.HOUSEHOLDS, List.of(
+                householdPayload("ref-dup", duplicateTxnId),
+                householdPayload("ref-sibling", siblingTxnId)));
+
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(offlineSyncRepository.findExistingTxnIds(any())).thenReturn(List.of(duplicateTxnId));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        offlineSyncService.createOfflineSync(request);
+
+        ArgumentCaptor<List<OfflineSync>> captor = ArgumentCaptor.forClass(List.class);
+        verify(offlineSyncRepository, atLeastOnce()).saveAll(captor.capture());
+        List<OfflineSync> savedHouseholds = captor.getAllValues().stream()
+                .flatMap(List::stream)
+                .filter(os -> Constants.HOUSEHOLD.equals(os.getType()))
+                .toList();
+        assertEquals(1, savedHouseholds.size());
+        assertEquals(siblingTxnId, savedHouseholds.get(Constants.ZERO).getTxnId());
+        assertEquals("ref-sibling", savedHouseholds.get(Constants.ZERO).getReferenceId());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createOfflineSyncLegacyWithoutTxnIdSucceeds() throws JsonProcessingException {
+        // Payload with no txnId (old app version) → unaffected; rows insert with null txnId.
+        stubCreateOfflineSyncDedup();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("ref-legacy", null)));
+
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        offlineSyncService.createOfflineSync(request);
+
+        ArgumentCaptor<List<OfflineSync>> captor = ArgumentCaptor.forClass(List.class);
+        verify(offlineSyncRepository, atLeastOnce()).saveAll(captor.capture());
+        List<OfflineSync> saved = captor.getValue();
+        assertEquals(1, saved.size());
+        assertTrue(saved.stream().allMatch(os -> os.getTxnId() == null));
+        assertEquals("ref-legacy", saved.get(Constants.ZERO).getReferenceId());
+        verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createOfflineSyncSameReferenceIdDifferentTxnIdsBothProcessed() throws JsonProcessingException {
+        // Same referenceId but different txnId (real edit) → both processed.
+        stubCreateOfflineSyncDedup();
+        String sharedReferenceId = "ref-shared";
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(
+                householdPayload(sharedReferenceId, "txn-create"),
+                householdPayload(sharedReferenceId, "txn-edit")));
+
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+
+        offlineSyncService.createOfflineSync(request);
+
+        ArgumentCaptor<List<OfflineSync>> captor = ArgumentCaptor.forClass(List.class);
+        verify(offlineSyncRepository, atLeastOnce()).saveAll(captor.capture());
+        List<OfflineSync> savedHouseholds = captor.getAllValues().stream()
+                .flatMap(List::stream)
+                .filter(os -> Constants.HOUSEHOLD.equals(os.getType()))
+                .toList();
+        assertEquals(2, savedHouseholds.size());
+        assertTrue(savedHouseholds.stream().allMatch(os -> sharedReferenceId.equals(os.getReferenceId())));
+        assertEquals(Set.of("txn-create", "txn-edit"),
+                savedHouseholds.stream().map(OfflineSync::getTxnId).collect(java.util.stream.Collectors.toSet()));
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    /** Builds a household create-payload map; omit txnId when null (legacy client shape). */
+    private Map<String, Object> householdPayload(String referenceId, String txnId) {
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        householdDTO.setHouseholdMembers(null);
+        householdDTO.setReferenceId(referenceId);
+        householdDTO.setTxnId(txnId);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        if (txnId == null) {
+            householdObj.remove(Constants.TXN_ID);
+        }
+        return householdObj;
     }
 
     @Test
     void createOfflineSyncWithHouseholdData() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -220,7 +358,6 @@ class OfflineSyncServiceImplTest {
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
                 householdMemberObj, TestDataProvider.getFixedDate(), Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
-        List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
@@ -229,18 +366,19 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
         offlineSyncService.createOfflineSync(request);
         verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
+        verify(offlineSyncRepository, atLeastOnce()).saveAll(any());
     }
 
     @Test
     void createOfflineSyncWithFollowUpData() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         Map<String, Object> offlineRequestData = new HashMap<>();
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
@@ -277,6 +415,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithHouseholdDataOnly() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         householdDTO.setHouseholdMembers(null);
@@ -286,15 +425,14 @@ class OfflineSyncServiceImplTest {
         request.put(Constants.HOUSEHOLDS, List.of(householdObj));
         OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        List<OfflineSync> offlineSyncList = List.of(offlineSync);
         OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
 
         //when
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -305,6 +443,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithHouseholdMemberLinks() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -321,7 +460,6 @@ class OfflineSyncServiceImplTest {
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
                 householdMemberObj, TestDataProvider.getFixedDate(), Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
-        List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
@@ -330,8 +468,8 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -342,6 +480,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithAppTypeNonCommunity() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = TestDataProvider.getOfflineSyncObject();
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUpDTO();
@@ -350,7 +489,6 @@ class OfflineSyncServiceImplTest {
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        List<OfflineSync> offlineSyncList = List.of(offlineSync);
 
         OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
         offlineSyncLog.setStatus(Constants.IN_PROGRESS);
@@ -359,8 +497,8 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(offlineSyncLog);
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -371,6 +509,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void processBatchRequest() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -420,6 +559,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void processBatchRequest_logsTraceWhenMqTraceEnabled() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         ReflectionTestUtils.setField(offlineSyncService, "mqTraceEnabled", true);
         ReflectionTestUtils.setField(offlineSyncService, "instanceId", TestConstants.CLIENT);
         Map<String, Object> request = new HashMap<>();
@@ -472,6 +612,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithMemberOnly() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         Map<String, Object> offlineRequestData = new HashMap<>();
         HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
@@ -506,6 +647,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithAssessmentData() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         Map<String, Object> offlineRequestData = new HashMap<>();
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
@@ -542,6 +684,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithMultipleHouseholdData() throws JsonProcessingException {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         householdDTO.setHouseholdMembers(null);
@@ -551,15 +694,14 @@ class OfflineSyncServiceImplTest {
         request.put(Constants.HOUSEHOLDS, Collections.nCopies(Constants.TWELVE, householdObj));
         OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        List<OfflineSync> offlineSyncList = Collections.nCopies(Constants.TWELVE, offlineSync);
         OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
 
         //when
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(offlineSyncList)).thenReturn(offlineSyncList);
-        when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
         doNothing().when(producerService).sendBulkMessage(any(), any());
 
         //then
@@ -570,6 +712,7 @@ class OfflineSyncServiceImplTest {
     @Test
     void createOfflineSyncWithException() {
         //given
+        stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, null);
         OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(request));
@@ -2126,6 +2269,7 @@ class OfflineSyncServiceImplTest {
 
     @Test
     void createOfflineSync_ConnectionRefusedMessage_ThrowsServicesException() {
+        stubCreateOfflineSyncDedup();
         //given – valid requestId; make the first repository save throw with "Connection refused" message
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
@@ -2146,6 +2290,7 @@ class OfflineSyncServiceImplTest {
 
     @Test
     void createOfflineSync_ConnectExceptionAsRootCause_ThrowsServicesException() {
+        stubCreateOfflineSyncDedup();
         //given – wrap a ConnectException so root-cause traversal finds it
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
@@ -2461,6 +2606,7 @@ class OfflineSyncServiceImplTest {
     @Test
     @SuppressWarnings("unchecked")
     void createOfflineSyncEnrichesAssessmentReferredSiteIdFromOrganizationId() throws JsonProcessingException {
+        stubCreateOfflineSyncDedup();
         Map<String, Object> provenance = new HashMap<>();
         provenance.put(Constants.ORGANIZATION_ID, TestConstants.ONE);
         Map<String, Object> encounter = new HashMap<>();

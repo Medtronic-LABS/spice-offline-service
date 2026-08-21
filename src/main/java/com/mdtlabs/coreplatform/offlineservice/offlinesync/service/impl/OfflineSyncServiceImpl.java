@@ -779,9 +779,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     /**
      * Get Access token from Spice
      *
+     * <p>Synchronized because this is a check-then-act cache (read Redis, and on a miss log in as
+     * the shared JOB_USER and overwrite the cache) shared by every RabbitMQ consumer thread in this
+     * instance. Without serializing it, concurrent misses each mint their own fresh JOB_USER login;
+     * since job-user sessions aren't multi-session-safe, a later login can invalidate an earlier
+     * one's still-in-flight token, so another thread's cached copy of it starts failing downstream
+     * validation with "Token expired" even though it was never actually near its TTL.
+     *
      * @return - Bearer Token
      */
-    public String getAccessToken() {
+    public synchronized String getAccessToken() {
         String bearerToken;
         String authToken = redisTemplate.opsForValue().get(username);
         if (null != authToken) {
@@ -1051,7 +1058,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         OfflineSync offlineSync = new OfflineSync();
         String bearerToken = getAccessToken();
         mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
-        HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(getAccessToken(), Constants.CLIENT, householdMember).getBody();
+        HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
         offlineSync.setFhirId(householdMemberResponse.getId());
         offlineSync.setStatus(Constants.SUCCESS);
         neonateReference.put(householdMember.getReferenceId(), householdMemberResponse.getPatientId());
@@ -1237,6 +1244,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param type        - type of the data
      * @param offlineSync - offline sync
      */
+    /**
+     * Base backoff between immediate retries in {@link #processMemberAssessmentFollowup}, in
+     * milliseconds. An assessment for a just-created household member can race HAPI FHIR's
+     * search-index visibility for that member (the write commits, but a search-by-identifier
+     * query - e.g. {@code getHouseholdMemberByPatientId}/{@code createPatient} - can briefly miss
+     * it), surfacing as "Household Member not Found." With zero delay, all 3 retries fire and
+     * exhaust within milliseconds of each other, never giving that index lag time to resolve.
+     * Multiplied by the attempt number for a simple linear backoff (300ms, 600ms, 900ms).
+     */
+    private static final long ASSESSMENT_RETRY_BACKOFF_MILLIS = 300;
+
     private String processMemberAssessmentFollowup(String data, String type, OfflineSync offlineSync) {
         String memberId = null;
         try {
@@ -1259,6 +1277,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
                 offlineSync.setRetryAttempts(retryAttempts);
                 offlineSyncRepository.save(offlineSync);
+                try {
+                    Thread.sleep(ASSESSMENT_RETRY_BACKOFF_MILLIS * retryAttempts);
+                } catch (InterruptedException interruptedException) {
+                    Thread.currentThread().interrupt();
+                    return memberId;
+                }
                 processMemberAssessmentFollowup(data, type, offlineSync);
             }
         }

@@ -1,6 +1,9 @@
 package com.mdtlabs.coreplatform.offlineservice;
 
 import feign.Request;
+import feign.RequestInterceptor;
+import feign.RequestTemplate;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -10,8 +13,11 @@ import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mdtlabs.coreplatform.commonservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.AsyncSpiceUserContextHolder;
 
 /**
  * <p>
@@ -28,6 +34,11 @@ class FeignConfigTest {
     @InjectMocks
     FeignConfig feignConfig;
 
+    @AfterEach
+    void clearAsyncSpiceUserContext() {
+        AsyncSpiceUserContextHolder.clear();
+    }
+
     @Test
     void requestOptions() {
         ReflectionTestUtils.setField(feignConfig, TestConstants.READ_TIME_OUT, TestConstants.INT_ONE);
@@ -35,5 +46,28 @@ class FeignConfigTest {
         Request.Options options = feignConfig.requestOptions();
         assertEquals(TestConstants.INT_ONE, options.connectTimeoutMillis());
         assertEquals(TestConstants.INT_ONE, options.readTimeoutMillis());
+    }
+
+    @Test
+    void spiceUserIdHeaderInterceptor_contextSet_attachesHeaderToTheOutboundRequest() {
+        AsyncSpiceUserContextHolder.set(394L);
+        RequestInterceptor interceptor = feignConfig.spiceUserIdHeaderInterceptor();
+        RequestTemplate requestTemplate = new RequestTemplate();
+
+        interceptor.apply(requestTemplate);
+
+        assertTrue(requestTemplate.headers().containsKey(Constants.HEADER_SPICE_USER_ID));
+        assertEquals("394", requestTemplate.headers().get(Constants.HEADER_SPICE_USER_ID).iterator().next());
+    }
+
+    @Test
+    void spiceUserIdHeaderInterceptor_contextNotSet_doesNotAddTheHeader() {
+        // Every synchronous call path (which never sets this ThreadLocal) must stay unaffected.
+        RequestInterceptor interceptor = feignConfig.spiceUserIdHeaderInterceptor();
+        RequestTemplate requestTemplate = new RequestTemplate();
+
+        interceptor.apply(requestTemplate);
+
+        assertTrue(requestTemplate.headers().isEmpty());
     }
 }

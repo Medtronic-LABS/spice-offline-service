@@ -343,9 +343,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         String deviceId = (String) request.get(Constants.DEVICE_ID);
         Set<String> existingTxnIds = findExistingTxnIds(collectTxnIdsFromRequest(request));
         if (Constants.NON_COMMUNITY.equals(request.get(Constants.APP_TYPE))) {
-            List<Map<String, Object>> followUps = filterItemsByTxnId(
-                    (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS), existingTxnIds);
-            if (!followUps.isEmpty()) {
+            List<Map<String, Object>> followUps = (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS);
+            if (Objects.nonNull(followUps)) {
+                followUps.forEach(this::enrichMapProvenanceSpiceUserIdFromContext);
                 offlineSyncs.addAll(constructOfflineFollowupMapData(followUps, requestId, appVersion, deviceId));
             }
         } else {
@@ -392,6 +392,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncs.addAll(constructOfflineHouseholdMemberMapData(householdMembers, requestId, appVersion, deviceId));
         }
         if (!assessments.isEmpty() || !followUps.isEmpty()) {
+            assessments.forEach(this::enrichAssessmentMapProvenanceSpiceUserIdFromContext);
+            followUps.forEach(this::enrichMapProvenanceSpiceUserIdFromContext);
             txnLedgers.addAll(constructTxnLedgerRows(assessments, Constants.ASSESSMENT,
                     requestId, appVersion, deviceId));
             txnLedgers.addAll(constructTxnLedgerRows(followUps, Constants.FOLLOW_UP,
@@ -403,6 +405,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncs.addAll(constructOfflineHouseholdMemberLinksData(householdMemberLinks, requestId, appVersion, deviceId));
         }
         if (!rxBuddies.isEmpty()) {
+            rxBuddies.forEach(this::enrichMapProvenanceSpiceUserIdFromContext);
             offlineSyncs.addAll(constructOfflineRxBuddies(rxBuddies, requestId, appVersion, deviceId));
         }
     }
@@ -616,6 +619,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                             String requestId, String appVersion, String deviceId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         households.forEach(household -> {
+            enrichMapProvenanceSpiceUserIdFromContext(household);
             enrichNestedHouseholdMembersProvenanceInHouseholdMap(household);
             Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) household.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
             OfflineSync offlineSync = new OfflineSync();
@@ -771,6 +775,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                    String appVersion, String deviceId, Long userId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         rxBuddies.forEach(rxBuddy -> {
+            enrichProvenanceSpiceUserIdFromContext(rxBuddy.getProvenance());
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.RX_BUDDY);
             offlineSync.setRequestData(objectMapper.convertValue(rxBuddy, new TypeReference<>() {
@@ -802,6 +807,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                                        String requestId, String appVersion, String deviceId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         householdMemberLinks.forEach(householdMemberLink -> {
+            enrichMapProvenanceSpiceUserIdFromContext(householdMemberLink);
             Instant modifiedDateInstant = Instant.parse((String) ((Map<String, Object>) householdMemberLink.get(Constants.PROVENANCE)).get(Constants.MODIFIED_DATE));
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.HOUSEHOLD_MEMBER_LINK);
@@ -863,6 +869,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                       String appVersion, String deviceId, Long userId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         assessments.forEach(assessment -> {
+            if (assessment.getEncounter() != null) {
+                enrichProvenanceSpiceUserIdFromContext(assessment.getEncounter().getProvenance());
+            }
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.ASSESSMENT);
             offlineSync.setRequestData(objectMapper.convertValue(assessment, new TypeReference<>() {
@@ -895,6 +904,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                                     String appVersion, String deviceId, Long userId) {
         List<OfflineSync> offlineSyncs = new ArrayList<>();
         followUps.forEach(followUp -> {
+            enrichProvenanceSpiceUserIdFromContext(followUp.getProvenance());
             OfflineSync offlineSync = new OfflineSync();
             offlineSync.setType(Constants.FOLLOW_UP);
             offlineSync.setRequestData(objectMapper.convertValue(followUp, new TypeReference<>() {
@@ -1155,20 +1165,31 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private void processHouseholdData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         Logger.logInfo("Push household to fhir server");
-        String bearerToken = getAccessToken();
         HouseholdDTO household = objectMapper.readValue(data, HouseholdDTO.class);
-        HouseholdDTO householdResponse = Objects.isNull(household.getId()) ?
-                spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, household).getBody() :
-                spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, household).getBody();
-        offlineSync.setFhirId(householdResponse.getId());
-        offlineSync.setStatus(Constants.SUCCESS);
-        if (Objects.nonNull(household.getHouseholdMembers())) {
-            updateHouseholdMemberData(household.getHouseholdMembers(), householdResponse, offlineSync);
-            updateMemberLink(householdResponse.getHouseholdMembers(), bearerToken);
+        // Captures/restores rather than unconditionally clearing, since this method calls back
+        // into other processXxx methods (updateHouseholdMemberData -> processMultipleAssessments
+        // -> ...) that set/restore this same ThreadLocal for their own nested record - clearing it
+        // here instead of restoring would wipe out whatever context an *outer* caller (if any) had
+        // set for the remainder of its own processing after this call returns.
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(household.getProvenance()) ? household.getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            HouseholdDTO householdResponse = Objects.isNull(household.getId()) ?
+                    spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, household).getBody() :
+                    spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, household).getBody();
+            offlineSync.setFhirId(householdResponse.getId());
+            offlineSync.setStatus(Constants.SUCCESS);
+            if (Objects.nonNull(household.getHouseholdMembers())) {
+                updateHouseholdMemberData(household.getHouseholdMembers(), householdResponse, offlineSync);
+                updateMemberLink(householdResponse.getHouseholdMembers(), bearerToken);
+            }
+            household.setHouseholdMembers(null);
+            offlineSync.setRequestData(objectMapper.convertValue(household, new TypeReference<>() {
+            }));
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
         }
-        household.setHouseholdMembers(null);
-        offlineSync.setRequestData(objectMapper.convertValue(household, new TypeReference<>() {
-        }));
     }
 
     /**
@@ -1192,10 +1213,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private void processHouseholdMemberLink(String data, OfflineSync offlineSync) throws JsonProcessingException {
         Logger.logInfo("Push HouseholdMemberLink Notification");
-        String bearerToken = getAccessToken();
         HouseholdMemberLinkDTO householdMemberLinks = objectMapper.readValue(data, HouseholdMemberLinkDTO.class);
-        spiceServiceApiInterface.updateHouseholdMemberLink(bearerToken, Constants.CLIENT, householdMemberLinks);
-        offlineSync.setStatus(Constants.SUCCESS);
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(householdMemberLinks.getProvenance()) ? householdMemberLinks.getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            spiceServiceApiInterface.updateHouseholdMemberLink(bearerToken, Constants.CLIENT, householdMemberLinks);
+            offlineSync.setStatus(Constants.SUCCESS);
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
+        }
     }
 
     /**
@@ -1252,7 +1279,15 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
             }
             if (Boolean.FALSE.equals(householdMember.getIsActive())) {
-                spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
+                // Each member in this batch may belong to a different real user - resolve
+                // per-iteration rather than once for the whole loop.
+                Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+                AsyncSpiceUserContextHolder.set(Objects.nonNull(householdMember.getProvenance()) ? householdMember.getProvenance().getSpiceUserId() : null);
+                try {
+                    spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
+                } finally {
+                    AsyncSpiceUserContextHolder.set(previousSpiceUserId);
+                }
             }
             offlineSyncRepository.save(offlineSync);
         });
@@ -1313,29 +1348,35 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private HouseholdMemberDTO processChild(HouseholdMemberDTO householdMember, OfflineSync householdOfflineSync, Map<String, String> neonateReference) {
         OfflineSync offlineSync = new OfflineSync();
-        String bearerToken = getAccessToken();
-        mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
-        HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
-        offlineSync.setFhirId(householdMemberResponse.getId());
-        offlineSync.setStatus(Constants.SUCCESS);
-        neonateReference.put(householdMember.getReferenceId(), householdMemberResponse.getPatientId());
-        if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
-            householdMember.getAssessments().forEach(assessment -> {
-                assessment.getEncounter().setHouseholdId(householdMemberResponse.getHouseholdId());
-                assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
-                assessment.getEncounter().setMemberId(offlineSync.getFhirId());
-            });
-            processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
-                    offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
-            householdMember.setAssessments(null);
-            offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
-            }));
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(householdMember.getProvenance()) ? householdMember.getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            mapHouseholdMemberDataToOfflineSync(householdMember, householdOfflineSync, offlineSync);
+            HouseholdMemberDTO householdMemberResponse = spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
+            offlineSync.setFhirId(householdMemberResponse.getId());
+            offlineSync.setStatus(Constants.SUCCESS);
+            neonateReference.put(householdMember.getReferenceId(), householdMemberResponse.getPatientId());
+            if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
+                householdMember.getAssessments().forEach(assessment -> {
+                    assessment.getEncounter().setHouseholdId(householdMemberResponse.getHouseholdId());
+                    assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
+                    assessment.getEncounter().setMemberId(offlineSync.getFhirId());
+                });
+                processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
+                        offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
+                householdMember.setAssessments(null);
+                offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
+                }));
+            }
+            if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+                spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
+            }
+            offlineSyncRepository.save(offlineSync);
+            return householdMemberResponse;
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
         }
-        if (Boolean.FALSE.equals(householdMember.getIsActive())) {
-            spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
-        }
-        offlineSyncRepository.save(offlineSync);
-        return householdMemberResponse;
     }
 
     /**
@@ -1393,14 +1434,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo(StringUtil.concatString("Processing rx buddy - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         RxBuddyDTO rxBuddy = objectMapper.readValue(data, RxBuddyDTO.class);
-        String bearerToken = getAccessToken();
-        rxBuddy.setType(Objects.nonNull(rxBuddy.getRegistry()) && Objects.nonNull(rxBuddy.getRegistry().getRxBuddyDetails())
-                ? Constants.RX_BUDDY : Constants.HOUSEHOLD_MEMBER);
-        RxBuddyDTO rxBuddyResponse = Objects.isNull(rxBuddy.getId()) ? spiceServiceApiInterface.createRxBuddy(bearerToken, Constants.CLIENT, rxBuddy)
-                : spiceServiceApiInterface.updateRxBuddyFollowUp(bearerToken, Constants.CLIENT, rxBuddy);
-        offlineSync.setStatus(Constants.SUCCESS);
-        offlineSync.setFhirId(String.valueOf(rxBuddyResponse.getId()));
-        offlineSync.setReferenceId(rxBuddy.getReferenceId());
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(rxBuddy.getProvenance()) ? rxBuddy.getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            rxBuddy.setType(Objects.nonNull(rxBuddy.getRegistry()) && Objects.nonNull(rxBuddy.getRegistry().getRxBuddyDetails())
+                    ? Constants.RX_BUDDY : Constants.HOUSEHOLD_MEMBER);
+            RxBuddyDTO rxBuddyResponse = Objects.isNull(rxBuddy.getId()) ? spiceServiceApiInterface.createRxBuddy(bearerToken, Constants.CLIENT, rxBuddy)
+                    : spiceServiceApiInterface.updateRxBuddyFollowUp(bearerToken, Constants.CLIENT, rxBuddy);
+            offlineSync.setStatus(Constants.SUCCESS);
+            offlineSync.setFhirId(String.valueOf(rxBuddyResponse.getId()));
+            offlineSync.setReferenceId(rxBuddy.getReferenceId());
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
+        }
     }
 
     /**
@@ -1610,50 +1657,56 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo(StringUtil.concatString("Processing Member - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         HouseholdMemberDTO householdMember = objectMapper.readValue(data, HouseholdMemberDTO.class);
-        String bearerToken = getAccessToken();
-        HouseholdMemberDTO householdMemberResponse = Objects.isNull(householdMember.getId()) ?
-                spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody() :
-                spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
-        offlineSync.setFhirId(householdMemberResponse.getId());
-        offlineSync.setStatus(Constants.SUCCESS);
-        Map<String, String> neonateReference = new HashMap<>();
-        if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
-            householdMember.getChildren().forEach(child -> {
-                child.setMotherPatientId(householdMemberResponse.getPatientId());
-                child.setHouseholdId(householdMemberResponse.getHouseholdId());
-                child.setPatientId(processChild(child, offlineSync, neonateReference).getPatientId());
-            });
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(householdMember.getProvenance()) ? householdMember.getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            HouseholdMemberDTO householdMemberResponse = Objects.isNull(householdMember.getId()) ?
+                    spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody() :
+                    spiceServiceApiInterface.updateHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody();
+            offlineSync.setFhirId(householdMemberResponse.getId());
+            offlineSync.setStatus(Constants.SUCCESS);
+            Map<String, String> neonateReference = new HashMap<>();
+            if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()) {
+                householdMember.getChildren().forEach(child -> {
+                    child.setMotherPatientId(householdMemberResponse.getPatientId());
+                    child.setHouseholdId(householdMemberResponse.getHouseholdId());
+                    child.setPatientId(processChild(child, offlineSync, neonateReference).getPatientId());
+                });
+            }
+            if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
+                householdMember.getAssessments().forEach(assessment -> {
+                    if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()
+                            && Constants.PNC_MOTHER.equals(assessment.getAssessmentType())
+                            && Objects.isNull(assessment.getAssessmentDetails().getPncMother().getNeonatePatientId())) {
+                        assessment.getAssessmentDetails().getPncMother().setNeonatePatientId(
+                                neonateReference.get(assessment.getAssessmentDetails().getPncMother().getNeonatePatientReferenceId()));
+                    }
+                    assessment.getEncounter().setMemberId(offlineSync.getFhirId());
+                    assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
+                });
+                processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
+                        offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
+                householdMember.setAssessments(null);
+                offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
+                }));
+            }
+            if (Objects.nonNull(householdMember.getRxBuddies()) && !householdMember.getRxBuddies().isEmpty()) {
+                householdMember.getRxBuddies().forEach(rxBuddy -> {
+                    rxBuddy.setHouseholdId(householdMemberResponse.getHouseholdId());
+                    rxBuddy.getRegistry().setHouseholdMemberId(householdMemberResponse.getId());
+                });
+                processRxBuddies(householdMember.getRxBuddies(), offlineSync.getRequestId(),
+                        offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
+            }
+            if (Boolean.FALSE.equals(householdMember.getIsActive())) {
+                spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
+            }
+            updateMemberLink(List.of(householdMemberResponse), bearerToken);
+            return householdMemberResponse.getId();
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
         }
-        if (Objects.nonNull(householdMember.getAssessments()) && !householdMember.getAssessments().isEmpty()) {
-            householdMember.getAssessments().forEach(assessment -> {
-                if (Objects.nonNull(householdMember.getChildren()) && !householdMember.getChildren().isEmpty()
-                        && Constants.PNC_MOTHER.equals(assessment.getAssessmentType())
-                        && Objects.isNull(assessment.getAssessmentDetails().getPncMother().getNeonatePatientId())) {
-                    assessment.getAssessmentDetails().getPncMother().setNeonatePatientId(
-                            neonateReference.get(assessment.getAssessmentDetails().getPncMother().getNeonatePatientReferenceId()));
-                }
-                assessment.getEncounter().setMemberId(offlineSync.getFhirId());
-                assessment.getEncounter().setPatientId(householdMemberResponse.getPatientId());
-            });
-            processMultipleAssessments(householdMember.getAssessments(), offlineSync.getRequestId(),
-                    offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
-            householdMember.setAssessments(null);
-            offlineSync.setRequestData(objectMapper.convertValue(householdMember, new TypeReference<>() {
-            }));
-        }
-        if (Objects.nonNull(householdMember.getRxBuddies()) && !householdMember.getRxBuddies().isEmpty()) {
-            householdMember.getRxBuddies().forEach(rxBuddy -> {
-                rxBuddy.setHouseholdId(householdMemberResponse.getHouseholdId());
-                rxBuddy.getRegistry().setHouseholdMemberId(householdMemberResponse.getId());
-            });
-            processRxBuddies(householdMember.getRxBuddies(), offlineSync.getRequestId(),
-                    offlineSync.getAppVersion(), offlineSync.getDeviceId(), offlineSync.getCreatedBy());
-        }
-        if (Boolean.FALSE.equals(householdMember.getIsActive())) {
-            spiceServiceApiInterface.updatePatientDeceased(bearerToken, Constants.CLIENT, householdMember);
-        }
-        updateMemberLink(List.of(householdMemberResponse), bearerToken);
-        return householdMemberResponse.getId();
     }
 
     /**
@@ -1667,11 +1720,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         AssessmentDTO assessment = objectMapper.readValue(data, AssessmentDTO.class);
         alignAssessmentProvenanceWithVisitDate(assessment);
-        String bearerToken = getAccessToken();
-        AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
-        offlineSync.setFhirId(assessmentResponse.getId());
-        offlineSync.setStatus(Constants.SUCCESS);
-        offlineSync.setReferenceId(assessment.getReferenceId());
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(assessment.getEncounter()) && Objects.nonNull(assessment.getEncounter().getProvenance())
+                ? assessment.getEncounter().getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            AssessmentDTO assessmentResponse = spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment).getBody();
+            offlineSync.setFhirId(assessmentResponse.getId());
+            offlineSync.setStatus(Constants.SUCCESS);
+            offlineSync.setReferenceId(assessment.getReferenceId());
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
+        }
     }
 
     /**
@@ -1712,19 +1772,25 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Logger.logInfo(StringUtil.concatString("Processing followup - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         FollowUpDTO followUp = objectMapper.readValue(data, FollowUpDTO.class);
-        String bearerToken = getAccessToken();
-        FollowUpDTO followUpResponse;
-        if (CallRegisterFollowUpMapper.hasCallRegisterDetails(followUp)) {
-            CallRegisterFollowUpMapper.prepareForCallRegisterSync(followUp);
-            syncCallRegisterDetails(bearerToken, followUp);
-            followUpResponse = followUp;
-        } else {
-            followUpResponse = Objects.isNull(followUp.getId()) ?
-                    spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
-                    spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(Objects.nonNull(followUp.getProvenance()) ? followUp.getProvenance().getSpiceUserId() : null);
+        try {
+            String bearerToken = getAccessToken();
+            FollowUpDTO followUpResponse;
+            if (CallRegisterFollowUpMapper.hasCallRegisterDetails(followUp)) {
+                CallRegisterFollowUpMapper.prepareForCallRegisterSync(followUp);
+                syncCallRegisterDetails(bearerToken, followUp);
+                followUpResponse = followUp;
+            } else {
+                followUpResponse = Objects.isNull(followUp.getId()) ?
+                        spiceServiceApiInterface.createFollowUp(bearerToken, Constants.CLIENT, followUp) :
+                        spiceServiceApiInterface.updateFollowUp(bearerToken, Constants.CLIENT, followUp);
+            }
+            offlineSync.setStatus(Constants.SUCCESS);
+            offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
         }
-        offlineSync.setStatus(Constants.SUCCESS);
-        offlineSync.setReferenceId(String.valueOf(followUpResponse.getId()));
     }
 
     private void syncCallRegisterDetails(String bearerToken, FollowUpDTO followUp) {
@@ -2227,6 +2293,53 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 && member.getProvenance().getSpiceRole() != null
                 && !member.getProvenance().getSpiceRole().isBlank()) {
             member.setCreatedByRoleName(member.getProvenance().getSpiceRole());
+        }
+    }
+
+    /**
+     * Backfills {@code provenance.spiceUserId} from the real, authenticated caller's own id while
+     * that context is still active (this runs synchronously at ingest time, before the record is
+     * queued for the JOB_USER-driven async consumer - see {@code AsyncSpiceUserContextHolder}) -
+     * mirrors {@link #enrichHouseholdMemberDtoProvenanceFromContext} for record types whose
+     * provenance carries no other creator-audit fields. Mobile does not reliably send this field,
+     * so without this backfill the async consumer thread has no way to identify which real user a
+     * given record belongs to, and district-override resolution for that record silently no-ops.
+     */
+    private void enrichProvenanceSpiceUserIdFromContext(ProvenanceDTO provenance) {
+        if (provenance == null || provenance.getSpiceUserId() != null) {
+            return;
+        }
+        activeNonJobUserContext().ifPresent(ctx -> provenance.setSpiceUserId(ctx.getId()));
+    }
+
+    /**
+     * Map-based sibling of {@link #enrichProvenanceSpiceUserIdFromContext(ProvenanceDTO)}, for the
+     * record types (household, household-member-link) ingested as raw {@code Map<String, Object>}
+     * rather than typed DTOs.
+     */
+    @SuppressWarnings("unchecked")
+    private void enrichMapProvenanceSpiceUserIdFromContext(Map<String, Object> recordMap) {
+        Object provObj = recordMap.get(Constants.PROVENANCE);
+        if (!(provObj instanceof Map)) {
+            return;
+        }
+        Map<String, Object> provenance = (Map<String, Object>) provObj;
+        if (provenance.get(Constants.SPICE_USER_ID) != null) {
+            return;
+        }
+        activeNonJobUserContext().ifPresent(ctx -> provenance.put(Constants.SPICE_USER_ID, ctx.getId()));
+    }
+
+    /**
+     * Assessment-specific sibling of {@link #enrichMapProvenanceSpiceUserIdFromContext} - an
+     * assessment's provenance is nested one level down, under {@code encounter}, rather than at
+     * the record's own top level.
+     */
+    @SuppressWarnings("unchecked")
+    private void enrichAssessmentMapProvenanceSpiceUserIdFromContext(Map<String, Object> assessment) {
+        Object encounterObj = assessment.get(Constants.ENCOUNTER);
+        if (encounterObj instanceof Map) {
+            enrichMapProvenanceSpiceUserIdFromContext((Map<String, Object>) encounterObj);
         }
     }
 

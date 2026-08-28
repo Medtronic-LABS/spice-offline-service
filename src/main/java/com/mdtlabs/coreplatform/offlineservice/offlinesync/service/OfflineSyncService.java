@@ -85,6 +85,42 @@ public interface OfflineSyncService {
     public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) throws ExecutionException, InterruptedException;
 
     /**
+     * Fetch synced household data only, scoped by villageIds/lastSyncTime. Does not affect
+     * {@link #fetchSyncedData}.
+     *
+     * @param request - Request DTO
+     * @return - synced household data response
+     */
+    OfflineSyncResponseDTO fetchSyncedHouseholds(RequestDTO request);
+
+    /**
+     * Fetch synced household member data only, scoped by villageIds/lastSyncTime. Does not
+     * affect {@link #fetchSyncedData}.
+     *
+     * @param request - Request DTO
+     * @return - synced household member data response
+     */
+    OfflineSyncResponseDTO fetchSyncedMembers(RequestDTO request);
+
+    /**
+     * Fetch synced pregnancy info data only, scoped by villageIds/lastSyncTime. Does not affect
+     * {@link #fetchSyncedData}.
+     *
+     * @param request - Request DTO
+     * @return - synced pregnancy info data response
+     */
+    OfflineSyncResponseDTO fetchSyncedPregnancyInfo(RequestDTO request);
+
+    /**
+     * Fetch synced follow-up data (plus follow-up criteria) only, scoped by
+     * villageIds/lastSyncTime. Does not affect {@link #fetchSyncedData}.
+     *
+     * @param request - Request DTO
+     * @return - synced follow-up data response
+     */
+    OfflineSyncResponseDTO fetchSyncedFollowUps(RequestDTO request);
+
+    /**
      * Gets member assessment history for all members in the given villages.
      *
      * @param request request with villageIds, optional lastSyncTime, currentSyncTime

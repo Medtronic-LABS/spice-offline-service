@@ -127,6 +127,21 @@ public interface SpiceServiceApiInterface {
                                                @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
+     * V2 variant of {@link #getHouseholdList}, used only by
+     * {@code OfflineSyncServiceImpl.fetchSyncedHouseholds}.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return Household List
+     * @throws FeignException
+     */
+    @PostMapping("/household/list/v2")
+    public List<HouseholdDTO> getHouseholdListV2(@RequestHeader("Authorization") String token,
+                                               @RequestHeader("client") String client,
+                                               @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
      * Retrieve household member list
      *
      * @param token      auth token
@@ -137,6 +152,21 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/household/member/list")
     public List<HouseholdMemberDTO> getHouseholdMemberList(@RequestHeader("Authorization") String token,
+                                                           @RequestHeader("client") String client,
+                                                           @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * V2 variant of {@link #getHouseholdMemberList}, used only by
+     * {@code OfflineSyncServiceImpl.fetchSyncedMembers}.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return Household member List
+     * @throws FeignException
+     */
+    @PostMapping("/household/member/list/v2")
+    public List<HouseholdMemberDTO> getHouseholdMemberListV2(@RequestHeader("Authorization") String token,
                                                            @RequestHeader("client") String client,
                                                            @RequestBody RequestDTO requestDTO) throws FeignException;
 
@@ -207,6 +237,21 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/follow-up/list")
     List<FollowUpDTO> getFollowUpList(@RequestHeader("Authorization") String token,
+                                      @RequestHeader("client") String client,
+                                      @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * V2 variant of {@link #getFollowUpList}, used only by
+     * {@code OfflineSyncServiceImpl.fetchSyncedFollowUps}.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return FollowUpDTO List
+     * @throws FeignException
+     */
+    @PostMapping("/follow-up/list/v2")
+    List<FollowUpDTO> getFollowUpListV2(@RequestHeader("Authorization") String token,
                                       @RequestHeader("client") String client,
                                       @RequestBody RequestDTO requestDTO) throws FeignException;
 
@@ -291,6 +336,21 @@ public interface SpiceServiceApiInterface {
      */
     @PostMapping("/patient/pregnancy/info")
     List<PregnancyInfo> getPregnancyInfoByVillages(@RequestHeader("Authorization") String token,
+                                                   @RequestHeader("client") String client,
+                                                   @RequestBody RequestDTO requestDTO) throws FeignException;
+
+    /**
+     * V2 variant of {@link #getPregnancyInfoByVillages}, used only by
+     * {@code OfflineSyncServiceImpl.fetchSyncedPregnancyInfo}.
+     *
+     * @param token      auth token
+     * @param client     auth client
+     * @param requestDTO Request DTO
+     * @return PregnancyInfo List
+     * @throws FeignException
+     */
+    @PostMapping("/patient/pregnancy/info/v2")
+    List<PregnancyInfo> getPregnancyInfoByVillagesV2(@RequestHeader("Authorization") String token,
                                                    @RequestHeader("client") String client,
                                                    @RequestBody RequestDTO requestDTO) throws FeignException;
 

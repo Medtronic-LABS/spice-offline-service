@@ -159,6 +159,70 @@ class OfflineSyncControllerTest {
     }
 
     @Test
+    void fetchSyncedHouseholds() throws IOException {
+        //given
+        RequestDTO request = new RequestDTO();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        HttpServletResponse httpServletResponse = new MockHttpServletResponse();
+        OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
+        when(offlineSyncService.fetchSyncedHouseholds(request)).thenReturn(payload);
+        doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+
+        //then
+        offlineSyncController.fetchSyncedHouseholds(httpServletResponse, request);
+        verify(offlineSyncService).fetchSyncedHouseholds(request);
+        verify(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+    }
+
+    @Test
+    void fetchSyncedMembers() throws IOException {
+        //given
+        RequestDTO request = new RequestDTO();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        HttpServletResponse httpServletResponse = new MockHttpServletResponse();
+        OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
+        when(offlineSyncService.fetchSyncedMembers(request)).thenReturn(payload);
+        doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+
+        //then
+        offlineSyncController.fetchSyncedMembers(httpServletResponse, request);
+        verify(offlineSyncService).fetchSyncedMembers(request);
+        verify(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+    }
+
+    @Test
+    void fetchSyncedPregnancyInfo() throws IOException {
+        //given
+        RequestDTO request = new RequestDTO();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        HttpServletResponse httpServletResponse = new MockHttpServletResponse();
+        OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
+        when(offlineSyncService.fetchSyncedPregnancyInfo(request)).thenReturn(payload);
+        doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+
+        //then
+        offlineSyncController.fetchSyncedPregnancyInfo(httpServletResponse, request);
+        verify(offlineSyncService).fetchSyncedPregnancyInfo(request);
+        verify(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+    }
+
+    @Test
+    void fetchSyncedFollowUps() throws IOException {
+        //given
+        RequestDTO request = new RequestDTO();
+        request.setRequestId(TestConstants.REQUEST_ID);
+        HttpServletResponse httpServletResponse = new MockHttpServletResponse();
+        OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
+        when(offlineSyncService.fetchSyncedFollowUps(request)).thenReturn(payload);
+        doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+
+        //then
+        offlineSyncController.fetchSyncedFollowUps(httpServletResponse, request);
+        verify(offlineSyncService).fetchSyncedFollowUps(request);
+        verify(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
+    }
+
+    @Test
     void uploadSignatures() throws JsonProcessingException {
         //given
         List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());

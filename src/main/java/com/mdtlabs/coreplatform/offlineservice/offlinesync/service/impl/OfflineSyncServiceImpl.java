@@ -2125,6 +2125,137 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * Holder for {@link #resolveSyncContext} results, shared by the domain-scoped
+     * fetch-synced-* methods below (households/members/pregnancy-info/follow-ups).
+     */
+    private record SyncContext(String authToken, String client, boolean skipVillageScopedData,
+                                boolean skipFollowUps, OfflineSyncLog offlineSyncLog) {
+    }
+
+    /**
+     * Shared per-request setup for the domain-scoped offline-sync fetch endpoints introduced
+     * alongside {@link #fetchSyncedData}: validates villageIds, opens the offline_sync_log row,
+     * resolves the downstream auth token/role, and computes the skip-role flags. Mirrors the
+     * setup inlined at the top of {@link #fetchSyncedData} (kept separate/untouched there so
+     * that existing method's behavior is unaffected by this addition).
+     */
+    private SyncContext resolveSyncContext(RequestDTO request, String methodName) {
+        if (Objects.isNull(request) || Objects.isNull(request.getVillageIds()) || request.getVillageIds().isEmpty()) {
+            throw new BadRequestException(1010);
+        }
+        OfflineSyncLog offlineSyncLog = logOfflineSync(request, methodName);
+        offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
+        String client = CommonUtil.getClient();
+        request.setCurrentSyncTime(new Date());
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        String authToken = ctxOpt.isPresent() ? CommonUtil.getAuthToken() : getAccessToken();
+        if (ctxOpt.isPresent()) {
+            request.setRoleName(ctxOpt.get().getRoles().get(0).getName());
+            if (Objects.isNull(request.getUserId())) {
+                request.setUserId(ctxOpt.get().getId());
+            }
+        }
+        return new SyncContext(authToken, client, isVillageScopeSkipRole(request.getRoleName()),
+                isProgramOrganizerOrFieldOrganizerRole(request.getRoleName()), offlineSyncLog);
+    }
+
+    /**
+     * Finalizes a domain-scoped sync log row opened by {@link #resolveSyncContext}: success with
+     * a list-size summary (mirrors {@link #fetchSyncedData}'s use of {@link #buildSyncResponseSummary}),
+     * or failure with the error message. Always saves exactly once.
+     */
+    private void completeSyncLog(OfflineSyncLog offlineSyncLog, OfflineSyncResponseDTO response, Exception error) {
+        if (Objects.isNull(error)) {
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            offlineSyncLog.setResponseData(buildSyncResponseSummary(response));
+        } else {
+            offlineSyncLog.setStatus(Constants.FAILED);
+            offlineSyncLog.setErrorMessage(error.getMessage());
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + error);
+        }
+        offlineSyncLogRepository.save(offlineSyncLog);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public OfflineSyncResponseDTO fetchSyncedHouseholds(RequestDTO request) {
+        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_HOUSEHOLDS_METHOD);
+        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
+        try {
+            response.setHouseholds(ctx.skipVillageScopedData()
+                    ? Collections.emptyList()
+                    : spiceServiceApiInterface.getHouseholdListV2(ctx.authToken(), ctx.client(), request));
+            response.setLastSyncTime(request.getCurrentSyncTime());
+            completeSyncLog(ctx.offlineSyncLog(), response, null);
+        } catch (Exception e) {
+            completeSyncLog(ctx.offlineSyncLog(), response, e);
+            throw new ServicesException(1006, e.getMessage());
+        }
+        return response;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public OfflineSyncResponseDTO fetchSyncedMembers(RequestDTO request) {
+        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_MEMBERS_METHOD);
+        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
+        try {
+            response.setMembers(spiceServiceApiInterface.getHouseholdMemberListV2(ctx.authToken(), ctx.client(), request));
+            response.setLastSyncTime(request.getCurrentSyncTime());
+            completeSyncLog(ctx.offlineSyncLog(), response, null);
+        } catch (Exception e) {
+            completeSyncLog(ctx.offlineSyncLog(), response, e);
+            throw new ServicesException(1006, e.getMessage());
+        }
+        return response;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public OfflineSyncResponseDTO fetchSyncedPregnancyInfo(RequestDTO request) {
+        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_PREGNANCY_INFO_METHOD);
+        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
+        try {
+            response.setPregnancyInfos(ctx.skipVillageScopedData()
+                    ? Collections.emptyList()
+                    : spiceServiceApiInterface.getPregnancyInfoByVillagesV2(ctx.authToken(), ctx.client(), request));
+            response.setLastSyncTime(request.getCurrentSyncTime());
+            completeSyncLog(ctx.offlineSyncLog(), response, null);
+        } catch (Exception e) {
+            completeSyncLog(ctx.offlineSyncLog(), response, e);
+            throw new ServicesException(1006, e.getMessage());
+        }
+        return response;
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public OfflineSyncResponseDTO fetchSyncedFollowUps(RequestDTO request) {
+        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_FOLLOW_UPS_METHOD);
+        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
+        try {
+            response.setFollowUps(ctx.skipFollowUps()
+                    ? Collections.emptyList()
+                    : spiceServiceApiInterface.getFollowUpListV2(ctx.authToken(), ctx.client(), request));
+            response.setFollowUpCriteria(getFollowUpCriteriaCached(ctx.authToken(), ctx.client(), request));
+            response.setLastSyncTime(request.getCurrentSyncTime());
+            completeSyncLog(ctx.offlineSyncLog(), response, null);
+        } catch (Exception e) {
+            completeSyncLog(ctx.offlineSyncLog(), response, e);
+            throw new ServicesException(1006, e.getMessage());
+        }
+        return response;
+    }
+
+    /**
      * Returns the FollowUpCriteria for the given appType, served from a short-lived in-process
      * cache (TTL = {@code app.follow-up-criteria-cache-ttl-seconds}, default 300s).
      * <p>

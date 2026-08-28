@@ -161,6 +161,67 @@ public class OfflineSyncController {
     }
 
     /**
+     * Gzip-writes a JSON response body, matching the framing used by {@link #fetchSyncedData}.
+     * Used only by the domain-scoped fetch-synced-* endpoints below; {@link #fetchSyncedData}
+     * keeps its own inline copy of this logic untouched.
+     *
+     * @param response - HTTP Servlet response
+     * @param data     - payload to serialize
+     */
+    private void writeGzipJson(HttpServletResponse response, Object data) throws IOException {
+        response.setHeader(Constants.CONTENT_ENCODING_HEADER, Constants.GZIP);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(response.getOutputStream())) {
+            objectMapper.writeValue(gzipOutputStream, data);
+        }
+    }
+
+    /**
+     * Fetch synced household data only. See {@link OfflineSyncService#fetchSyncedHouseholds}.
+     *
+     * @param response - HTTP Servlet response
+     * @param request  - Request DTO
+     */
+    @PostMapping("/households")
+    public void fetchSyncedHouseholds(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        writeGzipJson(response, offlineSyncService.fetchSyncedHouseholds(request));
+    }
+
+    /**
+     * Fetch synced household member data only. See {@link OfflineSyncService#fetchSyncedMembers}.
+     *
+     * @param response - HTTP Servlet response
+     * @param request  - Request DTO
+     */
+    @PostMapping("/members")
+    public void fetchSyncedMembers(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        writeGzipJson(response, offlineSyncService.fetchSyncedMembers(request));
+    }
+
+    /**
+     * Fetch synced pregnancy info data only. See {@link OfflineSyncService#fetchSyncedPregnancyInfo}.
+     *
+     * @param response - HTTP Servlet response
+     * @param request  - Request DTO
+     */
+    @PostMapping("/pregnancy-info")
+    public void fetchSyncedPregnancyInfo(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        writeGzipJson(response, offlineSyncService.fetchSyncedPregnancyInfo(request));
+    }
+
+    /**
+     * Fetch synced follow-up data (plus follow-up criteria) only. See
+     * {@link OfflineSyncService#fetchSyncedFollowUps}.
+     *
+     * @param response - HTTP Servlet response
+     * @param request  - Request DTO
+     */
+    @PostMapping("/follow-ups")
+    public void fetchSyncedFollowUps(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        writeGzipJson(response, offlineSyncService.fetchSyncedFollowUps(request));
+    }
+
+    /**
      * Gets member assessment history scoped by villageIds, memberId, and/or optional practitionerId.
      *
      * @param request request with villageIds and/or memberId and/or practitionerId, optional lastSyncTime,

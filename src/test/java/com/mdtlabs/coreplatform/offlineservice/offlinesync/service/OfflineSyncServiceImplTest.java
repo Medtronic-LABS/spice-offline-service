@@ -2135,6 +2135,336 @@ class OfflineSyncServiceImplTest {
 
 
     @Test
+    void fetchSyncedHouseholds() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(TestConstants.ONE);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedHouseholds(requestDTO);
+            assertNotNull(response);
+            assertEquals(householdDTOList, response.getHouseholds());
+            assertNotNull(response.getLastSyncTime());
+            verify(spiceServiceApiInterface, never()).getHouseholdList(any(), any(), any());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER
+    })
+    void fetchSyncedHouseholds_poOrFoRole_skipsHouseholds(String roleName) {
+        //given
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(99L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(roleName);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedHouseholds(requestDTO);
+            assertNotNull(response);
+            assertEquals(Collections.emptyList(), response.getHouseholds());
+            verify(spiceServiceApiInterface, never()).getHouseholdListV2(any(), any(), any());
+        }
+    }
+
+    @Test
+    void fetchSyncedHouseholdsThrowException() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenThrow(new RuntimeException(TestConstants.NAME));
+
+            //then
+            ServicesException thrownException = assertThrows(ServicesException.class,
+                    () -> offlineSyncService.fetchSyncedHouseholds(requestDTO));
+            assertEquals(1006, thrownException.getCode());
+        }
+    }
+
+    @Test
+    void fetchSyncedMembers() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedMembers(requestDTO);
+            assertNotNull(response);
+            assertEquals(memberDTOList, response.getMembers());
+            verify(spiceServiceApiInterface, never()).getHouseholdMemberList(any(), any(), any());
+        }
+    }
+
+    @Test
+    void fetchSyncedMembersThrowException() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenThrow(new RuntimeException(TestConstants.NAME));
+
+            //then
+            ServicesException thrownException = assertThrows(ServicesException.class,
+                    () -> offlineSyncService.fetchSyncedMembers(requestDTO));
+            assertEquals(1006, thrownException.getCode());
+        }
+    }
+
+    @Test
+    void fetchSyncedPregnancyInfo() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getPregnancyInfoByVillagesV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedPregnancyInfo(requestDTO);
+            assertNotNull(response);
+            assertEquals(pregnancyInfoList, response.getPregnancyInfos());
+            verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillages(any(), any(), any());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER
+    })
+    void fetchSyncedPregnancyInfo_poOrFoRole_skipsPregnancyInfo(String roleName) {
+        //given
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(99L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(roleName);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedPregnancyInfo(requestDTO);
+            assertNotNull(response);
+            assertEquals(Collections.emptyList(), response.getPregnancyInfos());
+            verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillagesV2(any(), any(), any());
+        }
+    }
+
+    @Test
+    void fetchSyncedPregnancyInfoThrowException() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
+            when(spiceServiceApiInterface.getPregnancyInfoByVillagesV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenThrow(new RuntimeException(TestConstants.NAME));
+
+            //then
+            ServicesException thrownException = assertThrows(ServicesException.class,
+                    () -> offlineSyncService.fetchSyncedPregnancyInfo(requestDTO));
+            assertEquals(1006, thrownException.getCode());
+        }
+    }
+
+    @Test
+    void fetchSyncedFollowUps() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
+        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getFollowUpListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedFollowUps(requestDTO);
+            assertNotNull(response);
+            assertEquals(followUpDTOList, response.getFollowUps());
+            assertEquals(followUpCriteria, response.getFollowUpCriteria());
+            verify(spiceServiceApiInterface, never()).getFollowUpList(any(), any(), any());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
+            com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER
+    })
+    void fetchSyncedFollowUps_poOrFoRole_skipsFollowUpsButFetchesCriteria(String roleName) {
+        //given
+        UserContextDTO ctx = new UserContextDTO();
+        ctx.setId(99L);
+        ctx.setIsJobUser(Boolean.FALSE);
+        Role role = new Role();
+        role.setName(roleName);
+        ctx.setRoles(List.of(role));
+        UserContextHolder.setUserDto(ctx);
+
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
+
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            //when
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            //then
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedFollowUps(requestDTO);
+            assertNotNull(response);
+            assertEquals(Collections.emptyList(), response.getFollowUps());
+            assertEquals(followUpCriteria, response.getFollowUpCriteria());
+            verify(spiceServiceApiInterface, never()).getFollowUpListV2(any(), any(), any());
+        }
+    }
+
+    @Test
+    void fetchSyncedFollowUpsThrowException() {
+        //given
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
+            when(spiceServiceApiInterface.getFollowUpListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+                    .thenThrow(new RuntimeException(TestConstants.NAME));
+
+            //then
+            ServicesException thrownException = assertThrows(ServicesException.class,
+                    () -> offlineSyncService.fetchSyncedFollowUps(requestDTO));
+            assertEquals(1006, thrownException.getCode());
+        }
+    }
+
+    @Test
     void uploadSignaturesThrowException() {
         // given
         List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());

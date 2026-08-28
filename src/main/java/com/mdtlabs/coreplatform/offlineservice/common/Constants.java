@@ -67,6 +67,10 @@ public class Constants {
     public static final String CREATE_METHOD = "Offline sync create";
     public static final String FETCH_METHOD = "Offline sync fetch";
     public static final String STATUS_METHOD = "Offline sync status";
+    public static final String FETCH_HOUSEHOLDS_METHOD = "Offline sync fetch - households";
+    public static final String FETCH_MEMBERS_METHOD = "Offline sync fetch - members";
+    public static final String FETCH_PREGNANCY_INFO_METHOD = "Offline sync fetch - pregnancy-info";
+    public static final String FETCH_FOLLOW_UPS_METHOD = "Offline sync fetch - follow-ups";
     public static final String SYNC_MODE = "syncMode";
     public static final String MESSAGE = "message";
     public static final String OFFLINE_CREATE_MESSAGE = "Offline Sync Created Successfully";

@@ -15,7 +15,6 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberSequenceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
@@ -610,15 +609,6 @@ public class TestDataProvider {
         } catch (JsonProcessingException exception) {
             return null;
         }
-    }
-
-    public static HouseholdMemberLinkDTO getHouseholdMemberLinkDTO() {
-        HouseholdMemberLinkDTO householdMemberLinkDTO = new HouseholdMemberLinkDTO();
-        householdMemberLinkDTO.setMemberId(TestConstants.MEMBER_ID);
-        householdMemberLinkDTO.setPatientId(TestConstants.PATIENT_ID);
-        householdMemberLinkDTO.setProvenance(TestDataProvider.getProvenance());
-        householdMemberLinkDTO.setVillageId(TestConstants.STRING_ONE);
-        return householdMemberLinkDTO;
     }
 
     public static String getMemberAssessmentFollowUpData() {

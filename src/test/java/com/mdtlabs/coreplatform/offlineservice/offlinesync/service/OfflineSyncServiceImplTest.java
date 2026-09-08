@@ -34,7 +34,6 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDetailDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberLinkDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
@@ -441,43 +440,6 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithHouseholdMemberLinks() throws JsonProcessingException {
-        //given
-        stubCreateOfflineSyncDedup();
-        Map<String, Object> request = new HashMap<>();
-        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
-        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
-        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
-        Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
-        Map<String, Object> householdMemberLinks = TestDataProvider.convertToHashMap(TestDataProvider.getHouseholdMemberLinkDTO());
-        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
-        request.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
-        request.put(Constants.REFERENCE_ID, TestConstants.REQUEST_ID);
-        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
-        request.put(Constants.HOUSEHOLD_MEMBER_LINKS, List.of(householdMemberLinks));
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
-                TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
-        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
-                householdMemberObj, TestDataProvider.getFixedDate(), Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
-
-        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
-        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
-
-        //when
-        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
-        when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
-        when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
-        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
-        when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
-        doNothing().when(producerService).sendBulkMessage(any(), any());
-
-        //then
-        offlineSyncService.createOfflineSync(request);
-        verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
-    }
-
-    @Test
     void createOfflineSyncWithAppTypeNonCommunity() throws JsonProcessingException {
         //given
         stubCreateOfflineSyncDedup();
@@ -515,14 +477,12 @@ class OfflineSyncServiceImplTest {
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
-        Map<String, Object> householdMemberLinks = TestDataProvider.convertToHashMap(TestDataProvider.getHouseholdMemberLinkDTO());
 
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
         request.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
         request.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
         request.put(Constants.REFERENCE_ID, TestConstants.REQUEST_ID);
         request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
-        request.put(Constants.HOUSEHOLD_MEMBER_LINKS, List.of(householdMemberLinks));
         OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
@@ -567,14 +527,12 @@ class OfflineSyncServiceImplTest {
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
         Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
-        Map<String, Object> householdMemberLinks = TestDataProvider.convertToHashMap(TestDataProvider.getHouseholdMemberLinkDTO());
 
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
         request.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
         request.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
         request.put(Constants.REFERENCE_ID, TestConstants.REQUEST_ID);
         request.put(Constants.HOUSEHOLD_MEMBERS, List.of(householdMemberObj));
-        request.put(Constants.HOUSEHOLD_MEMBER_LINKS, List.of(householdMemberLinks));
         OfflineSync offlineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID), householdObj,
                 TestDataProvider.getFixedDate(), Constants.HOUSEHOLD, Constants.IN_PROGRESS);
         OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync((String) request.get(Constants.REQUEST_ID),
@@ -724,29 +682,6 @@ class OfflineSyncServiceImplTest {
         ServicesException exception = assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
         assertEquals("Error while fetching the concurrent data.", exception.getMessage());
 
-    }
-
-    @Test
-    void processHouseholdMemberLink() throws JsonProcessingException {
-        //given
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
-        HouseholdMemberLinkDTO householdMemberLinkDTO = TestDataProvider.getHouseholdMemberLinkDTO();
-        String serializedHouseholdMemberLink = TestDataProvider.serializeData(householdMemberLinkDTO);
-        Map<String, Object> householdMemberLinkMap = TestDataProvider.convertToHashMap(householdMemberLinkDTO);
-        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberLinkMap, null, Constants.HOUSEHOLD_MEMBER_LINK, Constants.IN_PROGRESS);
-        offlineSync.setType(Constants.HOUSEHOLD_MEMBER_LINK);
-        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
-
-        //when
-        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
-        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(objectMapper.readValue(serializedHouseholdMemberLink, HouseholdMemberLinkDTO.class)).thenReturn(householdMemberLinkDTO);
-        getAccessToken();
-
-        //then
-        offlineSyncService.processRequestQueue(serializedHouseholdMemberLink, messageHeaders);
-        verify(offlineSyncRepository, atLeastOnce()).save(any());
-        assertEquals(Constants.SUCCESS, offlineSync.getStatus());
     }
 
     @Test
@@ -1743,10 +1678,6 @@ class OfflineSyncServiceImplTest {
             when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
             when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
-            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
             when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
@@ -1789,10 +1720,6 @@ class OfflineSyncServiceImplTest {
             when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
             when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
-            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
@@ -1841,14 +1768,6 @@ class OfflineSyncServiceImplTest {
                     .thenReturn(memberDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(followUpCriteria);
-            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
@@ -1900,14 +1819,6 @@ class OfflineSyncServiceImplTest {
                     .thenReturn(followUpDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(followUpCriteria);
-            when(spiceServiceApiInterface.getHouseholdMemberLinkList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getCommunityProfileList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getTreatmentDetails(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getRxBuddyList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
-                    .thenReturn(Collections.emptyList());
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
@@ -1958,14 +1869,6 @@ class OfflineSyncServiceImplTest {
                     .thenReturn(followUpDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
                     .thenReturn(followUpCriteria);
-            when(spiceServiceApiInterface.getHouseholdMemberLinkList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getCommunityProfileList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getTreatmentDetails(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
-                    .thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getRxBuddyList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
-                    .thenReturn(Collections.emptyList());
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             offlineSyncService.fetchSyncedData(requestDTO);

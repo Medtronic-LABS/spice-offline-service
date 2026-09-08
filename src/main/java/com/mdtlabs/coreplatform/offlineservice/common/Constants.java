@@ -36,6 +36,10 @@ public class Constants {
     public static final String ASSESSMENT = "Assessment";
     public static final String MEMBER_ASSESSMENT_FOLLOW_UP_MAP = "MemberAssessmentFollowUpMap";
     public static final String HOUSEHOLD_MEMBER_MAP = "HouseholdMemberMap";
+
+    /** Legacy offline_sync.type value; no longer processed, kept only to fail out any pre-UHIS-2079
+     * queued rows cleanly instead of leaving them stuck InProgress (see UHIS-2079). */
+    public static final String HOUSEHOLD_MEMBER_LINK = "householdMemberLink";
     public static final String FOLLOW_UP = "FollowUp";
     public static final String IDS = "ids";
     public static final String REQUEST_ID = "requestId";
@@ -43,8 +47,6 @@ public class Constants {
     public static final String DEVICE_ID = "deviceId";
     public static final String HOUSEHOLD_ID = "householdId";
     public static final String HOUSEHOLDS = "households";
-    public static final String HOUSEHOLD_MEMBER_LINK = "householdMemberLink";
-    public static final String HOUSEHOLD_MEMBER_LINKS = "householdMemberLinks";
     public static final String HOUSEHOLD_MEMBERS = "householdMembers";
     public static final String HOUSEHOLD_MEMBER_ID = "householdMemberId";
     public static final String ASSESSMENTS = "assessments";
@@ -98,8 +100,10 @@ public class Constants {
     public static final String CREATED_BY_SPICE_USER_ID = "createdBySpiceUserId";
     public static final String CREATED_BY_ROLE_NAME = "createdByRoleName";
 
+    /** Legacy offline_sync.type value; no longer processed, kept only to fail out any pre-UHIS-2079
+     * queued rows cleanly instead of leaving them stuck InProgress (see UHIS-2079). */
     public static final String RX_BUDDY = "RxBuddy";
-    public static final String RX_BUDDIES = "rxBuddies";
+
     public static final int NINE = 9;
 
     public static final String SUMMARY = "summary";

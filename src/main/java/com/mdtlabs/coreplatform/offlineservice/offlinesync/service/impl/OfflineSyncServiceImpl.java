@@ -2301,7 +2301,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         summary.put("households", response.getHouseholds() == null ? 0 : response.getHouseholds().size());
         summary.put("members", response.getMembers() == null ? 0 : response.getMembers().size());
         summary.put("householdMemberLinks", response.getHouseholdMemberLinks() == null ? 0 : response.getHouseholdMemberLinks().size());
-        summary.put("pregnancyInfos", response.getPregnancyInfos() == null ? 0 : response.getPregnancyInfos().size());
+        // Unlike the other fields here, the full list is stored (not just a size) because
+        // pregnancy info needs to be available for debugging directly from
+        // offline_sync_log, not just the count. Keep this in mind if this method grows
+        // more such exceptions - each one reintroduces the row-bloat risk the summary
+        // approach above was built to avoid.
+        summary.put("pregnancyInfos", response.getPregnancyInfos());
         summary.put("followUps", response.getFollowUps() == null ? 0 : response.getFollowUps().size());
         summary.put("communityProfiles", response.getCommunityProfiles() == null ? 0 : response.getCommunityProfiles().size());
         summary.put("treatmentDetails", response.getTreatmentDetails() == null ? 0 : response.getTreatmentDetails().size());

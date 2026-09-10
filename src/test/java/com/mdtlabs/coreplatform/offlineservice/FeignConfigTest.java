@@ -16,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.InternalAssertionContextHolder;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.AsyncSpiceUserContextHolder;
 
@@ -37,6 +38,7 @@ class FeignConfigTest {
     @AfterEach
     void clearAsyncSpiceUserContext() {
         AsyncSpiceUserContextHolder.clear();
+        InternalAssertionContextHolder.clear();
     }
 
     @Test
@@ -64,6 +66,29 @@ class FeignConfigTest {
     void spiceUserIdHeaderInterceptor_contextNotSet_doesNotAddTheHeader() {
         // Every synchronous call path (which never sets this ThreadLocal) must stay unaffected.
         RequestInterceptor interceptor = feignConfig.spiceUserIdHeaderInterceptor();
+        RequestTemplate requestTemplate = new RequestTemplate();
+
+        interceptor.apply(requestTemplate);
+
+        assertTrue(requestTemplate.headers().isEmpty());
+    }
+
+    @Test
+    void internalAssertionHeaderInterceptor_contextSet_attachesHeaderToTheOutboundRequest() {
+        InternalAssertionContextHolder.set(TestConstants.INTERNAL_ASSERTION);
+        RequestInterceptor interceptor = feignConfig.internalAssertionHeaderInterceptor();
+        RequestTemplate requestTemplate = new RequestTemplate();
+
+        interceptor.apply(requestTemplate);
+
+        assertTrue(requestTemplate.headers().containsKey(Constants.HEADER_INTERNAL_ASSERTION));
+        assertEquals(TestConstants.INTERNAL_ASSERTION,
+                requestTemplate.headers().get(Constants.HEADER_INTERNAL_ASSERTION).iterator().next());
+    }
+
+    @Test
+    void internalAssertionHeaderInterceptor_contextNotSet_doesNotAddTheHeader() {
+        RequestInterceptor interceptor = feignConfig.internalAssertionHeaderInterceptor();
         RequestTemplate requestTemplate = new RequestTemplate();
 
         interceptor.apply(requestTemplate);

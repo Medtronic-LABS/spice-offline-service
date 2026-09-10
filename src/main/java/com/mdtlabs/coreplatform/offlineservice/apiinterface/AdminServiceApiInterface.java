@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.apiinterface;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -17,7 +18,7 @@ import java.util.List;
  *
  * @author Praveen created on Sep 26, 2024
  */
-@FeignClient(name = "admin-service", url = "${app.admin-service}")
+@FeignClient(name = "admin-service", url = "${app.admin-service}", configuration = FeignConfig.class)
 public interface AdminServiceApiInterface {
 
     /**

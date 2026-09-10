@@ -35,6 +35,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientDetailsDTO;
 import feign.FeignException;
+import org.apache.commons.lang3.StringUtils;
 import org.modelmapper.ModelMapper;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -50,6 +51,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.InternalAssertionContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.RoleDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
@@ -73,6 +75,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferen
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.JobUserAuthCacheDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
@@ -137,6 +140,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.mq-trace-enabled:false}")
     private boolean mqTraceEnabled;
+
+    /**
+     * How long (seconds) a Redis-cached internal assertion may be reused before this instance mints
+     * a replacement. Kept safely under {@code InternalAssertionService}'s ~60s mint TTL (common-service)
+     * so a cached assertion is never handed to a Feign call after it has actually expired there.
+     */
+    @Value("${app.internal-assertion-cache-ttl-seconds:45}")
+    private long internalAssertionCacheTtlSeconds;
 
     @Value("${HOSTNAME:local}")
     private String instanceId;
@@ -918,21 +929,126 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * one's still-in-flight token, so another thread's cached copy of it starts failing downstream
      * validation with "Token expired" even though it was never actually near its TTL.
      *
+     * <p>Also ensures {@link InternalAssertionContextHolder} holds a live assertion for this
+     * thread before returning, so {@code FeignConfig}'s {@code internalAssertionHeaderInterceptor}
+     * picks it up on this thread's next outbound Feign call instead of falling through to full
+     * legacy auth. The assertion is cached in Redis alongside the bearer token (see
+     * {@link JobUserAuthCacheDTO}) so every consumer thread/instance - not just this one - can reuse a
+     * still-fresh assertion instead of round-tripping to auth-service on every RabbitMQ message.
+     *
      * @return - Bearer Token
      */
     public synchronized String getAccessToken() {
-        String bearerToken;
-        String authToken = redisTemplate.opsForValue().get(username);
-        if (null != authToken) {
-            bearerToken = authToken;
+        JobUserAuthCacheDTO cache = readJobUserAuthCache();
+        if (Objects.isNull(cache) || StringUtils.isBlank(cache.getBearerToken())) {
+            cache = mintAndCacheJobUserAuthCache();
+        } else if (isAssertionStale(cache)) {
+            refreshCachedAssertion(cache);
+        }
+        if (StringUtils.isNotBlank(cache.getInternalAssertion())) {
+            InternalAssertionContextHolder.set(cache.getInternalAssertion());
+        }
+        return cache.getBearerToken();
+    }
+
+    /**
+     * Reads the cached {@link JobUserAuthCacheDTO} from Redis. A legacy bare-token entry (left over
+     * from before assertion caching was added) is treated as a cache hit with no cached assertion -
+     * the bearer token is still good, so no re-login is needed, but {@link #isAssertionStale} will
+     * report it stale (no mint timestamp) and trigger an assertion-only mint on this call. A
+     * corrupted/unparseable JSON entry is treated the same as a full miss.
+     */
+    private JobUserAuthCacheDTO readJobUserAuthCache() {
+        String cached = redisTemplate.opsForValue().get(username);
+        if (StringUtils.isBlank(cached)) {
+            return null;
+        }
+        if (!cached.startsWith("{")) {
+            return new JobUserAuthCacheDTO(cached, null, Constants.ZERO);
+        }
+        try {
+            return objectMapper.readValue(cached, JobUserAuthCacheDTO.class);
+        } catch (JsonProcessingException e) {
+            Logger.logError("Failed to parse cached JOB_USER auth; treating as cache miss", e);
+            return null;
+        }
+    }
+
+    /**
+     * Full cache miss: logs in as JOB_USER and caches the fresh token together with the assertion
+     * auth-service's login response already minted for it (see {@code AuthenticationSuccess}) -
+     * read straight off the login response's {@code X-Internal-Assertion} header, with no second
+     * round trip to auth-service to obtain one. Cached together with the same TTL the
+     * bearer-token-only cache used before assertion caching was added.
+     */
+    private JobUserAuthCacheDTO mintAndCacheJobUserAuthCache() {
+        HttpHeaders loginResponseHeaders = getJobUserHeaders(username, encryptedPassword);
+        String bearerToken = loginResponseHeaders.getFirst(HttpHeaders.AUTHORIZATION);
+        String internalAssertion = loginResponseHeaders.getFirst(
+                com.mdtlabs.coreplatform.commonservice.common.Constants.HEADER_INTERNAL_ASSERTION);
+        JobUserAuthCacheDTO cache = new JobUserAuthCacheDTO(bearerToken, internalAssertion, Instant.now().toEpochMilli());
+        writeJobUserAuthCache(cache,
+                com.mdtlabs.coreplatform.commonservice.common.Constants.AUTH_TOKEN_EXPIRY_MINUTES - Constants.TEN, TimeUnit.MINUTES);
+        return cache;
+    }
+
+    /**
+     * Assertion-only refresh: the cached bearer token is still good, so this mints a fresh assertion
+     * against it (no re-login) and writes the pair back to Redis - preserving whatever TTL the token
+     * entry already had left, so refreshing the assertion never resets (or accidentally shortens) how
+     * long the token itself is considered cached.
+     */
+    private void refreshCachedAssertion(JobUserAuthCacheDTO cache) {
+        cache.setInternalAssertion(mintInternalAssertionForJobUser(cache.getBearerToken()));
+        cache.setAssertionMintedAtEpochMillis(Instant.now().toEpochMilli());
+        Long remainingTtlSeconds = redisTemplate.getExpire(username, TimeUnit.SECONDS);
+        if (Objects.nonNull(remainingTtlSeconds) && remainingTtlSeconds > Constants.ZERO) {
+            writeJobUserAuthCache(cache, remainingTtlSeconds, TimeUnit.SECONDS);
         } else {
-            List<String> authorizationHeaders = getJobUserHeaders(username, encryptedPassword);
-            bearerToken = authorizationHeaders.getFirst();
-            redisTemplate.opsForValue().set(username, bearerToken);
-            redisTemplate.expire(username,
+            writeJobUserAuthCache(cache,
                     com.mdtlabs.coreplatform.commonservice.common.Constants.AUTH_TOKEN_EXPIRY_MINUTES - Constants.TEN, TimeUnit.MINUTES);
         }
-        return bearerToken;
+    }
+
+    private void writeJobUserAuthCache(JobUserAuthCacheDTO cache, long ttl, TimeUnit unit) {
+        try {
+            redisTemplate.opsForValue().set(username, objectMapper.writeValueAsString(cache));
+            redisTemplate.expire(username, ttl, unit);
+        } catch (JsonProcessingException e) {
+            Logger.logError("Failed to cache JOB_USER auth", e);
+        }
+    }
+
+    /**
+     * True when the cached assertion is missing or old enough that {@code InternalAssertionService}
+     * on the receiving end may already consider it expired (see {@link #internalAssertionCacheTtlSeconds}).
+     */
+    private boolean isAssertionStale(JobUserAuthCacheDTO cache) {
+        if (StringUtils.isBlank(cache.getInternalAssertion())) {
+            return true;
+        }
+        long ageSeconds = TimeUnit.MILLISECONDS.toSeconds(
+                Instant.now().toEpochMilli() - cache.getAssertionMintedAtEpochMillis());
+        return ageSeconds >= internalAssertionCacheTtlSeconds;
+    }
+
+    /**
+     * Mints a fresh internal assertion for an already-cached JOB_USER bearer token (no re-login),
+     * used only by {@link #refreshCachedAssertion} - the periodic ~45s reuse-window refresh, where
+     * there is no login response to read one off of. Piggybacks on auth-service's
+     * {@code /authenticate} full-validate call - the same call that already mints one for every
+     * other caller on {@code AuthenticationFilter}'s legacy path - rather than minting locally,
+     * since only auth-service holds the signing key. Never blocks on failure: a null assertion
+     * just means this message's Feign calls fall back to full legacy auth on the receiving end,
+     * exactly as they do today.
+     */
+    private String mintInternalAssertionForJobUser(String bearerToken) {
+        try {
+            return authServiceApiInterface.validateToken(bearerToken, Constants.CLIENT, null).getInternalAssertion();
+        } catch (Exception e) {
+            Logger.logError("Failed to mint internal assertion for JOB_USER", e);
+            return null;
+        }
     }
 
     /**
@@ -996,6 +1112,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncRepository.save(offlineSync);
                 constructAndSendRetryQueue(data, headers);
             }
+        } finally {
+            // getAccessToken() may have populated this on the consumer thread for this message's
+            // Feign calls; clear it so a pooled thread never carries JOB_USER's assertion into
+            // whatever it processes next.
+            InternalAssertionContextHolder.clear();
         }
     }
 
@@ -1004,15 +1125,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param username - Name of the user
      * @param password - password of the user
-     * @return - List of headers from header-Authorization
+     * @return - the full login response headers, including {@code Authorization} and the
+     * {@code X-Internal-Assertion} auth-service's login response mints alongside it
      */
-    public List<String> getJobUserHeaders(String username, String password) {
+    public HttpHeaders getJobUserHeaders(String username, String password) {
         MultiValueMap<String, String> formData = new LinkedMultiValueMap<>();
         formData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, username);
         formData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, password);
-        return authServiceApiInterface.login(formData, Constants.CLIENT)
-                .getHeaders()
-                .get(HttpHeaders.AUTHORIZATION);
+        return authServiceApiInterface.login(formData, Constants.CLIENT).getHeaders();
     }
 
     /**
@@ -1815,21 +1935,21 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
                 patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
                 CompletableFuture<List<PatientDetailsDTO>> patients = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.listPatientDetails(authToken, client, request), executor);
+                        withInternalAssertion(() -> spiceServiceApiInterface.listPatientDetails(authToken, client, request)), executor);
                 CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO),
+                        withInternalAssertion(() -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO)),
                         executor);
                 CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO),
+                        withInternalAssertion(() -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO)),
                         executor);
                 CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO),
+                        withInternalAssertion(() -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO)),
                         executor);
                 CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO),
+                        withInternalAssertion(() -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO)),
                         executor);
                 CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
-                        () -> getFollowUpCriteriaCached(authToken, client, request), executor);
+                        withInternalAssertion(() -> getFollowUpCriteriaCached(authToken, client, request)), executor);
                 CompletableFuture<Void> allOf = CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps,
                         lostToFollowUps, medicalReviewFollowUps, followUpCriteria);
                 allOf.thenRun(() -> {
@@ -1859,7 +1979,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
                         executor);
                 CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
-                        () -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request), executor);
+                        withInternalAssertion(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request)), executor);
                 CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
                         skipVillageScopedData,
                         () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
@@ -1868,12 +1988,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         skipFollowUps,
                         () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
                         executor);
-                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(() -> getFollowUpCriteriaCached(authToken,
-                        client, request), executor);
+                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(withInternalAssertion(() -> getFollowUpCriteriaCached(authToken,
+                        client, request)), executor);
                 CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
                 if (Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData) {
-                    ancResults = CompletableFuture.supplyAsync(() -> cqlApiInterface.getAncResultByVillages(authToken,
-                            client, request), executor);
+                    ancResults = CompletableFuture.supplyAsync(withInternalAssertion(() -> cqlApiInterface.getAncResultByVillages(authToken,
+                            client, request)), executor);
                 }
                 CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps,
                         followUpCriteria, ancResults);
@@ -2200,7 +2320,28 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (skipCall) {
             return CompletableFuture.completedFuture(Collections.emptyList());
         }
-        return CompletableFuture.supplyAsync(supplier, executor);
+        return CompletableFuture.supplyAsync(withInternalAssertion(supplier), executor);
+    }
+
+    /**
+     * Wraps {@code supplier} so the calling thread's {@link InternalAssertionContextHolder} value -
+     * captured here, before handing off to the executor - is set on the pool thread that actually runs
+     * it. Plain {@code ThreadLocal}s (this one included) do not propagate across the executor boundary
+     * on their own, so without this every spice-service Feign call issued from inside a
+     * {@code CompletableFuture.supplyAsync(...)} would silently drop {@code X-Internal-Assertion} and
+     * fall back to the legacy full-token-validate path, same as {@code authToken}/{@code client} are
+     * already captured into locals for the same reason.
+     */
+    private static <T> Supplier<T> withInternalAssertion(Supplier<T> supplier) {
+        String internalAssertion = InternalAssertionContextHolder.get();
+        return () -> {
+            InternalAssertionContextHolder.set(internalAssertion);
+            try {
+                return supplier.get();
+            } finally {
+                InternalAssertionContextHolder.clear();
+            }
+        };
     }
 
     /**

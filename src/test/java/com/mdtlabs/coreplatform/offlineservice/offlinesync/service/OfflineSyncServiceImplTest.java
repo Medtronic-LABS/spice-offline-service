@@ -5,11 +5,13 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.InternalAssertionContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.exception.BadRequestException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotAcceptableException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.DataNotFoundException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ContextsDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
@@ -35,6 +37,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferen
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberMapDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.JobUserAuthCacheDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.MemberAssessmentFollowupMapDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
@@ -58,6 +61,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineS
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import feign.FeignException;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -106,6 +110,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -166,6 +171,23 @@ class OfflineSyncServiceImplTest {
     @AfterEach
     void clearUserContext() {
         UserContextHolder.clear();
+        InternalAssertionContextHolder.clear();
+    }
+
+    /**
+     * Default stub for {@code OfflineSyncServiceImpl#getAccessToken()}'s per-message internal
+     * assertion minting, applied for every test so the many pre-existing {@code getAccessToken()}/
+     * {@code processRequestQueue} tests don't NPE on an unstubbed {@code validateToken} response.
+     */
+    @BeforeEach
+    void stubInternalAssertionMinting() {
+        ContextsDTO contextsDTO = new ContextsDTO(null, null);
+        contextsDTO.setInternalAssertion(TestConstants.INTERNAL_ASSERTION);
+        when(authServiceApiInterface.validateToken(anyString(), anyString(), any())).thenReturn(contextsDTO);
+        // @Value fields are never populated outside a Spring context; without this a plain
+        // @InjectMocks instance defaults internalAssertionCacheTtlSeconds to 0, which would make
+        // every cached assertion look stale (age-since-mint 0 >= ttl 0) regardless of how fresh it is.
+        ReflectionTestUtils.setField(offlineSyncService, "internalAssertionCacheTtlSeconds", 45L);
     }
 
     /** {@link OfflineSyncServiceImpl#getAccessToken()} reads from Redis before Feign calls. */
@@ -724,37 +746,221 @@ class OfflineSyncServiceImplTest {
         assertEquals(bearerToken, bearerTokenResponse);
     }
 
+    /**
+     * A fresh JSON cache entry (bearer token + an assertion minted within the reuse window) must be
+     * served straight from Redis - no re-login, no re-mint - since that is the whole point of
+     * caching the assertion alongside the token: every RabbitMQ message no longer needs its own
+     * round trip to auth-service.
+     */
     @Test
-    void getAccessTokenFromRedisExpiredData() {
+    void getAccessToken_freshJsonCacheEntry_reusesTokenAndAssertionWithoutCallingAuthService() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String cachedJson = "{\"bearerToken\":\"" + TestConstants.ACCESS_TOKEN + "\"}";
+        JobUserAuthCacheDTO cachedAuth = new JobUserAuthCacheDTO(TestConstants.ACCESS_TOKEN,
+                TestConstants.INTERNAL_ASSERTION, System.currentTimeMillis());
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(cachedJson);
+        when(objectMapper.readValue(cachedJson, JobUserAuthCacheDTO.class)).thenReturn(cachedAuth);
+
+        //then
+        String bearerTokenResponse = offlineSyncService.getAccessToken();
+        assertEquals(TestConstants.ACCESS_TOKEN, bearerTokenResponse);
+        assertEquals(TestConstants.INTERNAL_ASSERTION, InternalAssertionContextHolder.get());
+        verify(authServiceApiInterface, never()).login(any(), anyString());
+        verify(authServiceApiInterface, never()).validateToken(anyString(), anyString(), any());
+    }
+
+    /**
+     * A JSON cache entry whose assertion has aged past the reuse window must mint a replacement
+     * assertion against the still-cached bearer token (no re-login), and the refresh must preserve
+     * whatever TTL the Redis entry already had left rather than resetting it.
+     */
+    @Test
+    void getAccessToken_staleAssertionInJsonCache_refreshesAssertionOnlyPreservingTtl() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        long staleMintedAt = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(2);
+        String cachedJson = "{\"bearerToken\":\"" + TestConstants.ACCESS_TOKEN + "\",\"stale\":true}";
+        JobUserAuthCacheDTO cachedAuth = new JobUserAuthCacheDTO(TestConstants.ACCESS_TOKEN, "old-assertion", staleMintedAt);
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(cachedJson);
+        when(objectMapper.readValue(cachedJson, JobUserAuthCacheDTO.class)).thenReturn(cachedAuth);
+        when(redisTemplate.getExpire(TestConstants.USERNAME, TimeUnit.SECONDS)).thenReturn(3600L);
+
+        //then
+        String bearerTokenResponse = offlineSyncService.getAccessToken();
+        assertEquals(TestConstants.ACCESS_TOKEN, bearerTokenResponse);
+        assertEquals(TestConstants.INTERNAL_ASSERTION, InternalAssertionContextHolder.get());
+        verify(authServiceApiInterface, never()).login(any(), anyString());
+        verify(authServiceApiInterface).validateToken(TestConstants.ACCESS_TOKEN, Constants.CLIENT, null);
+        verify(redisTemplate).expire(TestConstants.USERNAME, 3600L, TimeUnit.SECONDS);
+    }
+
+    /**
+     * When Redis can't report a remaining TTL for the assertion-only refresh (e.g. the key expired
+     * between the read and the {@code getExpire} call), the refresh must fall back to the same TTL
+     * a full login would use rather than caching the pair with no expiry at all.
+     */
+    @Test
+    void getAccessToken_staleAssertionInJsonCache_fallsBackToDefaultTtlWhenExpireUnknown() throws JsonProcessingException {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        long staleMintedAt = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(2);
+        String cachedJson = "{\"bearerToken\":\"" + TestConstants.ACCESS_TOKEN + "\",\"stale\":true}";
+        JobUserAuthCacheDTO cachedAuth = new JobUserAuthCacheDTO(TestConstants.ACCESS_TOKEN, "old-assertion", staleMintedAt);
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(cachedJson);
+        when(objectMapper.readValue(cachedJson, JobUserAuthCacheDTO.class)).thenReturn(cachedAuth);
+        when(redisTemplate.getExpire(TestConstants.USERNAME, TimeUnit.SECONDS)).thenReturn(null);
+
+        //then
+        String bearerTokenResponse = offlineSyncService.getAccessToken();
+        assertEquals(TestConstants.ACCESS_TOKEN, bearerTokenResponse);
+        verify(redisTemplate).expire(TestConstants.USERNAME,
+                com.mdtlabs.coreplatform.commonservice.common.Constants.AUTH_TOKEN_EXPIRY_MINUTES - Constants.TEN,
+                TimeUnit.MINUTES);
+    }
+
+    /**
+     * A corrupted/unparseable JSON cache entry must be treated as a full miss (re-login + re-mint) -
+     * not propagated as an exception out of {@code getAccessToken()}.
+     */
+    @Test
+    void getAccessToken_corruptJsonCacheEntry_treatedAsMissAndReMinted() throws JsonProcessingException {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
-        String newAccessToken = TestConstants.ACCESS_TOKEN;
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
         MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
-        responseHeaders.add(HttpHeaders.AUTHORIZATION, newAccessToken);
+        responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
         ResponseEntity<String> response = new ResponseEntity<>(TestConstants.HASH_STRING, responseHeaders, HttpStatus.OK);
+        String corruptJson = "{\"bearerToken\":";
 
         //when
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
-        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
-        when(redisTemplate.getExpire(accessToken, TimeUnit.SECONDS)).thenReturn(TestConstants.ONE);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(corruptJson);
+        when(objectMapper.readValue(corruptJson, JobUserAuthCacheDTO.class)).thenThrow(mock(JsonProcessingException.class));
         when(authServiceApiInterface.login(requestData, Constants.CLIENT)).thenReturn(response);
 
         //then
         String bearerTokenResponse = offlineSyncService.getAccessToken();
-        assertEquals(newAccessToken, bearerTokenResponse);
+        assertEquals(accessToken, bearerTokenResponse);
+        verify(authServiceApiInterface).login(requestData, Constants.CLIENT);
+    }
+
+    @Test
+    void getAccessToken_cacheMiss_mintsAndPopulatesInternalAssertion() {
+        //given
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
+        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
+        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
+        MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
+        responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
+        responseHeaders.add(com.mdtlabs.coreplatform.commonservice.common.Constants.HEADER_INTERNAL_ASSERTION,
+                TestConstants.INTERNAL_ASSERTION);
+        ResponseEntity<String> response = new ResponseEntity<>(TestConstants.HASH_STRING, responseHeaders, HttpStatus.OK);
 
         //when
-        when(redisTemplate.getExpire(accessToken, TimeUnit.SECONDS)).thenReturn(null);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(null);
+        when(authServiceApiInterface.login(requestData, Constants.CLIENT)).thenReturn(response);
+        String bearerTokenResponse = offlineSyncService.getAccessToken();
+
+        //then: the freshly-minted token is paired with the assertion auth-service's login response
+        //already minted for it - read straight off that response's header, with no second call to
+        //auth-service - and it lands on the holder FeignConfig's interceptor reads from.
+        assertEquals(accessToken, bearerTokenResponse);
+        assertEquals(TestConstants.INTERNAL_ASSERTION, InternalAssertionContextHolder.get());
+        verify(authServiceApiInterface, never()).validateToken(anyString(), anyString(), any());
+    }
+
+    /**
+     * A legacy bare-token cache entry (left over from before assertion caching was added) has no
+     * cached assertion, so it must mint one against the still-cached token - but never re-login,
+     * since the token itself is still good.
+     */
+    @Test
+    void getAccessToken_legacyBareTokenCacheHit_mintsAssertionWithoutReLogin() {
+        //given
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(TestConstants.ACCESS_TOKEN);
+        String bearerTokenResponse = offlineSyncService.getAccessToken();
 
         //then
-        bearerTokenResponse = offlineSyncService.getAccessToken();
-        assertEquals(newAccessToken, bearerTokenResponse);
+        assertEquals(TestConstants.ACCESS_TOKEN, bearerTokenResponse);
+        assertEquals(TestConstants.INTERNAL_ASSERTION, InternalAssertionContextHolder.get());
+        verify(authServiceApiInterface, never()).login(any(), anyString());
+        verify(authServiceApiInterface).validateToken(TestConstants.ACCESS_TOKEN, Constants.CLIENT, null);
     }
+
+    @Test
+    void getAccessToken_assertionMintingFails_stillReturnsBearerTokenWithoutInternalAssertion() {
+        //given: auth-service's login response carries no X-Internal-Assertion header (e.g. minting
+        //failed on its end, or the private key isn't configured) - the login response is the sole
+        //source of the assertion for a full cache miss, so a missing header must never block login.
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
+        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
+        requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
+        MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
+        responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
+        ResponseEntity<String> response = new ResponseEntity<>(TestConstants.HASH_STRING, responseHeaders, HttpStatus.OK);
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(null);
+        when(authServiceApiInterface.login(requestData, Constants.CLIENT)).thenReturn(response);
+        String bearerTokenResponse = offlineSyncService.getAccessToken();
+
+        //then: a missing assertion never blocks login - JOB_USER's Feign calls just fall back to
+        //full legacy auth on the receiving end, exactly as before this change.
+        assertEquals(accessToken, bearerTokenResponse);
+        assertNull(InternalAssertionContextHolder.get());
+    }
+
+    @Test
+void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
+    //given: HOUSEHOLD_MEMBER_LINK is a deprecated type (removed in UHIS-2079) that fails out
+    //without touching the message body, making it a lightweight path for exercising the
+    //context-holder-clearing behavior below.
+    Map<String, Object> requestDataMap = new HashMap<>();
+    OfflineSync offlineSync = TestDataProvider.getOfflineSync(
+            TestConstants.REQUEST_ID,
+            requestDataMap,
+            null,
+            Constants.HOUSEHOLD_MEMBER_LINK,
+            Constants.IN_PROGRESS
+    );
+    MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+
+    //when
+    when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId()))
+            .thenReturn(offlineSync);
+
+    //then
+    offlineSyncService.processRequestQueue(TestConstants.HASH_STRING, messageHeaders);
+
+    assertNull(InternalAssertionContextHolder.get());
+    assertEquals(Constants.FAILED, offlineSync.getStatus());
+}
 
     @Test
     void processDataWithNoMatchingInput() throws JsonProcessingException {
@@ -1729,6 +1935,96 @@ class OfflineSyncServiceImplTest {
             assertEquals(memberDTOList, response.getMembers());
             assertEquals(pregnancyInfoList, response.getPregnancyInfos());
             assertNull(response.getAncResults());
+        }
+    }
+
+    @Test
+    void testFetchSyncedData_forwardsInternalAssertionOntoAsyncSpiceServiceCalls() {
+        // fetchSyncedData's spice-service calls run on a fixed-thread-pool executor, not the calling
+        // thread, so InternalAssertionContextHolder - set here on the test/"request" thread - must be
+        // captured and re-set on each worker thread for FeignConfig's internalAssertionHeaderInterceptor
+        // to see it. Assert that on both a plain CompletableFuture.supplyAsync call
+        // (getHouseholdMemberList) and one routed through supplyListAsyncOrEmpty (getHouseholdList).
+        InternalAssertionContextHolder.set(TestConstants.INTERNAL_ASSERTION);
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(TestConstants.ONE);
+        requestDTO.setDataRequired(true);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
+        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
+        java.util.concurrent.atomic.AtomicReference<String> assertionOnHouseholdListCallThread = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicReference<String> assertionOnMemberListCallThread = new java.util.concurrent.atomic.AtomicReference<>();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
+                assertionOnHouseholdListCallThread.set(InternalAssertionContextHolder.get());
+                return householdDTOList;
+            });
+            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
+                assertionOnMemberListCallThread.set(InternalAssertionContextHolder.get());
+                return memberDTOList;
+            });
+            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(TestDataProvider.getFollowUpCriteria());
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+
+            assertNotNull(response);
+            assertEquals(TestConstants.INTERNAL_ASSERTION, assertionOnHouseholdListCallThread.get());
+            assertEquals(TestConstants.INTERNAL_ASSERTION, assertionOnMemberListCallThread.get());
+        }
+    }
+
+    @Test
+    void testFetchSyncedData_forwardsInternalAssertionOntoAsyncCqlServiceCall() {
+        // Regression check: cqlApiInterface.getAncResultByVillages() used to be dispatched via a bare
+        // CompletableFuture.supplyAsync(...) with no withInternalAssertion(...) wrapper, so the
+        // executor thread running it never saw InternalAssertionContextHolder's value - unlike its
+        // sibling calls in the same community-fan-out block.
+        InternalAssertionContextHolder.set(TestConstants.INTERNAL_ASSERTION);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
+        RequestDTO requestDTO = new RequestDTO();
+        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
+        requestDTO.setUserId(TestConstants.ONE);
+        requestDTO.setDataRequired(true);
+        Map<String, Object> mockRequestData = new HashMap<>();
+        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
+        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
+        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
+        List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
+        java.util.concurrent.atomic.AtomicReference<String> assertionOnAncResultCallThread = new java.util.concurrent.atomic.AtomicReference<>();
+        stubAccessTokenFromRedis();
+        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
+            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
+            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
+            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
+            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(TestDataProvider.getFollowUpCriteria());
+            when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
+                assertionOnAncResultCallThread.set(InternalAssertionContextHolder.get());
+                return ancResultList;
+            });
+            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+
+            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
+
+            assertNotNull(response);
+            assertEquals(ancResultList, response.getAncResults());
+            assertEquals(TestConstants.INTERNAL_ASSERTION, assertionOnAncResultCallThread.get());
         }
     }
 

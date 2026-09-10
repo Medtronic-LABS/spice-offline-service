@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.FeignConfig;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 
@@ -19,7 +20,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
  *
  * @author Vishwaeaswaran M created on May 20, 2024
  */
-@FeignClient(name = "cql-service", url = "${app.cql-service}")
+@FeignClient(name = "cql-service", url = "${app.cql-service}", configuration = FeignConfig.class)
 public interface CqlApiInterface {
 
     /**

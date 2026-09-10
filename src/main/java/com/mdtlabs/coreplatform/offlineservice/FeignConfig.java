@@ -5,11 +5,13 @@ import java.util.concurrent.TimeUnit;
 
 import feign.Request;
 import feign.RequestInterceptor;
+import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.InternalAssertionContextHolder;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.AsyncSpiceUserContextHolder;
 
 /**
@@ -49,6 +51,22 @@ public class FeignConfig {
             Long spiceUserId = AsyncSpiceUserContextHolder.get();
             if (Objects.nonNull(spiceUserId)) {
                 requestTemplate.header(Constants.HEADER_SPICE_USER_ID, String.valueOf(spiceUserId));
+            }
+        };
+    }
+
+    /**
+     * Attaches {@link Constants#HEADER_INTERNAL_ASSERTION} - when {@link InternalAssertionContextHolder}
+     * has been set for the current thread - onto this outbound Feign call, so spice-service can
+     * authenticate the request via {@code AuthenticationFilter}'s internal-assertion fast path instead
+     * of round-tripping to auth-service for a full token validation on every parallel call.
+     */
+    @Bean
+    public RequestInterceptor internalAssertionHeaderInterceptor() {
+        return requestTemplate -> {
+            String internalAssertion = InternalAssertionContextHolder.get();
+            if (StringUtils.isNotBlank(internalAssertion)) {
+                requestTemplate.header(Constants.HEADER_INTERNAL_ASSERTION, internalAssertion);
             }
         };
     }

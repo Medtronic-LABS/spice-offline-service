@@ -88,6 +88,11 @@ app:
   admin-service: ${ADMIN_SERVICE}
   jobUserPassword: ${JOB_USER_PASSWORD}
   jobUserName: ${JOB_USER_NAME}
+  # ES256 public key (base64-encoded X.509 DER) used to verify an inbound X-Internal-Assertion.
+  internal-assertion-public-key: ${INTERNAL_ASSERTION_PUBLIC_KEY:}
+  # Reuse window (seconds) for the Redis-cached JOB_USER internal assertion before re-minting via
+  # auth-service; kept safely under InternalAssertionService's ~60s mint TTL (common-service).
+  internal-assertion-cache-ttl-seconds: ${INTERNAL_ASSERTION_CACHE_TTL_SECONDS:45}
   smart-anc: ${SMART_ANC_ENABLED}
   is-aws-sqs-enabled: ${IS_AWS_SQS_ENABLED}
   is-rabbitmq-sqs-enabled: ${IS_RABBITMQ_SQS_ENABLED}

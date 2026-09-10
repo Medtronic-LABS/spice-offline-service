@@ -12,7 +12,6 @@ import java.util.zip.GZIPOutputStream;
 
 import jakarta.servlet.http.HttpServletResponse;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
@@ -31,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
-import org.springframework.web.multipart.MultipartFile;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.SearchRequestDTO;
@@ -44,7 +42,6 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ReferenceIdsRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
@@ -242,21 +239,6 @@ public class OfflineSyncController {
     @PostMapping("/get-hh-data-by-referenceIds")
     public List<HouseholdMemberReferenceDataDTO> getHhDataByReferenceIds(@RequestBody ReferenceIdsRequestDTO request) {
         return offlineSyncService.getHhDataByReferenceIds(request.getReferenceIds());
-    }
-
-    /**
-     * Upload the signature files to the S3 bucket.
-     *
-     * @param provenanceRequest - Provenance
-     * @param signatureFiles    - Signature files
-     */
-    @PostMapping("/upload-signatures")
-    public SuccessResponse<Boolean> uploadSignatures(@RequestParam(Constants.PROVENANCE) String provenanceRequest,
-                                                     @RequestParam(Constants.SIGNATURE_FILE) List<MultipartFile> signatureFiles) throws JsonProcessingException {
-        ObjectMapper mapper = new ObjectMapper();
-        ProvenanceDTO provenance = mapper.readValue(provenanceRequest, ProvenanceDTO.class);
-        offlineSyncService.uploadSignatures(signatureFiles, provenance);
-        return new SuccessResponse<>(SuccessCode.OFFLINE_SYNC_SIGNATURE_UPLOAD, HttpStatus.OK);
     }
 
     /**

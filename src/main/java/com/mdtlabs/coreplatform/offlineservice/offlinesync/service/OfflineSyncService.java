@@ -8,13 +8,10 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import org.springframework.messaging.MessageHeaders;
-
-import org.springframework.web.multipart.MultipartFile;
 
 import java.util.Date;
 import java.util.List;
@@ -135,14 +132,6 @@ public interface OfflineSyncService {
      * @return mapping response rows preserving request order
      */
     List<HouseholdMemberReferenceDataDTO> getHhDataByReferenceIds(List<String> referenceIds);
-
-    /**
-     * Upload the signature files to the S3 bucket.
-     *
-     * @param signatureFiles - Signature files
-     * @param provenance - Provenance DTO
-     */
-    public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance);
 
     /**
      * Get cached/fresh job-user access token for internal API calls.

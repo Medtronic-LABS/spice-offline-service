@@ -47,7 +47,6 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.multipart.MultipartFile;
 
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
@@ -2232,39 +2231,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         summary.put("hasFollowUpCriteria", response.getFollowUpCriteria() != null);
         summary.put("lastSyncTime", response.getLastSyncTime());
         return summary;
-    }
-
-    /**
-     * {@inheritDoc}
-     */
-    public void uploadSignatures(List<MultipartFile> signatureFiles, ProvenanceDTO provenance) {
-        String authToken = resolveDownstreamAuthToken();
-        String client = CommonUtil.getClient();
-        List<CompletableFuture<Void>> futures = signatureFiles.stream()
-                .map(file -> helperService.uploadConsentFormFileToS3(file)
-                        .thenAccept(url -> {
-                            String filename = file.getOriginalFilename();
-                            int lastIndexOfDot = filename.lastIndexOf(Constants.DOT);
-                            if (lastIndexOfDot != -Constants.ONE) {
-                                filename = filename.substring(Constants.ZERO, lastIndexOfDot);
-                            }
-                            RequestDTO request = new RequestDTO();
-                            request.setMemberId(filename);
-                            request.setSignature(url);
-                            request.setProvenance(provenance);
-                            spiceServiceApiInterface.updateSignature(authToken, client, request);
-                        })).toList();
-        CompletableFuture<Void> allUploads = CompletableFuture.allOf(futures.toArray(new CompletableFuture[Constants.ZERO]));
-        try {
-            allUploads.get();
-        } catch (InterruptedException e) {
-            Logger.logError(e);
-            Thread.currentThread().interrupt();
-            throw new ServicesException(1006, e.getMessage());
-        } catch (ExecutionException e) {
-            Logger.logError(e);
-            throw new ServicesException(1006, e.getMessage());
-        }
     }
 
     @Override

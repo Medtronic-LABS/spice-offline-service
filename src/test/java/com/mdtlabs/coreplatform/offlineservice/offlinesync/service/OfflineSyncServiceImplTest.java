@@ -45,7 +45,6 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
@@ -83,7 +82,6 @@ import org.springframework.messaging.MessageHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
-import org.springframework.web.multipart.MultipartFile;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -94,7 +92,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -107,7 +104,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeast;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
@@ -2204,26 +2200,6 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
 
     @Test
-    void uploadSignatures() {
-        //given
-        List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
-        ProvenanceDTO provenance = new ProvenanceDTO();
-        provenance.setUserId(TestConstants.USER_ID);
-        provenance.setSpiceUserId(TestConstants.ONE);
-        stubAccessTokenFromRedis();
-        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
-            //when
-            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-            when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.completedFuture(TestConstants.URL));
-
-            //then
-            offlineSyncService.uploadSignatures(signatureFiles, provenance);
-            verify(spiceServiceApiInterface, atLeast(signatureFiles.size())).updateSignature(any(), any(), any());
-        }
-    }
-
-    @Test
     void testFetchSyncedDataWhenAppTypeIsNonCommunity() {
         //given
         RequestDTO requestDTO = new RequestDTO();
@@ -2660,27 +2636,6 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             ServicesException thrownException = assertThrows(ServicesException.class,
                     () -> offlineSyncService.fetchSyncedFollowUps(requestDTO));
             assertEquals(1006, thrownException.getCode());
-        }
-    }
-
-    @Test
-    void uploadSignaturesThrowException() {
-        // given
-        List<MultipartFile> signatureFiles = List.of(TestDataProvider.getMockedSignatureFile());
-        ProvenanceDTO provenance = new ProvenanceDTO();
-        provenance.setUserId(TestConstants.USER_ID);
-        provenance.setSpiceUserId(TestConstants.ONE);
-        stubAccessTokenFromRedis();
-        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
-            //when
-            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-            when(helperService.uploadConsentFormFileToS3(any())).thenReturn(CompletableFuture.failedFuture(new RuntimeException()));
-
-            //then
-            assertThrows(ServicesException.class, () ->
-                    offlineSyncService.uploadSignatures(signatureFiles, provenance)
-            );
         }
     }
 

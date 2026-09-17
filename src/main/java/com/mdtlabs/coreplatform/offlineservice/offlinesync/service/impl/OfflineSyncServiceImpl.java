@@ -142,7 +142,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     /**
      * How long (seconds) a Redis-cached internal assertion may be reused before this instance mints
-     * a replacement. Kept safely under {@code InternalAssertionService}'s ~60s mint TTL (common-service)
+     * a replacement. Kept safely under {@code InternalAssertionService}'s ~300s mint TTL (common-service)
      * so a cached assertion is never handed to a Feign call after it has actually expired there.
      */
     @Value("${app.internal-assertion-cache-ttl-seconds:45}")

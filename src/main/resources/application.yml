@@ -35,9 +35,10 @@ spring:
   jackson:
     serialization:
       FAIL_ON_EMPTY_BEANS: false
-  redis:
-    host: ${REDIS_HOST}
-    port: ${REDIS_PORT}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      port: ${REDIS_PORT}
   #      password: ${REDIS_PASSWORD}
   jpa:
     open-in-view: ${JPA_OPEN_IN_VIEW:true}
@@ -47,6 +48,8 @@ spring:
           default_null_ordering: last
 
   cloud:
+    compatibility-verifier:
+      enabled: false
     stream:
       bindings:
         RabbitMQProducerService-out-0:
@@ -141,7 +144,7 @@ management:
         include: "info,health"
   info:
     env:
-      enabled: true
+      access: read-only
   endpoint:
     info:
       enabled: true

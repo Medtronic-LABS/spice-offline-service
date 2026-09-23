@@ -223,7 +223,8 @@ public class TestDataProvider {
     public static Map<String, Object> convertNonNullFieldsToHashMap(Object data) {
         ObjectMapper objectMapper = new ObjectMapper();
         objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        objectMapper.setSerializationInclusion(JsonInclude.Include.NON_NULL);
+        objectMapper.setDefaultPropertyInclusion(JsonInclude.Value.construct(
+                JsonInclude.Include.NON_NULL, JsonInclude.Include.ALWAYS));
         objectMapper.setDateFormat(new StdDateFormat());
         return objectMapper.convertValue(data, new TypeReference<>() {
         });

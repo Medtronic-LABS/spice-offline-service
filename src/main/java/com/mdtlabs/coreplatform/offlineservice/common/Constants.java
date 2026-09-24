@@ -31,6 +31,10 @@ public class Constants {
     /** Marks a sync served from a pre-generated file rather than assembled on the request. */
     public static final String SYNC_MODE_PRE_GENERATED = "PreGenerated";
     public static final String PRE_SYNC_TEMP_FILE_PREFIX = "pre-sync-";
+    /** Owner-only POSIX mode for private pre-sync temp directories (S5443). */
+    public static final String POSIX_OWNER_RWX = "rwx------";
+    /** Owner-only POSIX mode for private pre-sync temp files (S5443). */
+    public static final String POSIX_OWNER_RW = "rw-------";
     /** Opt-in refresh strategy that merges deltas into every file each run; default is lazy. */
     public static final String PRE_SYNC_REFRESH_STRATEGY_PROACTIVE = "PROACTIVE";
     public static final String FORWARD_SLASH = "/";

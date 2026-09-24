@@ -151,6 +151,8 @@ app:
     usernames: ${PRE_SYNC_USERNAMES:}
     # Pause between users when concurrency is effectively serial (local load spacing)
     inter-user-delay-ms: ${PRE_SYNC_INTER_USER_DELAY_MS:0}
+    # Owner-only local dir for gzipped slice temp files (not system /tmp — Sonar S5443)
+    temp-dir: ${PRE_SYNC_TEMP_DIR:${user.home}/.offline-service/pre-sync}
 
 cloud:
   aws:

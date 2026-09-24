@@ -5,6 +5,8 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.net.ConnectException;
 import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -27,6 +29,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
@@ -254,6 +257,18 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     @Value("${app.pre-sync.slice-retry-backoff-ms:2000}")
     private long preSyncSliceRetryBackoffMs;
+
+    /**
+     * Private, owner-only directory for gzipped pre-sync temp files. Defaults under {@code user.home}
+     * (not the world-writable system temp) so Sonar S5443 stays clear - same approach as spice-service
+     * in-app analytics.
+     */
+    @Value("${app.pre-sync.temp-dir:${user.home}/.offline-service/pre-sync}")
+    private String preSyncTempDirPath;
+
+    /** Lazily resolved owner-only directory backing {@link #preSyncTempDirPath}. */
+    private final AtomicReference<Path> privatePreSyncTempDirectoryRef = new AtomicReference<>();
+
 
     /**
      * Cached FollowUpCriteria keyed by appType (lower-cased, blank → "default").
@@ -2865,20 +2880,62 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     /**
      * Writes the slice to storage and records the new cache state.
+     * Temp bytes are written under a private owner-only directory under {@code user.home}
+     * (configurable via {@code app.pre-sync.temp-dir}), never the world-writable system temp - Sonar S5443.
      */
     private SliceBytes storePreSyncPayload(PreSyncCollection collection, PreSyncCandidate candidate,
                                      Object payload, Date generatedAt, boolean fullRebuild) throws IOException {
         String s3Key = preSyncKey(candidate.username(), collection);
-        File tempFile = Files.createTempFile(Constants.PRE_SYNC_TEMP_FILE_PREFIX,
-                Constants.FILE_EXTENSION_JSON_GZ).toFile();
+        Path tempPath = null;
         try {
+            tempPath = Files.createTempFile(privatePreSyncTempDirectory(), Constants.PRE_SYNC_TEMP_FILE_PREFIX,
+                    Constants.FILE_EXTENSION_JSON_GZ);
+            restrictToOwner(tempPath, false);
+            File tempFile = tempPath.toFile();
             long rawBytes = writeGzippedPayload(tempFile, payload);
             long gzBytes = tempFile.length();
             helperService.uploadFileToS3(s3Key, tempFile);
             upsertPreSyncFile(collection, candidate, s3Key, generatedAt, fullRebuild);
             return new SliceBytes(rawBytes, gzBytes);
         } finally {
-            Files.deleteIfExists(tempFile.toPath());
+            if (tempPath != null) {
+                Files.deleteIfExists(tempPath);
+            }
+        }
+    }
+
+    /**
+     * Resolves (once) the private owner-only directory used for pre-sync temp files.
+     */
+    private Path privatePreSyncTempDirectory() throws IOException {
+        Path cached = privatePreSyncTempDirectoryRef.get();
+        if (cached != null && Files.isDirectory(cached)) {
+            return cached;
+        }
+        synchronized (this) {
+            Path current = privatePreSyncTempDirectoryRef.get();
+            if (current == null || !Files.isDirectory(current)) {
+                Path tempDir = Path.of(preSyncTempDirPath);
+                Files.createDirectories(tempDir);
+                restrictToOwner(tempDir, true);
+                privatePreSyncTempDirectoryRef.set(tempDir);
+                return tempDir;
+            }
+            return current;
+        }
+    }
+
+    private void restrictToOwner(Path path, boolean directory) throws IOException {
+        if (path.getFileSystem().supportedFileAttributeViews().contains("posix")) {
+            Files.setPosixFilePermissions(path, PosixFilePermissions.fromString(
+                    directory ? Constants.POSIX_OWNER_RWX : Constants.POSIX_OWNER_RW));
+            return;
+        }
+        File file = path.toFile();
+        if (!file.setReadable(true, true) || !file.setWritable(true, true)
+                || !file.setExecutable(directory, true)) {
+            throw new IOException(StringUtil.concatString(
+                    "Unable to restrict temp path permissions: ", path.toString()));
         }
     }
 

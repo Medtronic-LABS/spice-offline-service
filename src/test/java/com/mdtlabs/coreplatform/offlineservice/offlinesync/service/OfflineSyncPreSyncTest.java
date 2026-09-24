@@ -6,6 +6,7 @@ import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -165,6 +166,8 @@ class OfflineSyncPreSyncTest {
         ReflectionTestUtils.setField(offlineSyncService, "preSyncServeEnabled", true);
         ReflectionTestUtils.setField(offlineSyncService, "isSmartAnc", Boolean.FALSE);
         ReflectionTestUtils.setField(offlineSyncService, "username", "job-user");
+        ReflectionTestUtils.setField(offlineSyncService, "preSyncTempDirPath",
+                Path.of("target", "pre-sync-temp-test").toAbsolutePath().toString());
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(anyString())).thenReturn("Bearer job-token");
         when(offlineSyncLogRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
@@ -893,13 +896,9 @@ class OfflineSyncPreSyncTest {
     private void givenStoredPayloadReadable(String json) {
         when(helperService.isFileExistInS3(anyString())).thenReturn(true);
         when(helperService.getFileFromS3(anyString())).thenAnswer(invocation -> {
-            try {
-                byte[] storedBytes = gzip(json);
-                return new FileDTO(new ByteArrayInputStream(storedBytes), storedBytes.length,
-                        invocation.getArgument(0));
-            } catch (IOException e) {
-                throw new IllegalStateException(e);
-            }
+            byte[] storedBytes = gzip(json);
+            return new FileDTO(new ByteArrayInputStream(storedBytes), storedBytes.length,
+                    invocation.getArgument(0));
         });
     }
 

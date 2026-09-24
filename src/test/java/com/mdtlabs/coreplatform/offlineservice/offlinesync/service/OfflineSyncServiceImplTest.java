@@ -46,6 +46,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.SyncResponsePayload;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
@@ -2331,7 +2332,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedHouseholds(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedHouseholds(requestDTO).data();
             assertNotNull(response);
             assertEquals(householdDTOList, response.getHouseholds());
             assertNotNull(response.getLastSyncTime());
@@ -2370,7 +2371,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedHouseholds(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedHouseholds(requestDTO).data();
             assertNotNull(response);
             assertEquals(Collections.emptyList(), response.getHouseholds());
             verify(spiceServiceApiInterface, never()).getHouseholdListV2(any(), any(), any());
@@ -2422,7 +2423,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedMembers(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedMembers(requestDTO).data();
             assertNotNull(response);
             assertEquals(memberDTOList, response.getMembers());
             verify(spiceServiceApiInterface, never()).getHouseholdMemberList(any(), any(), any());
@@ -2474,7 +2475,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedPregnancyInfo(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedPregnancyInfo(requestDTO).data();
             assertNotNull(response);
             assertEquals(pregnancyInfoList, response.getPregnancyInfos());
             verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillages(any(), any(), any());
@@ -2512,7 +2513,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedPregnancyInfo(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedPregnancyInfo(requestDTO).data();
             assertNotNull(response);
             assertEquals(Collections.emptyList(), response.getPregnancyInfos());
             verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillagesV2(any(), any(), any());
@@ -2566,7 +2567,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedFollowUps(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedFollowUps(requestDTO).data();
             assertNotNull(response);
             assertEquals(followUpDTOList, response.getFollowUps());
             assertEquals(followUpCriteria, response.getFollowUpCriteria());
@@ -2607,7 +2608,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
 
             //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedFollowUps(requestDTO);
+            OfflineSyncResponseDTO response = (OfflineSyncResponseDTO) offlineSyncService.fetchSyncedFollowUps(requestDTO).data();
             assertNotNull(response);
             assertEquals(Collections.emptyList(), response.getFollowUps());
             assertEquals(followUpCriteria, response.getFollowUpCriteria());
@@ -2651,14 +2652,19 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             //when
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(new HashMap<>());
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
             when(spiceServiceApiInterface.getMemberAssessmentHistory(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(List.of(item));
 
             //then
-            List<AssessmentHistoryItemDTO> response = offlineSyncService.getMemberAssessmentHistory(requestDTO);
+            SyncResponsePayload response = offlineSyncService.getMemberAssessmentHistory(requestDTO);
             assertNotNull(response);
-            assertEquals(1, response.size());
-            assertEquals("member-1", response.get(0).getHouseholdMemberId());
+            assertNull(response.gzippedStream());
+            @SuppressWarnings("unchecked")
+            List<AssessmentHistoryItemDTO> items = (List<AssessmentHistoryItemDTO>) response.data();
+            assertEquals(1, items.size());
+            assertEquals("member-1", items.get(0).getHouseholdMemberId());
         }
     }
 
@@ -2681,6 +2687,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
             when(spiceServiceApiInterface.getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
                     any(RequestDTO.class))).thenReturn(List.of(item));
 
@@ -2712,6 +2720,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
             when(spiceServiceApiInterface.getMemberAssessmentHistory(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT),
                     any(RequestDTO.class))).thenReturn(List.of(item));
 
@@ -2739,6 +2749,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
+            when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
+            when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
             when(spiceServiceApiInterface.getMemberAssessmentHistory(anyString(), anyString(), any(RequestDTO.class)))
                     .thenReturn(Collections.emptyList());
 

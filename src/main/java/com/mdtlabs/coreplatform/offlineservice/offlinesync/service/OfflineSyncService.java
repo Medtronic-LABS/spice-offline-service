@@ -6,9 +6,11 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferen
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncCandidate;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncOutcome;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.SyncResponsePayload;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import org.springframework.messaging.MessageHeaders;
@@ -75,11 +77,24 @@ public interface OfflineSyncService {
 
     /**
      * Fetch synced data for Household, Household Member, ...etc.
+     * <p>
+     * A first-time sync is served from its pre-generated file when one is available, in which case
+     * the result carries already-gzipped bytes to stream straight through; otherwise the payload is
+     * assembled live as before and returned for serialization.
      *
      * @param request - Request DTO
-     * @return - synced data response
+     * @return - synced data response, either assembled or pre-generated
      */
     public OfflineSyncResponseDTO fetchSyncedData(RequestDTO request) throws ExecutionException, InterruptedException;
+
+    /**
+     * Bring one user's pre-generated first-sync file up to date, refreshing it with deltas or
+     * rebuilding it from scratch as required. Called by the nightly scheduler, once per user.
+     *
+     * @param candidate - the user to generate for, with the scope their payload is built under
+     * @return what was done, for per-run reporting
+     */
+    PreSyncOutcome refreshPreSyncFile(PreSyncCandidate candidate);
 
     /**
      * Fetch synced household data only, scoped by villageIds/lastSyncTime. Does not affect
@@ -88,7 +103,7 @@ public interface OfflineSyncService {
      * @param request - Request DTO
      * @return - synced household data response
      */
-    OfflineSyncResponseDTO fetchSyncedHouseholds(RequestDTO request);
+    SyncResponsePayload fetchSyncedHouseholds(RequestDTO request);
 
     /**
      * Fetch synced household member data only, scoped by villageIds/lastSyncTime. Does not
@@ -97,7 +112,7 @@ public interface OfflineSyncService {
      * @param request - Request DTO
      * @return - synced household member data response
      */
-    OfflineSyncResponseDTO fetchSyncedMembers(RequestDTO request);
+    SyncResponsePayload fetchSyncedMembers(RequestDTO request);
 
     /**
      * Fetch synced pregnancy info data only, scoped by villageIds/lastSyncTime. Does not affect
@@ -106,7 +121,7 @@ public interface OfflineSyncService {
      * @param request - Request DTO
      * @return - synced pregnancy info data response
      */
-    OfflineSyncResponseDTO fetchSyncedPregnancyInfo(RequestDTO request);
+    SyncResponsePayload fetchSyncedPregnancyInfo(RequestDTO request);
 
     /**
      * Fetch synced follow-up data (plus follow-up criteria) only, scoped by
@@ -115,15 +130,21 @@ public interface OfflineSyncService {
      * @param request - Request DTO
      * @return - synced follow-up data response
      */
-    OfflineSyncResponseDTO fetchSyncedFollowUps(RequestDTO request);
+    SyncResponsePayload fetchSyncedFollowUps(RequestDTO request);
 
     /**
      * Gets member assessment history for all members in the given villages.
+     * <p>
+     * A village-scoped first sync ({@code lastSyncTime == null}, no {@code memberId}) is served
+     * from the pre-generated slice file when one exists, so the return type mirrors the other
+     * first-sync endpoints: either an already-gzipped stream (cache hit) or a freshly assembled
+     * {@code List<AssessmentHistoryItemDTO>} still needing serialization. A member-scoped or
+     * incremental request is always assembled live.
      *
-     * @param request request with villageIds, optional lastSyncTime, currentSyncTime
-     * @return flat list of assessment history items tagged with householdMemberId
+     * @param request request with villageIds and/or memberId, optional lastSyncTime, currentSyncTime
+     * @return the assessment-history payload to stream back
      */
-    List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request);
+    SyncResponsePayload getMemberAssessmentHistory(RequestDTO request);
 
     /**
      * Fetch household/member mapping details by household member reference IDs.

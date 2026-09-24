@@ -13,6 +13,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ReferenceIdsRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.SyncResponsePayload;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
@@ -32,7 +33,10 @@ import org.mockito.quality.Strictness;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.mock.web.MockHttpServletResponse;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -45,6 +49,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -156,6 +161,36 @@ class OfflineSyncControllerTest {
         verify(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
     }
 
+    /**
+     * A pre-generated slice must reach the client as the stored bytes, not be deserialized and
+     * re-encoded - re-gzipping a payload this size would give back much of the latency
+     * pre-generation exists to remove.
+     */
+    @Test
+    void streamsPreGeneratedSliceWithoutReSerializing() throws IOException {
+        //given
+        RequestDTO request = new RequestDTO();
+        MockHttpServletResponse httpServletResponse = new MockHttpServletResponse();
+        byte[] gzippedPayload = gzip("{\"pregnancyInfos\":[],\"lastSyncTime\":\"2026-09-10T02:00:00.000+00:00\"}");
+        when(offlineSyncService.fetchSyncedPregnancyInfo(request))
+                .thenReturn(SyncResponsePayload.ofGzippedStream(new ByteArrayInputStream(gzippedPayload)));
+
+        //then
+        offlineSyncController.fetchSyncedPregnancyInfo(httpServletResponse, request);
+
+        Assertions.assertArrayEquals(gzippedPayload, httpServletResponse.getContentAsByteArray());
+        Assertions.assertEquals(Constants.GZIP, httpServletResponse.getHeader(Constants.CONTENT_ENCODING_HEADER));
+        verifyNoInteractions(objectMapper);
+    }
+
+    private byte[] gzip(String content) throws IOException {
+        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+        try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(outputStream)) {
+            gzipOutputStream.write(content.getBytes(StandardCharsets.UTF_8));
+        }
+        return outputStream.toByteArray();
+    }
+
     @Test
     void fetchSyncedHouseholds() throws IOException {
         //given
@@ -163,7 +198,7 @@ class OfflineSyncControllerTest {
         request.setRequestId(TestConstants.REQUEST_ID);
         HttpServletResponse httpServletResponse = new MockHttpServletResponse();
         OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
-        when(offlineSyncService.fetchSyncedHouseholds(request)).thenReturn(payload);
+        when(offlineSyncService.fetchSyncedHouseholds(request)).thenReturn(SyncResponsePayload.ofData(payload));
         doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
 
         //then
@@ -179,7 +214,7 @@ class OfflineSyncControllerTest {
         request.setRequestId(TestConstants.REQUEST_ID);
         HttpServletResponse httpServletResponse = new MockHttpServletResponse();
         OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
-        when(offlineSyncService.fetchSyncedMembers(request)).thenReturn(payload);
+        when(offlineSyncService.fetchSyncedMembers(request)).thenReturn(SyncResponsePayload.ofData(payload));
         doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
 
         //then
@@ -195,7 +230,7 @@ class OfflineSyncControllerTest {
         request.setRequestId(TestConstants.REQUEST_ID);
         HttpServletResponse httpServletResponse = new MockHttpServletResponse();
         OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
-        when(offlineSyncService.fetchSyncedPregnancyInfo(request)).thenReturn(payload);
+        when(offlineSyncService.fetchSyncedPregnancyInfo(request)).thenReturn(SyncResponsePayload.ofData(payload));
         doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
 
         //then
@@ -211,7 +246,7 @@ class OfflineSyncControllerTest {
         request.setRequestId(TestConstants.REQUEST_ID);
         HttpServletResponse httpServletResponse = new MockHttpServletResponse();
         OfflineSyncResponseDTO payload = new OfflineSyncResponseDTO();
-        when(offlineSyncService.fetchSyncedFollowUps(request)).thenReturn(payload);
+        when(offlineSyncService.fetchSyncedFollowUps(request)).thenReturn(SyncResponsePayload.ofData(payload));
         doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
 
         //then
@@ -221,21 +256,24 @@ class OfflineSyncControllerTest {
     }
 
     @Test
-    void getMemberAssessmentHistory() {
+    void getMemberAssessmentHistory() throws IOException {
         //given
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setVillageIds(List.of("1", "2"));
         AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
         item.setHouseholdMemberId("member-1");
+        List<AssessmentHistoryItemDTO> payload = List.of(item);
+        HttpServletResponse httpServletResponse = new MockHttpServletResponse();
 
         //when
-        when(offlineSyncService.getMemberAssessmentHistory(requestDTO)).thenReturn(List.of(item));
+        when(offlineSyncService.getMemberAssessmentHistory(requestDTO))
+                .thenReturn(SyncResponsePayload.ofData(payload));
+        doNothing().when(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
 
         //then
-        List<AssessmentHistoryItemDTO> response = offlineSyncController.getMemberAssessmentHistory(requestDTO);
-        Assertions.assertNotNull(response);
-        Assertions.assertFalse(response.isEmpty());
-        Assertions.assertEquals("member-1", response.get(0).getHouseholdMemberId());
+        offlineSyncController.getMemberAssessmentHistory(httpServletResponse, requestDTO);
+        verify(offlineSyncService).getMemberAssessmentHistory(requestDTO);
+        verify(objectMapper).writeValue(any(GZIPOutputStream.class), eq(payload));
     }
 
     @Test

@@ -4,8 +4,11 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.context.annotation.ComponentScan;
+import org.springframework.scheduling.annotation.EnableScheduling;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
+
+import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
 
 /**
  * <p>
@@ -15,6 +18,8 @@ import com.mdtlabs.coreplatform.commonservice.common.Constants;
  * @author Gopinath created on Feb 14, 2024.
  */
 @EnableFeignClients
+@EnableScheduling
+@EnableSchedulerLock(defaultLockAtMostFor = "${app.shedlock.outbound.stop}")
 @SpringBootApplication
 @ComponentScan(Constants.PACKAGE_CORE_PLATFORM)
 public class OfflineServiceMain {

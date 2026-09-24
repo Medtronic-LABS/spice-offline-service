@@ -2,8 +2,11 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.net.ConnectException;
+import java.nio.file.Files;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
@@ -19,10 +22,13 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
@@ -83,15 +89,21 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PatientRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncCandidate;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncCollection;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncOutcome;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ProvenanceDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.SqsResponseDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.SyncResponsePayload;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
+import com.mdtlabs.coreplatform.offlineservice.common.model.PreSyncFile;
 import com.mdtlabs.coreplatform.offlineservice.helper.CallRegisterFollowUpMapper;
 import com.mdtlabs.coreplatform.offlineservice.helper.HelperService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncLogRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.PreSyncFileRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
@@ -121,6 +133,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private RedisTemplate<String, String> redisTemplate;
 
     private UserRepository userRepository;
+
+    private PreSyncFileRepository preSyncFileRepository;
+
+    private PreSyncPayloadMerger preSyncPayloadMerger;
 
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
@@ -160,6 +176,84 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     @Value("${app.follow-up-criteria-cache-ttl-seconds:300}")
     private long followUpCriteriaCacheTtlSeconds;
 
+    @Value("${cloud.aws.s3.bucket.pre-sync-folder:pre-sync/}")
+    private String preSyncBucketFolder;
+
+    /**
+     * How often a pre-generated file is rebuilt from scratch instead of refreshed with deltas.
+     * This is the only mechanism that drops records which left a user's scope, since such a
+     * departure has no representation in any delta response - so the interval bounds how long a
+     * stale record can survive in a first-sync payload.
+     */
+    @Value("${app.pre-sync.full-rebuild-interval-days:7}")
+    private int preSyncFullRebuildIntervalDays;
+
+    /**
+     * A file generated more recently than this is left alone. Purely an idempotence guard so an
+     * overlapping or manually re-run job does not redo the same night's work; it is not a
+     * "already synced once, skip forever" rule, which would strand users who reinstall the app
+     * months later with no pre-built file.
+     */
+    @Value("${app.pre-sync.freshness-window-hours:20}")
+    private int preSyncFreshnessWindowHours;
+
+    /**
+     * How many of a single user's slices are assembled at once. The mobile first sync fetches the
+     * split collections concurrently (its wall time is the slowest slice, not their sum); generating
+     * them one after another instead makes a full rebuild take the sum, which is why generation can
+     * look slower than the login it replaces. Fanning the slices out mirrors the client, so a user's
+     * generation wall time collapses back to its slowest slice. Bounded because it multiplies with
+     * {@code app.pre-sync.concurrency} (users in parallel) into downstream FHIR load - the product of
+     * the two is the real concurrent-full-sync pressure on spice-service/fhir-mapper.
+     */
+    @Value("${app.pre-sync.slice-concurrency:5}")
+    private int sliceConcurrency;
+
+    /**
+     * How the scheduled run decides whether a user's slice needs regenerating.
+     * <p>
+     * {@code LAZY} (default): a slice is (re)generated only when it is missing, its owner's scope
+     * (villages/role/app) changed, or the full-rebuild interval elapsed. Otherwise it is left in
+     * place and served stale - the client's follow-up delta sync, from the cursor embedded in the
+     * served file, closes the gap. Most users are not about to do a first sync on any given day, so
+     * this keeps the run cheap: it touches FHIR only for the users who actually need a new file, plus
+     * the periodic full recreate that drops out-of-scope records and tombstones.
+     * <p>
+     * {@code PROACTIVE}: the original behaviour - past a short freshness window every slice is
+     * refreshed with a delta merge on each run, keeping the follow-up delta minimal at the cost of
+     * nightly FHIR load across the whole user base.
+     */
+    @Value("${app.pre-sync.refresh-strategy:LAZY}")
+    private String preSyncRefreshStrategy;
+
+    /**
+     * Master switch for serving (and request-path persisting) pre-generated first-sync files.
+     * Defaults to {@code false} so first sync uses the proven live API path until object storage
+     * is validated. When {@code false}, every first sync skips the bucket entirely - so a broken
+     * S3/GCS credential or bucket outage cannot strand users. The nightly generator is controlled
+     * separately by {@code PRE_SYNC_SCHEDULING_ENABLED}; keep that off too during an incident.
+     */
+    @Value("${app.pre-sync.serve-enabled:false}")
+    private boolean preSyncServeEnabled;
+
+    /**
+     * How many times a single slice's downstream assembly is attempted before it is marked
+     * {@link PreSyncOutcome#FAILED}. Only <em>transient</em> failures (a downstream 5xx or a
+     * connection error - typically a fhirserver bounce mid-run) are retried; a business/4xx error
+     * fails fast. Retrying matters because under the LAZY nightly cron a slice marked FAILED is not
+     * reattempted until the next run, leaving that user's first sync on the slower live-assembly
+     * fallback for ~24h. {@code 1} disables retrying.
+     */
+    @Value("${app.pre-sync.slice-retry-max-attempts:3}")
+    private int preSyncSliceRetryMaxAttempts;
+
+    /**
+     * Base backoff between slice retry attempts; it doubles each attempt (e.g. 2s, 4s, 8s). Gives a
+     * bounced downstream a moment to come back before the next attempt instead of hammering it.
+     */
+    @Value("${app.pre-sync.slice-retry-backoff-ms:2000}")
+    private long preSyncSliceRetryBackoffMs;
+
     /**
      * Cached FollowUpCriteria keyed by appType (lower-cased, blank → "default").
      * Populated lazily on first request and re-validated on TTL expiry.
@@ -187,7 +281,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
                                   OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
-                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate, UserRepository userRepository) {
+                                  AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate, UserRepository userRepository,
+                                  PreSyncFileRepository preSyncFileRepository, PreSyncPayloadMerger preSyncPayloadMerger) {
         this.producerService = producerService;
         this.objectMapper = objectMapper;
         this.helperService = helperService;
@@ -198,6 +293,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         this.authServiceApiInterface = authServiceApiInterface;
         this.redisTemplate = redisTemplate;
         this.userRepository = userRepository;
+        this.preSyncFileRepository = preSyncFileRepository;
+        this.preSyncPayloadMerger = preSyncPayloadMerger;
     }
 
     /**
@@ -1828,11 +1925,63 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     @Override
-    public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(RequestDTO request) {
+    public SyncResponsePayload getMemberAssessmentHistory(RequestDTO request) {
         enrichMemberAssessmentHistoryRequestFromUserContext(request);
+        boolean preGenEligible = isAssessmentHistoryPreGenEligible(request);
+        OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_MEMBER_ASSESSMENT_HISTORY_METHOD);
+        offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
+        if (preGenEligible) {
+            Optional<SyncResponsePayload> preGenerated =
+                    servePreGeneratedSlice(PreSyncCollection.MEMBER_ASSESSMENT_HISTORY, request, offlineSyncLog);
+            if (preGenerated.isPresent()) {
+                return preGenerated.get();
+            }
+        }
         String authToken = resolveDownstreamAuthToken();
         String client = CommonUtil.getClient();
-        return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
+        request.setCurrentSyncTime(new Date());
+        try {
+            List<AssessmentHistoryItemDTO> items =
+                    spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            offlineSyncLog.setResponseData(buildAssessmentHistorySummary(items, request.getCurrentSyncTime()));
+            offlineSyncLogRepository.save(offlineSyncLog);
+            if (preGenEligible) {
+                persistPreGeneratedSliceAsync(PreSyncCollection.MEMBER_ASSESSMENT_HISTORY, request, items,
+                        request.getCurrentSyncTime());
+            }
+            return SyncResponsePayload.ofData(items);
+        } catch (Exception e) {
+            offlineSyncLog.setStatus(Constants.FAILED);
+            offlineSyncLog.setErrorMessage(e.getMessage());
+            offlineSyncLogRepository.save(offlineSyncLog);
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            throw new ServicesException(1006, e.getMessage());
+        }
+    }
+
+    /**
+     * A village-scoped first sync is the only member-assessment-history call that can be served
+     * from (and is worth storing as) a pre-generated slice: the upstream returns the full history
+     * for the scope, so a member-scoped call ({@code memberId} set) wants a different, far smaller
+     * result, and an incremental call ({@code lastSyncTime} set) is not a first sync.
+     */
+    private boolean isAssessmentHistoryPreGenEligible(RequestDTO request) {
+        return Objects.isNull(request.getLastSyncTime())
+                && (Objects.isNull(request.getMemberId()) || request.getMemberId().isBlank())
+                && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty();
+    }
+
+    /**
+     * Compact offline_sync_log summary for a member-assessment-history response: the item count and
+     * the cursor sent, enough to triage "did the client receive data?" without persisting the list.
+     */
+    private Map<String, Object> buildAssessmentHistorySummary(List<AssessmentHistoryItemDTO> items,
+                                                              Date lastSyncTime) {
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("assessmentHistory", items == null ? 0 : items.size());
+        summary.put("lastSyncTime", lastSyncTime);
+        return summary;
     }
 
     /**
@@ -1925,9 +2074,53 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
         }
         try {
-            if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
-                    && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
-                ExecutorService executor = Executors.newFixedThreadPool(Constants.INT_SIX);
+            offlineSyncResponse = assembleSyncResponse(request, authToken, client);
+            offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            // Persist only a compact summary (list sizes), NOT the full response payload.
+            // Previously the entire OfflineSyncResponseDTO was converted to a Map and stored in
+            // offline_sync_log.response_data, which under load produced 10-80 MB jsonb rows per
+            // sync request. That:
+            //   (a) doubled the heap footprint of this service on the hot path (convertValue
+            //       allocates a map of the same nested shape as the DTO),
+            //   (b) issued a large synchronous DB write at the end of every sync,
+            //   (c) caused the offline_sync_log table to grow uncontrollably.
+            // If the full payload is ever needed for forensics, dump it to S3 asynchronously
+            // from a background job instead of storing it inline.
+            offlineSyncLog.setResponseData(buildSyncResponseSummary(offlineSyncResponse));
+        } catch (Exception e) {
+            offlineSyncLog.setStatus(Constants.FAILED);
+            offlineSyncLog.setErrorMessage(e.getMessage());
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            Thread.currentThread().interrupt();
+            throw new ServicesException(1006, e.getMessage());
+        } finally {
+            offlineSyncLogRepository.save(offlineSyncLog);
+        }
+        return offlineSyncResponse;
+    }
+
+    /**
+     * Fans out the downstream reads that make up a sync payload and collects them into one
+     * response. Extracted from {@link #fetchSyncedData} so the nightly pre-generation job can
+     * assemble the same payload off a scheduler thread; it deliberately does not stamp
+     * {@code lastSyncTime} or touch the sync log, leaving both to the caller, mirroring how
+     * {@link #resolveSyncContext}/{@link #completeSyncLog} already split setup from body.
+     *
+     * @param request   fully populated request - villageIds, appType, roleName, userId and the
+     *                  lastSyncTime cursor (null for a full pull)
+     * @param authToken bearer token for the downstream calls
+     * @param client    client header value
+     * @return the assembled payload
+     */
+    private OfflineSyncResponseDTO assembleSyncResponse(RequestDTO request, String authToken, String client)
+            throws ExecutionException, InterruptedException {
+        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
+        if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
+                && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
+            ExecutorService pool = Executors.newFixedThreadPool(Constants.INT_SIX);
+            Executor executor = spiceUserPropagatingExecutor(pool);
+            try {
                 PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
                 patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
                 patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
@@ -1968,11 +2161,15 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
-                 executor.shutdown();
-            } else {
-                boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
-                boolean skipFollowUps = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
-                ExecutorService executor = Executors.newFixedThreadPool(Constants.TEN);
+            } finally {
+                pool.shutdown();
+            }
+        } else {
+            boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
+            boolean skipFollowUps = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
+            ExecutorService pool = Executors.newFixedThreadPool(Constants.TEN);
+            Executor executor = spiceUserPropagatingExecutor(pool);
+            try {
                 CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
                         skipVillageScopedData,
                         () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
@@ -1999,7 +2196,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
                 allOf.thenRun(() -> {
                     try {
-
                         offlineSyncResponse.setHouseholds(households.get());
                         offlineSyncResponse.setMembers(members.get());
                         offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
@@ -2008,7 +2204,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         if (Boolean.TRUE.equals(isSmartAnc)) {
                             offlineSyncResponse.setAncResults(finalAncResults.get());
                         }
-
                     } catch (InterruptedException e) {
                         Thread.currentThread().interrupt();
                         throw new ServicesException(1006, e.getMessage());
@@ -2016,36 +2211,787 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         throw new ServicesException(1006, e.getMessage());
                     }
                 }).get();
-                executor.shutdown();
+            } finally {
+                pool.shutdown();
             }
-            offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
-            offlineSyncLog.setStatus(Constants.SUCCESS);
-            // Persist only a compact summary (list sizes), NOT the full response payload.
-            // Previously the entire OfflineSyncResponseDTO was converted to a Map and stored in
-            // offline_sync_log.response_data, which under load produced 10-80 MB jsonb rows per
-            // sync request. That:
-            //   (a) doubled the heap footprint of this service on the hot path (convertValue
-            //       allocates a map of the same nested shape as the DTO),
-            //   (b) issued a large synchronous DB write at the end of every sync,
-            //   (c) caused the offline_sync_log table to grow uncontrollably.
-            // If the full payload is ever needed for forensics, dump it to S3 asynchronously
-            // from a background job instead of storing it inline.
-            offlineSyncLog.setResponseData(buildSyncResponseSummary(offlineSyncResponse));
-        } catch (Exception e) {
-            offlineSyncLog.setStatus(Constants.FAILED);
-            offlineSyncLog.setErrorMessage(e.getMessage());
-            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
-            Thread.currentThread().interrupt();
-            throw new ServicesException(1006, e.getMessage());
-        } finally {
-            offlineSyncLogRepository.save(offlineSyncLog);
         }
         return offlineSyncResponse;
     }
 
     /**
+     * Serves one slice of a first-time sync straight from its pre-generated file when available.
+     * <p>
+     * Only first syncs are eligible ({@code lastSyncTime == null}): a stored slice is a snapshot of
+     * the whole collection, so serving one to an incremental request would resend everything the
+     * client already has and, worse, hand back a cursor that moves backwards.
+     * <p>
+     * The stored JSON already carries {@code lastSyncTime} set to its generation time, so the bytes
+     * stream out untouched and the client's next incremental sync asks for everything that changed
+     * since the slice was built - closing the gap between generation and the app being opened.
+     * <p>
+     * Any problem locating or opening the file is swallowed: live assembly is always correct, just
+     * slower, so a cache miss must degrade rather than fail.
+     *
+     * @return the payload to return, or empty to fall through to live assembly
+     */
+    private Optional<SyncResponsePayload> servePreGeneratedSlice(PreSyncCollection collection,
+                                                                 RequestDTO request,
+                                                                 OfflineSyncLog offlineSyncLog) {
+        if (!collection.includedInFilePreSync() || !preSyncServeEnabled) {
+            return Optional.empty();
+        }
+        if (Objects.nonNull(request.getLastSyncTime())) {
+            return Optional.empty();
+        }
+        String syncUsername = activeNonJobUserContext().map(UserContextDTO::getUsername).orElse(null);
+        if (Objects.isNull(syncUsername) || syncUsername.isBlank()) {
+            return Optional.empty();
+        }
+        try {
+            Optional<PreSyncFile> cached =
+                    preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(syncUsername, collection.name());
+            if (cached.isEmpty() || !Constants.SUCCESS.equals(cached.get().getStatus())
+                    || Objects.isNull(cached.get().getGeneratedAt())
+                    || Objects.isNull(cached.get().getCloudBucketKey())
+                    || !helperService.isFileExistInS3(cached.get().getCloudBucketKey())) {
+                return Optional.empty();
+            }
+            PreSyncFile preSyncFile = cached.get();
+            if (isPreGeneratedScopeStale(preSyncFile, request)) {
+                // The user's villages changed since the file was generated. A time-based delta can
+                // never backfill a newly added village's history, so serving this file would leave a
+                // gap - fall back to live assembly (which reflects the current scope) instead. The
+                // next scheduled run rebuilds the file for the new scope.
+                Logger.logInfo(StringUtil.concatString(
+                        "Pre-generated slice scope changed, using live assembly user=", syncUsername,
+                        " collection=", collection.name()));
+                return Optional.empty();
+            }
+            FileDTO file = helperService.getFileFromS3(preSyncFile.getCloudBucketKey());
+            offlineSyncLog.setStatus(Constants.SUCCESS);
+            offlineSyncLog.setSyncMode(Constants.SYNC_MODE_PRE_GENERATED);
+            offlineSyncLog.setLastSyncTime(preSyncFile.getGeneratedAt());
+            offlineSyncLogRepository.save(offlineSyncLog);
+            Logger.logInfo(StringUtil.concatString("Serving pre-generated sync slice: ", preSyncFile.getCloudBucketKey()));
+            return Optional.of(SyncResponsePayload.ofGzippedStream(file.getInputStream()));
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString(
+                    "Falling back to live assembly, pre-generated slice unusable user=", syncUsername,
+                    " collection=", collection.name(), " reason=", e.getMessage()));
+            return Optional.empty();
+        }
+    }
+
+    /**
+     * True when the villages the request is scoped to no longer match those the pre-generated file
+     * was built for. Village membership drives which patients a file contains, and a time-based delta
+     * cannot introduce a newly assigned village's existing records, so a scope change must force live
+     * assembly rather than serving the stale-scope file. Guarded to villages only (the data-scope
+     * driver) to avoid falling back for benign role/app-type differences; the file's scope hash is
+     * absent only for legacy rows, which are left to serve as before.
+     */
+    private boolean isPreGeneratedScopeStale(PreSyncFile preSyncFile, RequestDTO request) {
+        String storedHash = preSyncFile.getVillageIdsHash();
+        if (Objects.isNull(storedHash)) {
+            return false;
+        }
+        return !Objects.equals(storedHash, villageIdsHash(request.getVillageIds()));
+    }
+
+    /**
+     * Stores a live-assembled slice so the next first sync for this user - a reinstall, a new
+     * device, or simply a request that arrived before the nightly job first ran - can be served
+     * from it instead of paying for assembly again.
+     * <p>
+     * Deliberately off the request thread and best-effort: the caller has already spent a long time
+     * assembling this and is holding a client open, so a slow or failing upload must not add to
+     * that or turn a successful sync into an error.
+     */
+    private void persistPreGeneratedSliceAsync(PreSyncCollection collection, RequestDTO request,
+                                               Object payload, Date generatedAt) {
+        if (!collection.includedInFilePreSync() || !preSyncServeEnabled
+                || Objects.nonNull(request.getLastSyncTime())) {
+            return;
+        }
+        String syncUsername = activeNonJobUserContext().map(UserContextDTO::getUsername).orElse(null);
+        if (Objects.isNull(syncUsername) || syncUsername.isBlank()) {
+            return;
+        }
+        PreSyncCandidate candidate = new PreSyncCandidate(request.getUserId(), syncUsername,
+                request.getVillageIds(), request.getRoleName(), request.getAppType());
+        CompletableFuture.runAsync(() -> {
+            try {
+                SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, generatedAt, true);
+                Logger.logInfo(StringUtil.concatString("Pre-sync slice stored (request-path) user=", syncUsername,
+                        " collection=", collection.name(), " rawBytes=", String.valueOf(bytes.rawBytes()),
+                        " gzBytes=", String.valueOf(bytes.gzBytes())));
+            } catch (Exception e) {
+                Logger.logError(StringUtil.concatString("Could not store pre-generated slice user=",
+                        syncUsername, " collection=", collection.name(), " reason=", e.getMessage()));
+            }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    public PreSyncOutcome refreshPreSyncFile(PreSyncCandidate candidate) {
+        long startNanos = System.nanoTime();
+        PreSyncCollection[] collections = PreSyncCollection.filePreSyncValues();
+        List<PreSyncOutcome> outcomes = assembleSlicesConcurrently(collections, candidate);
+        long totalMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        Logger.logInfo(StringUtil.concatString("Pre-sync user=", candidate.username(),
+                " villages=", String.valueOf(candidate.villageIds() == null ? 0 : candidate.villageIds().size()),
+                " totalMs=", String.valueOf(totalMs), " outcomes=", outcomes.toString()));
+        return summarize(outcomes);
+    }
+
+    /**
+     * Assembles a user's slices in parallel, mirroring how the mobile first sync fetches them, so the
+     * per-user wall time is the slowest slice rather than the sum of all of them.
+     * <p>
+     * The client fetches the split (mergeable) collections concurrently and only then fetches
+     * member-assessment-history; it never has that snapshot in flight alongside the splits. Running
+     * the snapshot group only after the mergeable group mirrors that client ordering and avoids
+     * stacking the heaviest FHIR reads on top of each other during a full rebuild.
+     * <p>
+     * Each {@link #refreshSlice} call is self-contained - it re-establishes the JOB_USER token and the
+     * target user's district context on its own worker thread and writes only its own
+     * {@code pre_sync_file} row and object - so slices within a group share no mutable state and are
+     * safe to run at once. {@link #refreshSlice} never throws (it maps its own failures to
+     * {@link PreSyncOutcome#FAILED}); the join guard only covers an unexpected escape.
+     */
+    private List<PreSyncOutcome> assembleSlicesConcurrently(PreSyncCollection[] collections,
+                                                            PreSyncCandidate candidate) {
+        List<PreSyncCollection> mergeable = new ArrayList<>();
+        List<PreSyncCollection> snapshot = new ArrayList<>();
+        for (PreSyncCollection collection : collections) {
+            (collection.supportsIncrementalMerge() ? mergeable : snapshot).add(collection);
+        }
+        Map<PreSyncCollection, PreSyncOutcome> byCollection = new HashMap<>();
+        byCollection.putAll(assembleSliceGroup(mergeable, candidate));
+        byCollection.putAll(assembleSliceGroup(snapshot, candidate));
+        List<PreSyncOutcome> ordered = new ArrayList<>(collections.length);
+        for (PreSyncCollection collection : collections) {
+            ordered.add(byCollection.get(collection));
+        }
+        return ordered;
+    }
+
+    /**
+     * Assembles one group of slices concurrently, bounded by {@code app.pre-sync.slice-concurrency}.
+     */
+    private Map<PreSyncCollection, PreSyncOutcome> assembleSliceGroup(List<PreSyncCollection> group,
+                                                                      PreSyncCandidate candidate) {
+        Map<PreSyncCollection, PreSyncOutcome> outcomes = new HashMap<>();
+        if (group.isEmpty()) {
+            return outcomes;
+        }
+        int poolSize = Math.max(Constants.ONE, Math.min(sliceConcurrency, group.size()));
+        ExecutorService sliceExecutor = Executors.newFixedThreadPool(poolSize);
+        try {
+            Map<PreSyncCollection, CompletableFuture<PreSyncOutcome>> futures = new HashMap<>();
+            for (PreSyncCollection collection : group) {
+                futures.put(collection, CompletableFuture.supplyAsync(
+                        () -> refreshSlice(collection, candidate), sliceExecutor));
+            }
+            futures.forEach((collection, future) -> outcomes.put(collection, joinSliceOutcome(future)));
+        } finally {
+            sliceExecutor.shutdown();
+        }
+        return outcomes;
+    }
+
+    private PreSyncOutcome joinSliceOutcome(CompletableFuture<PreSyncOutcome> future) {
+        try {
+            return future.join();
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString("Pre-sync slice task failed unexpectedly: ", e.getMessage()));
+            return PreSyncOutcome.FAILED;
+        }
+    }
+
+    /**
+     * Collapses the per-slice outcomes into one so the nightly run's counters stay per user.
+     * Ordered by how much attention each deserves: a single failed slice makes the user's sync
+     * partly live, which matters more than the other slices having been refreshed cleanly.
+     */
+    private PreSyncOutcome summarize(List<PreSyncOutcome> outcomes) {
+        for (PreSyncOutcome significant : List.of(PreSyncOutcome.FAILED, PreSyncOutcome.REBUILT,
+                PreSyncOutcome.MERGED, PreSyncOutcome.SKIPPED_UNCHANGED, PreSyncOutcome.SKIPPED_NO_OP)) {
+            if (outcomes.contains(significant)) {
+                return significant;
+            }
+        }
+        return PreSyncOutcome.SKIPPED_FRESH;
+    }
+
+    /**
+     * Brings one slice of one user's payload up to date. Delegates to {@link #refreshSnapshotSlice}
+     * for collections that cannot be merged incrementally.
+     */
+    private PreSyncOutcome refreshSlice(PreSyncCollection collection, PreSyncCandidate candidate) {
+        if (!collection.supportsIncrementalMerge()) {
+            return refreshSnapshotSlice(collection, candidate);
+        }
+        long startNanos = System.nanoTime();
+        PreSyncFile existing = preSyncFileRepository
+                .findByUsernameAndCollectionAndIsDeletedFalse(candidate.username(), collection.name())
+                .orElse(null);
+        if (isLazyRefresh()) {
+            return refreshMergeableSliceLazily(collection, candidate, existing, startNanos);
+        }
+        if (isWithinFreshnessWindow(existing)) {
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.SKIPPED_FRESH, startNanos, null);
+        }
+        try {
+            boolean fullRebuild = requiresFullRebuild(existing, candidate);
+            OfflineSyncResponseDTO storedPayload = fullRebuild ? null : readStoredPayload(existing);
+            if (!fullRebuild && Objects.isNull(storedPayload)) {
+                // The object is gone or unreadable, so there is nothing to merge onto. Rebuilding
+                // costs a full pull but is the only way back to a correct slice.
+                fullRebuild = true;
+            }
+            Date currentSyncTime = new Date();
+            RequestDTO request = buildPreSyncRequest(candidate, fullRebuild ? null : existing.getGeneratedAt(),
+                    currentSyncTime);
+            OfflineSyncResponseDTO fetched = assembleWithTransientRetry(collection, candidate,
+                    () -> assembleSliceAsTargetUser(collection, request, candidate.userId()));
+            if (!fullRebuild && preSyncPayloadMerger.isNoOpDelta(fetched)) {
+                touchGeneratedAt(existing, currentSyncTime);
+                return logSliceOutcome(collection, candidate, PreSyncOutcome.SKIPPED_NO_OP, startNanos, null);
+            }
+            OfflineSyncResponseDTO payload = fullRebuild
+                    ? fetched
+                    : preSyncPayloadMerger.merge(storedPayload, fetched);
+            payload.setLastSyncTime(currentSyncTime);
+            if (!fullRebuild && isUnchanged(storedPayload, payload, currentSyncTime)) {
+                touchGeneratedAt(existing, currentSyncTime);
+                return logSliceOutcome(collection, candidate, PreSyncOutcome.SKIPPED_UNCHANGED, startNanos, null);
+            }
+            SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, payload.getLastSyncTime(),
+                    fullRebuild);
+            return logSliceOutcome(collection, candidate,
+                    fullRebuild ? PreSyncOutcome.REBUILT : PreSyncOutcome.MERGED, startNanos, bytes);
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString("Pre-sync generation failed user=",
+                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
+            recordPreSyncFailure(collection, candidate, e);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+        }
+    }
+
+    /**
+     * Lazy refresh of a mergeable slice: it is only ever fully rebuilt - when it is missing, the
+     * user's scope changed, or the rebuild interval elapsed (all captured by
+     * {@link #requiresFullRebuild}). Between rebuilds the slice is left untouched and served stale;
+     * the client's follow-up delta sync (from the cursor embedded in the served file) closes the gap,
+     * so merging deltas into the file every night would be wasted FHIR work for users who are not
+     * about to do a first sync. There is deliberately no delta-merge path here.
+     */
+    private PreSyncOutcome refreshMergeableSliceLazily(PreSyncCollection collection, PreSyncCandidate candidate,
+                                                       PreSyncFile existing, long startNanos) {
+        if (!requiresFullRebuild(existing, candidate)) {
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.SKIPPED_FRESH, startNanos, null);
+        }
+        try {
+            Date currentSyncTime = new Date();
+            RequestDTO request = buildPreSyncRequest(candidate, null, currentSyncTime);
+            OfflineSyncResponseDTO payload = assembleWithTransientRetry(collection, candidate,
+                    () -> assembleSliceAsTargetUser(collection, request, candidate.userId()));
+            payload.setLastSyncTime(currentSyncTime);
+            SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, payload.getLastSyncTime(), true);
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.REBUILT, startNanos, bytes);
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString("Pre-sync generation failed user=",
+                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
+            recordPreSyncFailure(collection, candidate, e);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+        }
+    }
+
+    /**
+     * Whether the scheduled run should use the lazy strategy (the default). Any value other than
+     * {@code PROACTIVE} is treated as lazy so a missing or misspelled setting fails safe onto the
+     * cheaper behaviour rather than nightly full-user-base FHIR load.
+     */
+    private boolean isLazyRefresh() {
+        return !Constants.PRE_SYNC_REFRESH_STRATEGY_PROACTIVE.equalsIgnoreCase(preSyncRefreshStrategy);
+    }
+
+    /**
+     * Runs a slice's downstream assembly with bounded retries for <em>transient</em> failures.
+     * <p>
+     * Assembly is a read-only pull (the payload is only stored after this returns), so re-running it is
+     * idempotent and safe to retry. A transient failure - a downstream 5xx or a connection error, most
+     * often a fhirserver bounce mid-run - is retried up to {@link #preSyncSliceRetryMaxAttempts} times
+     * with exponential backoff; a non-transient failure (e.g. a 4xx) is rethrown immediately so we do
+     * not sleep on an error that will never succeed. Rethrowing after the last attempt preserves the
+     * caller's existing failure handling (log, {@code recordPreSyncFailure}, {@code FAILED} outcome).
+     *
+     * @throws InterruptedException if the backoff sleep is interrupted; the callers already translate
+     *                              this into a {@code FAILED} outcome and restore the interrupt flag.
+     */
+    private <T> T assembleWithTransientRetry(PreSyncCollection collection, PreSyncCandidate candidate,
+                                             java.util.function.Supplier<T> assembler) throws InterruptedException {
+        int maxAttempts = Math.max(1, preSyncSliceRetryMaxAttempts);
+        for (int attempt = 1; ; attempt++) {
+            try {
+                return assembler.get();
+            } catch (RuntimeException e) {
+                if (attempt >= maxAttempts || !isTransientFailure(e)) {
+                    throw e;
+                }
+                long backoffMs = preSyncSliceRetryBackoffMs * (1L << (attempt - 1));
+                Logger.logWarn(StringUtil.concatString(
+                        "Pre-sync transient failure, retrying user=", candidate.username(),
+                        " collection=", collection.name(), " attempt=", String.valueOf(attempt),
+                        "/", String.valueOf(maxAttempts), " backoffMs=", String.valueOf(backoffMs),
+                        " reason=", e.getMessage()));
+                Thread.sleep(backoffMs);
+            }
+        }
+    }
+
+    /**
+     * Whether a failure is worth retrying: a downstream server error (HTTP 5xx) or a transport-level
+     * connection failure, as opposed to a business/4xx error that would fail identically on retry.
+     * Walks the cause chain and also matches Feign's default message (which is prefixed with the
+     * upstream status code) so a failure wrapped without its cause is still classified correctly.
+     */
+    private boolean isTransientFailure(Throwable throwable) {
+        for (Throwable cur = throwable; Objects.nonNull(cur); cur = cur.getCause()) {
+            if (cur instanceof FeignException feignException) {
+                int status = feignException.status();
+                if (status == -1 || status >= 500) {
+                    return true;
+                }
+            }
+            if (cur instanceof feign.RetryableException
+                    || cur instanceof java.net.ConnectException
+                    || cur instanceof java.net.SocketTimeoutException
+                    || cur instanceof java.net.SocketException) {
+                return true;
+            }
+            if (isTransientMessage(cur.getMessage())) {
+                return true;
+            }
+            if (cur == cur.getCause()) {
+                break;
+            }
+        }
+        return false;
+    }
+
+    private boolean isTransientMessage(String message) {
+        if (Objects.isNull(message)) {
+            return false;
+        }
+        if (message.contains("Connection refused") || message.contains("Connection reset")
+                || message.contains("connect timed out") || message.contains("Read timed out")) {
+            return true;
+        }
+        // Feign's default message is "[<status>] during [<method>] to [<url>] ..." - treat any 5xx as transient.
+        return message.matches("(?s)^\\[5\\d\\d] during .*");
+    }
+
+    /**
+     * Emits one detailed telemetry line per slice - outcome, wall time, and (when the slice was
+     * written) its uncompressed and gzipped sizes with the compression ratio - so a generation run
+     * can be read off the logs slice by slice.
+     */
+    private PreSyncOutcome logSliceOutcome(PreSyncCollection collection, PreSyncCandidate candidate,
+                                           PreSyncOutcome outcome, long startNanos, SliceBytes bytes) {
+        long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
+        StringBuilder line = new StringBuilder(StringUtil.concatString(
+                "Pre-sync slice user=", candidate.username(), " collection=", collection.name(),
+                " outcome=", outcome.name(), " durationMs=", String.valueOf(durationMs)));
+        if (Objects.nonNull(bytes)) {
+            line.append(" rawBytes=").append(bytes.rawBytes()).append(" gzBytes=").append(bytes.gzBytes());
+            if (bytes.gzBytes() > 0) {
+                line.append(" ratio=")
+                        .append(String.format(java.util.Locale.ROOT, "%.1f",
+                                (double) bytes.rawBytes() / bytes.gzBytes()))
+                        .append('x');
+            }
+        }
+        Logger.logInfo(line.toString());
+        return outcome;
+    }
+
+    /**
+     * Rebuilds a snapshot-only slice in full. Used for collections whose upstream call has no delta
+     * semantics ({@link PreSyncCollection#supportsIncrementalMerge()} is false), so there is nothing
+     * to merge onto the previous run - each refresh re-pulls the whole collection. The freshness
+     * window still applies, so an expensive collection is not rebuilt more often than needed.
+     */
+    private PreSyncOutcome refreshSnapshotSlice(PreSyncCollection collection, PreSyncCandidate candidate) {
+        long startNanos = System.nanoTime();
+        PreSyncFile existing = preSyncFileRepository
+                .findByUsernameAndCollectionAndIsDeletedFalse(candidate.username(), collection.name())
+                .orElse(null);
+        // A snapshot slice has no delta to merge, so "refresh" always means a full re-pull. Lazy
+        // mode re-pulls only when the slice is missing, its scope changed, or the rebuild interval
+        // elapsed; proactive mode re-pulls once past the short freshness window.
+        boolean shouldRebuild = isLazyRefresh()
+                ? requiresFullRebuild(existing, candidate)
+                : !isWithinFreshnessWindow(existing);
+        if (!shouldRebuild) {
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.SKIPPED_FRESH, startNanos, null);
+        }
+        try {
+            Date currentSyncTime = new Date();
+            RequestDTO request = buildPreSyncRequest(candidate, null, currentSyncTime);
+            Object payload = assembleWithTransientRetry(collection, candidate,
+                    () -> assembleSnapshotAsTargetUser(collection, request, candidate.userId()));
+            SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, currentSyncTime, true);
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.REBUILT, startNanos, bytes);
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString("Pre-sync generation failed user=",
+                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
+            recordPreSyncFailure(collection, candidate, e);
+            if (e instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+        }
+    }
+
+    /**
+     * Assembles a snapshot-only slice as the target user. Kept separate from {@link #assembleSlice}
+     * because the payload shape differs - a bare list rather than an {@link OfflineSyncResponseDTO} -
+     * and there is no delta to compute. Publishing the target user's id through
+     * {@link AsyncSpiceUserContextHolder} lets fhir-mapper resolve their district on the job thread,
+     * exactly as {@link #assembleSliceAsTargetUser} does for the mergeable slices.
+     */
+    private Object assembleSnapshotAsTargetUser(PreSyncCollection collection, RequestDTO request, Long userId) {
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(userId);
+        try {
+            return assembleSnapshot(collection, request, getAccessToken(), Constants.CLIENT);
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
+        }
+    }
+
+    /**
+     * Assembles a snapshot-only slice exactly as the matching endpoint would, so cached bytes are
+     * indistinguishable from a live response.
+     */
+    private Object assembleSnapshot(PreSyncCollection collection, RequestDTO request, String authToken, String client) {
+        if (collection == PreSyncCollection.MEMBER_ASSESSMENT_HISTORY) {
+            return spiceServiceApiInterface.getMemberAssessmentHistory(authToken, client, request);
+        }
+        throw new IllegalArgumentException(StringUtil.concatString(
+                "Not a snapshot collection: ", collection.name()));
+    }
+
+    /**
+     * Assembles one slice exactly as the matching endpoint would, so cached bytes are
+     * indistinguishable from a live response.
+     * <p>
+     * Deliberately calls the same {@code *V2} downstream methods the split endpoints use - the
+     * combined {@code fetch-synced-data} path calls different ones, and generating with those
+     * would store a payload the endpoint would never have produced.
+     */
+    private OfflineSyncResponseDTO assembleSlice(PreSyncCollection collection, RequestDTO request,
+                                                 String authToken, String client) {
+        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
+        boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
+        switch (collection) {
+            case HOUSEHOLDS -> response.setHouseholds(skipVillageScopedData
+                    ? Collections.emptyList()
+                    : spiceServiceApiInterface.getHouseholdListV2(authToken, client, request));
+            case MEMBERS -> response.setMembers(
+                    spiceServiceApiInterface.getHouseholdMemberListV2(authToken, client, request));
+            case PREGNANCY_INFO -> response.setPregnancyInfos(skipVillageScopedData
+                    ? Collections.emptyList()
+                    : spiceServiceApiInterface.getPregnancyInfoByVillagesV2(authToken, client, request));
+            case FOLLOW_UPS -> {
+                response.setFollowUps(isProgramOrganizerOrFieldOrganizerRole(request.getRoleName())
+                        ? Collections.emptyList()
+                        : spiceServiceApiInterface.getFollowUpListV2(authToken, client, request));
+                response.setFollowUpCriteria(getFollowUpCriteriaCached(authToken, client, request));
+            }
+        }
+        return response;
+    }
+
+    /**
+     * Assembles a slice on behalf of a user who is not the caller.
+     * <p>
+     * A scheduler thread has no security context to forward, so the downstream calls authenticate
+     * as the shared JOB_USER - an identity with no meaningful district of its own. Publishing the
+     * target user's id through {@link AsyncSpiceUserContextHolder} is what lets fhir-mapper resolve
+     * their district instead; without it the reads fall back to an unpartitioned scope that matches
+     * nothing, and the slice is silently stored empty.
+     */
+    private OfflineSyncResponseDTO assembleSliceAsTargetUser(PreSyncCollection collection, RequestDTO request,
+                                                             Long userId) {
+        Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
+        AsyncSpiceUserContextHolder.set(userId);
+        try {
+            return assembleSlice(collection, request, getAccessToken(), Constants.CLIENT);
+        } finally {
+            AsyncSpiceUserContextHolder.set(previousSpiceUserId);
+        }
+    }
+
+    private RequestDTO buildPreSyncRequest(PreSyncCandidate candidate, Date lastSyncTime, Date currentSyncTime) {
+        RequestDTO request = new RequestDTO();
+        request.setUserId(candidate.userId());
+        request.setVillageIds(candidate.villageIds());
+        request.setRoleName(candidate.roleName());
+        request.setAppType(candidate.appType());
+        request.setLastSyncTime(lastSyncTime);
+        request.setCurrentSyncTime(currentSyncTime);
+        return request;
+    }
+
+    /**
+     * A full rebuild is unavoidable when there is no usable slice yet, when the user's scope has
+     * changed, or when the previous rebuild has aged out.
+     * <p>
+     * The scope check matters because a delta is computed against the *current* scope while the
+     * stored slice holds whatever the old scope produced: after a village or role change no
+     * sequence of deltas will ever remove the records that no longer belong. The age check exists
+     * because records that leave a user's scope are never reported as removed at all, so
+     * periodically discarding the slice is the only thing that drops them.
+     */
+    private boolean requiresFullRebuild(PreSyncFile existing, PreSyncCandidate candidate) {
+        if (Objects.isNull(existing) || !Constants.SUCCESS.equals(existing.getStatus())
+                || Objects.isNull(existing.getGeneratedAt()) || Objects.isNull(existing.getCloudBucketKey())) {
+            return true;
+        }
+        if (!Objects.equals(existing.getVillageIdsHash(), villageIdsHash(candidate.villageIds()))
+                || !Objects.equals(existing.getRoleName(), candidate.roleName())
+                || !Objects.equals(existing.getAppType(), candidate.appType())) {
+            return true;
+        }
+        Date lastFullRebuildAt = existing.getLastFullRebuildAt();
+        if (Objects.isNull(lastFullRebuildAt)) {
+            return true;
+        }
+        return lastFullRebuildAt.toInstant()
+                .isBefore(Instant.now().minus(preSyncFullRebuildIntervalDays, ChronoUnit.DAYS));
+    }
+
+    private boolean isWithinFreshnessWindow(PreSyncFile existing) {
+        return Objects.nonNull(existing)
+                && Constants.SUCCESS.equals(existing.getStatus())
+                && Objects.nonNull(existing.getGeneratedAt())
+                && existing.getGeneratedAt().toInstant()
+                .isAfter(Instant.now().minus(preSyncFreshnessWindowHours, ChronoUnit.HOURS));
+    }
+
+    /**
+     * Reads back a previously stored slice, or null when it cannot be read - a missing object, a
+     * truncated upload, or a payload shape that no longer deserializes after a DTO change. Callers
+     * treat null as "rebuild from scratch".
+     */
+    private OfflineSyncResponseDTO readStoredPayload(PreSyncFile existing) {
+        try {
+            if (!helperService.isFileExistInS3(existing.getCloudBucketKey())) {
+                return null;
+            }
+            FileDTO file = helperService.getFileFromS3(existing.getCloudBucketKey());
+            try (GZIPInputStream gzipInputStream = new GZIPInputStream(file.getInputStream())) {
+                return objectMapper.readValue(gzipInputStream, OfflineSyncResponseDTO.class);
+            }
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString("Rebuilding slice, stored payload unreadable key=",
+                    existing.getCloudBucketKey(), " reason=", e.getMessage()));
+            return null;
+        }
+    }
+
+    /**
+     * True when a night's merge produced exactly the content already stored, so there is nothing to
+     * write. Compared in memory against the payload we already read back, which costs far less than
+     * serializing, compressing and re-uploading an unchanged object.
+     * <p>
+     * {@code lastSyncTime} is normalized away before comparing - it is a cursor, not content, and
+     * moves on every run by definition. When content is unchanged the stored slice therefore keeps
+     * its older embedded cursor, which is safe: a client served that slice simply asks for a wider
+     * delta on its follow-up sync than strictly necessary.
+     */
+    private boolean isUnchanged(OfflineSyncResponseDTO storedPayload, OfflineSyncResponseDTO payload,
+                                Date currentSyncTime) {
+        if (Objects.isNull(storedPayload)) {
+            return false;
+        }
+        Date storedLastSyncTime = storedPayload.getLastSyncTime();
+        try {
+            storedPayload.setLastSyncTime(currentSyncTime);
+            return storedPayload.equals(payload);
+        } finally {
+            storedPayload.setLastSyncTime(storedLastSyncTime);
+        }
+    }
+
+    /**
+     * Writes the slice to storage and records the new cache state.
+     */
+    private SliceBytes storePreSyncPayload(PreSyncCollection collection, PreSyncCandidate candidate,
+                                     Object payload, Date generatedAt, boolean fullRebuild) throws IOException {
+        String s3Key = preSyncKey(candidate.username(), collection);
+        File tempFile = Files.createTempFile(Constants.PRE_SYNC_TEMP_FILE_PREFIX,
+                Constants.FILE_EXTENSION_JSON_GZ).toFile();
+        try {
+            long rawBytes = writeGzippedPayload(tempFile, payload);
+            long gzBytes = tempFile.length();
+            helperService.uploadFileToS3(s3Key, tempFile);
+            upsertPreSyncFile(collection, candidate, s3Key, generatedAt, fullRebuild);
+            return new SliceBytes(rawBytes, gzBytes);
+        } finally {
+            Files.deleteIfExists(tempFile.toPath());
+        }
+    }
+
+    /**
+     * Serializes the payload straight to a gzipped file, keeping the serialized form off the heap -
+     * these payloads have historically reached tens of megabytes, and several users are generated
+     * concurrently. Typed as {@link Object} because slices differ in shape (an
+     * {@link OfflineSyncResponseDTO} for most, a bare list for member-assessment-history); Jackson
+     * serializes either the same way.
+     *
+     * @return the number of uncompressed JSON bytes written (before gzip), for size telemetry
+     */
+    private long writeGzippedPayload(File target, Object payload) throws IOException {
+        try (FileOutputStream fileOutputStream = new FileOutputStream(target);
+             GZIPOutputStream gzipOutputStream = new GZIPOutputStream(fileOutputStream);
+             CountingOutputStream countingOutputStream = new CountingOutputStream(gzipOutputStream)) {
+            objectMapper.writeValue(countingOutputStream, payload);
+            return countingOutputStream.count();
+        }
+    }
+
+    /**
+     * Uncompressed and gzipped byte sizes of a stored slice, for generation telemetry.
+     */
+    private record SliceBytes(long rawBytes, long gzBytes) {
+    }
+
+    /**
+     * Counts bytes passing through, so the uncompressed size of a slice can be reported alongside
+     * its on-disk gzipped size without buffering the whole payload in memory.
+     */
+    private static final class CountingOutputStream extends java.io.FilterOutputStream {
+        private long count;
+
+        private CountingOutputStream(java.io.OutputStream out) {
+            super(out);
+        }
+
+        @Override
+        public void write(int b) throws IOException {
+            out.write(b);
+            count++;
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) throws IOException {
+            out.write(b, off, len);
+            count += len;
+        }
+
+        private long count() {
+            return count;
+        }
+    }
+
+    private void upsertPreSyncFile(PreSyncCollection collection, PreSyncCandidate candidate, String s3Key,
+                                   Date generatedAt, boolean fullRebuild) {
+        // Include soft-deleted rows: the unique index is on (username, collection) regardless of
+        // is_deleted, so inserting a fresh row after a soft-delete fails. Revive the existing row.
+        PreSyncFile preSyncFile = preSyncFileRepository
+                .findByUsernameAndCollection(candidate.username(), collection.name())
+                .orElseGet(PreSyncFile::new);
+        preSyncFile.setUsername(candidate.username());
+        preSyncFile.setCollection(collection.name());
+        preSyncFile.setUserId(candidate.userId());
+        preSyncFile.setCloudBucketKey(s3Key);
+        preSyncFile.setGeneratedAt(generatedAt);
+        preSyncFile.setVillageIdsHash(villageIdsHash(candidate.villageIds()));
+        preSyncFile.setRoleName(candidate.roleName());
+        preSyncFile.setAppType(candidate.appType());
+        preSyncFile.setStatus(Constants.SUCCESS);
+        preSyncFile.setErrorMessage(null);
+        preSyncFile.setDeleted(false);
+        preSyncFile.setActive(true);
+        if (fullRebuild) {
+            preSyncFile.setLastFullRebuildAt(generatedAt);
+        }
+        preSyncFileRepository.save(preSyncFile);
+    }
+
+    /**
+     * Advances only the delta cursor, for a night where the delta could not have changed the stored
+     * slice. The next run then asks for changes since this moment rather than re-reading a window
+     * it has already established is empty.
+     */
+    private void touchGeneratedAt(PreSyncFile existing, Date generatedAt) {
+        existing.setGeneratedAt(generatedAt);
+        preSyncFileRepository.save(existing);
+    }
+
+    private void recordPreSyncFailure(PreSyncCollection collection, PreSyncCandidate candidate, Exception error) {
+        try {
+            PreSyncFile preSyncFile = preSyncFileRepository
+                    .findByUsernameAndCollectionAndIsDeletedFalse(candidate.username(), collection.name())
+                    .orElseGet(PreSyncFile::new);
+            preSyncFile.setUsername(candidate.username());
+            preSyncFile.setCollection(collection.name());
+            preSyncFile.setUserId(candidate.userId());
+            // A previously stored slice is left in place and stays servable if it was already
+            // SUCCESS - a failed refresh does not invalidate a good slice from a prior run.
+            if (Objects.isNull(preSyncFile.getGeneratedAt())) {
+                preSyncFile.setStatus(Constants.FAILED);
+            }
+            preSyncFile.setErrorMessage(error.getMessage());
+            preSyncFileRepository.save(preSyncFile);
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString("Could not record pre-sync failure user=",
+                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
+        }
+    }
+
+    /**
+     * Builds the storage key for one slice. Usernames are e-mail addresses or phone numbers here
+     * and so are normally safe to use verbatim, but anything outside that shape falls back to a
+     * hash rather than being embedded in a path - a username containing a slash would otherwise
+     * write to a different location entirely. Hashing keeps the mapping collision-free, which
+     * sanitizing by character substitution would not.
+     */
+    private String preSyncKey(String syncUsername, PreSyncCollection collection) {
+        String keySegment = Constants.PRE_SYNC_SAFE_KEY_PATTERN.matcher(syncUsername).matches()
+                ? syncUsername
+                : helperService.getHashString(syncUsername);
+        return StringUtil.concatString(preSyncBucketFolder, keySegment, Constants.FORWARD_SLASH,
+                collection.fileNameSegment(), Constants.FILE_EXTENSION_JSON_GZ);
+    }
+
+    /**
+     * Order-independent fingerprint of a village assignment, so a reordered list is not mistaken
+     * for a scope change.
+     */
+    private String villageIdsHash(List<String> villageIds) {
+        if (Objects.isNull(villageIds) || villageIds.isEmpty()) {
+            return null;
+        }
+        return helperService.getHashString(villageIds.stream().sorted().collect(Collectors.joining(",")));
+    }
+
+    /**
      * Holder for {@link #resolveSyncContext} results, shared by the domain-scoped
-     * fetch-synced-* methods below (households/members/pregnancy-info/follow-ups).
+     * fetch-synced-* methods (households/members/pregnancy-info/follow-ups).
      */
     private record SyncContext(String authToken, String client, boolean skipVillageScopedData,
                                 boolean skipFollowUps, OfflineSyncLog offlineSyncLog) {
@@ -2099,79 +3045,59 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     @Override
-    public OfflineSyncResponseDTO fetchSyncedHouseholds(RequestDTO request) {
-        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_HOUSEHOLDS_METHOD);
-        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
-        try {
-            response.setHouseholds(ctx.skipVillageScopedData()
-                    ? Collections.emptyList()
-                    : spiceServiceApiInterface.getHouseholdListV2(ctx.authToken(), ctx.client(), request));
-            response.setLastSyncTime(request.getCurrentSyncTime());
-            completeSyncLog(ctx.offlineSyncLog(), response, null);
-        } catch (Exception e) {
-            completeSyncLog(ctx.offlineSyncLog(), response, e);
-            throw new ServicesException(1006, e.getMessage());
-        }
-        return response;
+    public SyncResponsePayload fetchSyncedHouseholds(RequestDTO request) {
+        return serveSlice(PreSyncCollection.HOUSEHOLDS, request, Constants.FETCH_HOUSEHOLDS_METHOD);
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public OfflineSyncResponseDTO fetchSyncedMembers(RequestDTO request) {
-        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_MEMBERS_METHOD);
-        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
-        try {
-            response.setMembers(spiceServiceApiInterface.getHouseholdMemberListV2(ctx.authToken(), ctx.client(), request));
-            response.setLastSyncTime(request.getCurrentSyncTime());
-            completeSyncLog(ctx.offlineSyncLog(), response, null);
-        } catch (Exception e) {
-            completeSyncLog(ctx.offlineSyncLog(), response, e);
-            throw new ServicesException(1006, e.getMessage());
-        }
-        return response;
+    public SyncResponsePayload fetchSyncedMembers(RequestDTO request) {
+        return serveSlice(PreSyncCollection.MEMBERS, request, Constants.FETCH_MEMBERS_METHOD);
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public OfflineSyncResponseDTO fetchSyncedPregnancyInfo(RequestDTO request) {
-        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_PREGNANCY_INFO_METHOD);
-        OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
-        try {
-            response.setPregnancyInfos(ctx.skipVillageScopedData()
-                    ? Collections.emptyList()
-                    : spiceServiceApiInterface.getPregnancyInfoByVillagesV2(ctx.authToken(), ctx.client(), request));
-            response.setLastSyncTime(request.getCurrentSyncTime());
-            completeSyncLog(ctx.offlineSyncLog(), response, null);
-        } catch (Exception e) {
-            completeSyncLog(ctx.offlineSyncLog(), response, e);
-            throw new ServicesException(1006, e.getMessage());
-        }
-        return response;
+    public SyncResponsePayload fetchSyncedPregnancyInfo(RequestDTO request) {
+        return serveSlice(PreSyncCollection.PREGNANCY_INFO, request, Constants.FETCH_PREGNANCY_INFO_METHOD);
     }
 
     /**
      * {@inheritDoc}
      */
     @Override
-    public OfflineSyncResponseDTO fetchSyncedFollowUps(RequestDTO request) {
-        SyncContext ctx = resolveSyncContext(request, Constants.FETCH_FOLLOW_UPS_METHOD);
+    public SyncResponsePayload fetchSyncedFollowUps(RequestDTO request) {
+        return serveSlice(PreSyncCollection.FOLLOW_UPS, request, Constants.FETCH_FOLLOW_UPS_METHOD);
+    }
+
+    /**
+     * Shared body of the four domain-scoped fetch endpoints: serve the slice from its pre-generated
+     * file when one is available, otherwise assemble it live and store the result for next time.
+     * <p>
+     * All four are structurally identical, differing only in which downstream call they make, so
+     * they share this path rather than repeating the cache/log/persist handling four times.
+     */
+    private SyncResponsePayload serveSlice(PreSyncCollection collection, RequestDTO request, String methodName) {
+        SyncContext ctx = resolveSyncContext(request, methodName);
+        Optional<SyncResponsePayload> preGenerated =
+                servePreGeneratedSlice(collection, request, ctx.offlineSyncLog());
+        if (preGenerated.isPresent()) {
+            return preGenerated.get();
+        }
         OfflineSyncResponseDTO response = new OfflineSyncResponseDTO();
         try {
-            response.setFollowUps(ctx.skipFollowUps()
-                    ? Collections.emptyList()
-                    : spiceServiceApiInterface.getFollowUpListV2(ctx.authToken(), ctx.client(), request));
-            response.setFollowUpCriteria(getFollowUpCriteriaCached(ctx.authToken(), ctx.client(), request));
+            response = assembleSlice(collection, request, ctx.authToken(), ctx.client());
             response.setLastSyncTime(request.getCurrentSyncTime());
             completeSyncLog(ctx.offlineSyncLog(), response, null);
+            persistPreGeneratedSliceAsync(collection, request, response, response.getLastSyncTime());
         } catch (Exception e) {
             completeSyncLog(ctx.offlineSyncLog(), response, e);
             throw new ServicesException(1006, e.getMessage());
         }
-        return response;
+        return SyncResponsePayload.ofData(response);
     }
 
     /**
@@ -2282,7 +3208,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     private static <T> CompletableFuture<List<T>> supplyListAsyncOrEmpty(
-            boolean skipCall, Supplier<List<T>> supplier, ExecutorService executor) {
+            boolean skipCall, Supplier<List<T>> supplier, Executor executor) {
         if (skipCall) {
             return CompletableFuture.completedFuture(Collections.emptyList());
         }
@@ -2308,6 +3234,32 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 InternalAssertionContextHolder.clear();
             }
         };
+    }
+
+    /**
+     * Wraps an executor so tasks submitted to it carry the submitting thread's
+     * {@link AsyncSpiceUserContextHolder} value.
+     * <p>
+     * Required because that holder is a {@link ThreadLocal} while the downstream calls below run on
+     * pool threads, which do not inherit it. Without this the outbound Feign interceptor finds no
+     * target user on the worker thread and omits {@code HEADER_SPICE_USER_ID}, so fhir-mapper falls
+     * back to an unpartitioned {@code _ALL} read that matches nothing - a payload of empty
+     * collections rather than an error. The existing offline-sync queue consumer does not hit this
+     * because it calls spice-service synchronously on its own thread.
+     * <p>
+     * A no-op for request-driven calls, where the holder is unset and the header is not wanted.
+     */
+    private static Executor spiceUserPropagatingExecutor(Executor delegate) {
+        Long spiceUserId = AsyncSpiceUserContextHolder.get();
+        return command -> delegate.execute(() -> {
+            Long previous = AsyncSpiceUserContextHolder.get();
+            AsyncSpiceUserContextHolder.set(spiceUserId);
+            try {
+                command.run();
+            } finally {
+                AsyncSpiceUserContextHolder.set(previous);
+            }
+        });
     }
 
     /**

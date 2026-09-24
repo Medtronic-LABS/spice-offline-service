@@ -26,7 +26,17 @@ public class Constants {
     public static final long THREE = 3;
     public static final String FAILED = "Failed";
     public static final String FILE_EXTENSION_JSON = ".json";
+    public static final String FILE_EXTENSION_JSON_GZ = ".json.gz";
     public static final String CLIENT = "job";
+    /** Marks a sync served from a pre-generated file rather than assembled on the request. */
+    public static final String SYNC_MODE_PRE_GENERATED = "PreGenerated";
+    public static final String PRE_SYNC_TEMP_FILE_PREFIX = "pre-sync-";
+    /** Opt-in refresh strategy that merges deltas into every file each run; default is lazy. */
+    public static final String PRE_SYNC_REFRESH_STRATEGY_PROACTIVE = "PROACTIVE";
+    public static final String FORWARD_SLASH = "/";
+    /** Usernames matching this can be used verbatim in an S3 key; anything else is hashed instead. */
+    public static final java.util.regex.Pattern PRE_SYNC_SAFE_KEY_PATTERN =
+            java.util.regex.Pattern.compile("[A-Za-z0-9._@+-]{1,200}");
     public static final String CONTENT_DISPOSITION_HEADER = "Content-Disposition";
     public static final String CONTENT_LENGTH_HEADER = "Content-Length";
     public static final String CONTENT_ENCODING_HEADER = "Content-Encoding";
@@ -65,6 +75,12 @@ public class Constants {
     public static final String TYPES = "types";
     public static final String STATUSES = "statuses";
     public static final String AWS_ENVIRONMENT_EKS = "eks";
+    /** Object storage backend: real AWS S3 (default). */
+    public static final String STORAGE_PROVIDER_S3 = "s3";
+    /** Object storage backend: Google Cloud Storage (GCP / GKE). */
+    public static final String STORAGE_PROVIDER_GCS = "gcs";
+    /** Object storage backend: local filesystem under {@code app.storage.local-base-path} (local testing). */
+    public static final String STORAGE_PROVIDER_LOCAL = "local";
     public static final String SIGNATURE_FILE = "signatureFile";
     public static final String CREATE_METHOD = "Offline sync create";
     public static final String FETCH_METHOD = "Offline sync fetch";
@@ -73,6 +89,7 @@ public class Constants {
     public static final String FETCH_MEMBERS_METHOD = "Offline sync fetch - members";
     public static final String FETCH_PREGNANCY_INFO_METHOD = "Offline sync fetch - pregnancy-info";
     public static final String FETCH_FOLLOW_UPS_METHOD = "Offline sync fetch - follow-ups";
+    public static final String FETCH_MEMBER_ASSESSMENT_HISTORY_METHOD = "Offline sync fetch - member-assessment-history";
     public static final String SYNC_MODE = "syncMode";
     public static final String MESSAGE = "message";
     public static final String OFFLINE_CREATE_MESSAGE = "Offline Sync Created Successfully";

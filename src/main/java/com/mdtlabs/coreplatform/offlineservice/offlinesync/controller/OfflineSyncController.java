@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -36,7 +37,6 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.SearchRequestDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
@@ -44,6 +44,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncStatusDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncSummaryDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ReferenceIdsRequestDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.RequestDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.SyncResponsePayload;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSyncLog;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessCode;
 import com.mdtlabs.coreplatform.offlineservice.message.SuccessResponse;
@@ -174,6 +175,28 @@ public class OfflineSyncController {
     }
 
     /**
+     * Writes a sync slice, streaming a pre-generated one through without re-encoding it.
+     * <p>
+     * Re-serializing and re-gzipping a payload that can reach tens of megabytes would give back a
+     * meaningful share of the latency pre-generation exists to remove. The framing the client sees
+     * is identical either way.
+     *
+     * @param response - HTTP Servlet response
+     * @param payload  - either an assembled payload or already-gzipped bytes
+     */
+    private void writeSyncSlice(HttpServletResponse response, SyncResponsePayload payload) throws IOException {
+        if (!payload.isAlreadyGzipped()) {
+            writeGzipJson(response, payload.data());
+            return;
+        }
+        response.setHeader(Constants.CONTENT_ENCODING_HEADER, Constants.GZIP);
+        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        try (InputStream gzippedStream = payload.gzippedStream()) {
+            gzippedStream.transferTo(response.getOutputStream());
+        }
+    }
+
+    /**
      * Fetch synced household data only. See {@link OfflineSyncService#fetchSyncedHouseholds}.
      *
      * @param response - HTTP Servlet response
@@ -181,7 +204,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/households")
     public void fetchSyncedHouseholds(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
-        writeGzipJson(response, offlineSyncService.fetchSyncedHouseholds(request));
+        writeSyncSlice(response, offlineSyncService.fetchSyncedHouseholds(request));
     }
 
     /**
@@ -192,7 +215,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/members")
     public void fetchSyncedMembers(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
-        writeGzipJson(response, offlineSyncService.fetchSyncedMembers(request));
+        writeSyncSlice(response, offlineSyncService.fetchSyncedMembers(request));
     }
 
     /**
@@ -203,7 +226,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/pregnancy-info")
     public void fetchSyncedPregnancyInfo(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
-        writeGzipJson(response, offlineSyncService.fetchSyncedPregnancyInfo(request));
+        writeSyncSlice(response, offlineSyncService.fetchSyncedPregnancyInfo(request));
     }
 
     /**
@@ -215,19 +238,25 @@ public class OfflineSyncController {
      */
     @PostMapping("/follow-ups")
     public void fetchSyncedFollowUps(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
-        writeGzipJson(response, offlineSyncService.fetchSyncedFollowUps(request));
+        writeSyncSlice(response, offlineSyncService.fetchSyncedFollowUps(request));
     }
 
     /**
      * Gets member assessment history scoped by villageIds, memberId, and/or optional practitionerId.
+     * <p>
+     * A village-scoped first sync is streamed from its pre-generated slice file when available (see
+     * {@link OfflineSyncService#getMemberAssessmentHistory}); otherwise it is assembled live. Either
+     * way the body is a gzipped JSON array, streamed verbatim on a cache hit to avoid re-encoding a
+     * payload that can be large.
      *
-     * @param request request with villageIds and/or memberId and/or practitionerId, optional lastSyncTime,
-     *                currentSyncTime
-     * @return flat list of assessment history items tagged with householdMemberId
+     * @param response - HTTP Servlet response
+     * @param request  - request with villageIds and/or memberId and/or practitionerId, optional
+     *                 lastSyncTime, currentSyncTime
      */
     @PostMapping("/member-assessment-history")
-    public List<AssessmentHistoryItemDTO> getMemberAssessmentHistory(@RequestBody RequestDTO request) {
-        return offlineSyncService.getMemberAssessmentHistory(request);
+    public void getMemberAssessmentHistory(HttpServletResponse response, @RequestBody RequestDTO request)
+            throws IOException {
+        writeSyncSlice(response, offlineSyncService.getMemberAssessmentHistory(request));
     }
 
     /**

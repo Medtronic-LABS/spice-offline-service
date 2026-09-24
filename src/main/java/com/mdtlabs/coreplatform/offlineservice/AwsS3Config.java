@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import com.amazonaws.auth.WebIdentityTokenCredentialsProvider;
@@ -12,11 +13,15 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 /**
  * <p>
  * This class is a configuration class to handle the s3 operations.
+ * Loaded when {@code OFFLINE_STORAGE_PROVIDER} is {@code s3} or unset (default).
+ * Skipped for {@code local} and {@code gcs} so GCP pods do not need AWS credentials.
  * </p>
  *
  * @author Gopinath created on Feb 14, 2024
  */
 @Configuration
+@ConditionalOnProperty(name = "app.storage.provider", havingValue = Constants.STORAGE_PROVIDER_S3,
+        matchIfMissing = true)
 public class AwsS3Config {
 
     @Value("${cloud.aws.region.static}")

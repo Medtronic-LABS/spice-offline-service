@@ -35,6 +35,9 @@ spring:
   jackson:
     serialization:
       FAIL_ON_EMPTY_BEANS: false
+  enable:
+    scheduling:
+      pre-sync: ${PRE_SYNC_SCHEDULING_ENABLED:false}
   data:
     redis:
       host: ${REDIS_HOST}
@@ -79,6 +82,10 @@ spring:
     password: ${RABBIT_MQ_PASSWORD}                   # RabbitMQ password
 
 
+scheduler:
+  cron:
+    pre-sync: ${PRE_SYNC_CRON:0 0 2 * * *}
+
 springdoc:
   packagesToScan: com.mdtlabs.coreplatform.offlineservice
   swagger-ui:
@@ -90,6 +97,13 @@ app:
   url: http://localhost
   connectionTimeOut: 300000
   readTimeOut: 300000
+  # Object storage for pre-sync / sync blobs:
+  #   s3    - AWS S3 (default)
+  #   gcs   - Google Cloud Storage (GCP / GKE; uses GOOGLE_APPLICATION_CREDENTIALS / ADC)
+  #   local - filesystem under local-base-path (Docker volume; local testing only)
+  storage:
+    provider: ${OFFLINE_STORAGE_PROVIDER:s3}
+    local-base-path: ${OFFLINE_STORAGE_LOCAL_PATH:/log/s3-local}
   shedlock:
     outbound:
       start: ${SHEDLOCK_OUTBOUND_START}
@@ -112,6 +126,31 @@ app:
   mq-consumer-channnel: ${RABBIT_CONSUMER_CHANNEL}
   mq-trace-enabled: ${MQ_TRACE_ENABLED:false}   # [MQ-TRACE] producer/consumer round-trip logs; off by default, set MQ_TRACE_ENABLED=true in test env
   auth-token-time-limit-in-minutes: ${AUTH_TOKEN_TIME_LIMIT_IN_MINUTES:240}
+  pre-sync:
+    # When false (default), first sync always uses live API assembly (never reads/writes the bucket).
+    # Flip to true once object storage is validated. Pair with PRE_SYNC_SCHEDULING_ENABLED for the nightly job.
+    serve-enabled: ${PRE_SYNC_SERVE_ENABLED:false}
+    # Scheduled refresh of the pre-generated first-time-sync files (see PreSyncScheduler).
+    # LAZY (default): only (re)generate a file when it is missing, its owner's villages changed, or
+    #   the full-rebuild interval elapsed; otherwise serve it stale and let the client's follow-up
+    #   delta sync close the gap. Keeps the run cheap for a large, mostly-idle user base.
+    # PROACTIVE: past the freshness window, merge a delta into every file each run (original behaviour).
+    refresh-strategy: ${PRE_SYNC_REFRESH_STRATEGY:LAZY}
+    full-rebuild-interval-days: ${PRE_SYNC_FULL_REBUILD_INTERVAL_DAYS:30}  # periodic full recreate: drops out-of-scope records/tombstones and bounds the follow-up delta size
+    freshness-window-hours: ${PRE_SYNC_FRESHNESS_WINDOW_HOURS:20}          # PROACTIVE only: idempotence guard for an overlapping or re-run job
+    page-size: ${PRE_SYNC_PAGE_SIZE:100}
+    concurrency: ${PRE_SYNC_CONCURRENCY:5}                                 # users generated in parallel; each one already fans out downstream
+    slice-concurrency: ${PRE_SYNC_SLICE_CONCURRENCY:5}                     # slices assembled in parallel per user (mirrors mobile split-endpoint concurrency); multiplies with concurrency into FHIR load
+    # Transient-failure retry for one slice's downstream assembly. A fhirserver bounce or a 5xx mid-run
+    # otherwise marks the slice FAILED, and under the LAZY nightly cron that leaves the user's file stale
+    # for ~24h (first sync still works via live fallback, just slower). Retry a transient 5xx/connection
+    # failure a few times with exponential backoff before giving up; non-transient errors still fail fast.
+    slice-retry-max-attempts: ${PRE_SYNC_SLICE_RETRY_MAX_ATTEMPTS:3}       # total attempts per slice (1 = retry disabled)
+    slice-retry-backoff-ms: ${PRE_SYNC_SLICE_RETRY_BACKOFF_MS:2000}        # base backoff; doubles each retry (2s, 4s, ...)
+    # Comma-separated usernames; empty = all candidates (local soak / targeted regen)
+    usernames: ${PRE_SYNC_USERNAMES:}
+    # Pause between users when concurrency is effectively serial (local load spacing)
+    inter-user-delay-ms: ${PRE_SYNC_INTER_USER_DELAY_MS:0}
 
 cloud:
   aws:
@@ -133,6 +172,7 @@ cloud:
       bucket:
         name: ${S3_BUCKET_NAME}
         consent-form-folder: ${CONSENT_FORM_BUCKET_FOLDER}
+        pre-sync-folder: ${PRE_SYNC_BUCKET_FOLDER:pre-sync/}
     environment: ${AWS_ENVIRONMENT}
 
 spicelog:

@@ -50,13 +50,18 @@ spring:
   cloud:
     compatibility-verifier:
       enabled: false
+    # Consumer binding name is derived from the RabbitMQConsumerService bean name (lower camel case),
+    # so the binding keys below must be "rabbitMQConsumerService-in-0". Since the Spring Cloud 2025.0.0
+    # upgrade a mismatched key is silently ignored and the consumer binds to an anonymous queue (UHIS-2569).
+    function:
+      definition: rabbitMQConsumerService
     stream:
       bindings:
         RabbitMQProducerService-out-0:
           destination: ${RABBIT_MQ_EXCHANGE_NAME}
           producer:
             required-groups: ${RABBIT_MQ_GROUP}
-        RabbitMQConsumerService-in-0:
+        rabbitMQConsumerService-in-0:
           destination: ${RABBIT_MQ_EXCHANGE_NAME}
           content-type: application/json
           group: ${RABBIT_MQ_GROUP}
@@ -64,7 +69,7 @@ spring:
             concurrency: ${RABBIT_MQ_CONSUMER_CONCURRENCY:5}
     rabbit:
       bindings:
-        RabbitMQConsumerService-in-0:
+        rabbitMQConsumerService-in-0:
           consumer:
             max-concurrency: ${RABBIT_MQ_MAX_CONCURRENCY:10}
   rabbitmq:

@@ -12,14 +12,21 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.util.ClassUtils;
 
+import java.beans.Introspector;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Properties;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.atLeastOnce;
@@ -100,5 +107,25 @@ class RabbitMQConsumerServiceTest {
         rabbitMQConsumerService.accept(message);
 
         verify(offlineSyncService, never()).processRequestQueue(anyString(), any());
+    }
+
+    /**
+     * Guards UHIS-2569: the consumer binding in application.yml must be keyed by the bean name,
+     * otherwise its destination/group are ignored and the consumer never reads the sync queue.
+     */
+    @Test
+    void consumerBindingConfigMatchesBeanName() {
+        String beanName = Introspector.decapitalize(ClassUtils.getShortName(RabbitMQConsumerService.class));
+        String bindingName = beanName + "-in-0";
+        YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
+        yaml.setResources(new ClassPathResource("application.yml"));
+        Properties properties = yaml.getObject();
+
+        assertNotNull(properties);
+        assertEquals(beanName, properties.getProperty("spring.cloud.function.definition"));
+        assertEquals("${RABBIT_MQ_EXCHANGE_NAME}",
+                properties.getProperty("spring.cloud.stream.bindings." + bindingName + ".destination"));
+        assertEquals("${RABBIT_MQ_GROUP}",
+                properties.getProperty("spring.cloud.stream.bindings." + bindingName + ".group"));
     }
 }

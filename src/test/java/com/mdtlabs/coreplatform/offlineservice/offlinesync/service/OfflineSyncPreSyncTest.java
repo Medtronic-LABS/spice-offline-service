@@ -178,7 +178,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void servesFirstSyncFromPreGeneratedFileWithoutAssemblingIt() throws Exception {
+    void servesFirstSyncFromPreGeneratedFileWithoutAssemblingIt() {
         Date generatedAt = Date.from(Instant.now().minus(6, ChronoUnit.HOURS));
         byte[] storedBytes = gzip("{\"households\":[],\"lastSyncTime\":1757300000000}");
         givenStoredFile(generatedAt);
@@ -196,7 +196,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void assemblesLiveWhenPreSyncServeDisabledEvenIfFileExists() throws Exception {
+    void assemblesLiveWhenPreSyncServeDisabledEvenIfFileExists() {
         ReflectionTestUtils.setField(offlineSyncService, "preSyncServeEnabled", false);
         Date generatedAt = Date.from(Instant.now().minus(6, ChronoUnit.HOURS));
         givenStoredFile(generatedAt);
@@ -216,7 +216,7 @@ class OfflineSyncPreSyncTest {
      * when a legacy row/object still exists.
      */
     @Test
-    void pregnancyInfoNeverServesOrPersistsPreGeneratedFile() throws Exception {
+    void pregnancyInfoNeverServesOrPersistsPreGeneratedFile() {
         Date generatedAt = Date.from(Instant.now().minus(6, ChronoUnit.HOURS));
         PreSyncFile legacy = storedFile(generatedAt);
         legacy.setCollection(PreSyncCollection.PREGNANCY_INFO.name());
@@ -247,7 +247,7 @@ class OfflineSyncPreSyncTest {
      * generation time - otherwise the changes in between are never asked for again.
      */
     @Test
-    void logsGenerationTimeRatherThanServeTimeOnCacheHit() throws Exception {
+    void logsGenerationTimeRatherThanServeTimeOnCacheHit() {
         Date generatedAt = Date.from(Instant.now().minus(6, ChronoUnit.HOURS));
         byte[] storedBytes = gzip("{\"households\":[]}");
         givenStoredFile(generatedAt);
@@ -266,7 +266,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void assemblesLiveWhenNoPreGeneratedFileExists() throws Exception {
+    void assemblesLiveWhenNoPreGeneratedFileExists() {
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString())).thenReturn(Optional.empty());
         givenDownstreamReturnsData("ep-1");
 
@@ -278,7 +278,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void assemblesLiveWhenStoredFileIsMissingFromS3() throws Exception {
+    void assemblesLiveWhenStoredFileIsMissingFromS3() {
         givenStoredFile(new Date());
         when(helperService.isFileExistInS3(S3_KEY)).thenReturn(false);
         givenDownstreamReturnsData("ep-1");
@@ -294,7 +294,7 @@ class OfflineSyncPreSyncTest {
      * would resend everything and move the client's cursor backwards.
      */
     @Test
-    void neverServesStoredFileToAnIncrementalSync() throws Exception {
+    void neverServesStoredFileToAnIncrementalSync() {
         givenStoredFile(new Date());
         givenDownstreamReturnsData("ep-1");
 
@@ -322,7 +322,7 @@ class OfflineSyncPreSyncTest {
      * again at any time by reinstalling.
      */
     @Test
-    void refreshesDayOldFileForUserWhoAlreadySynced() throws Exception {
+    void refreshesDayOldFileForUserWhoAlreadySynced() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(Date.from(Instant.now().minus(2, ChronoUnit.DAYS)));
         givenStoredRowForEachCollection(existing);
@@ -361,7 +361,7 @@ class OfflineSyncPreSyncTest {
      * else in this suite would notice.
      */
     @Test
-    void propagatesTargetUserOntoTheThreadsMakingTheDownstreamCalls() throws Exception {
+    void propagatesTargetUserOntoTheThreadsMakingTheDownstreamCalls() {
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString())).thenReturn(Optional.empty());
         List<Long> observedOnWorkerThreads = Collections.synchronizedList(new ArrayList<>());
         when(spiceServiceApiInterface.getHouseholdListV2(anyString(), any(), any())).thenAnswer(invocation -> {
@@ -388,7 +388,7 @@ class OfflineSyncPreSyncTest {
      * own token and must not carry a target-user override.
      */
     @Test
-    void doesNotAttachTargetUserOnRequestDrivenSync() throws Exception {
+    void doesNotAttachTargetUserOnRequestDrivenSync() {
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString())).thenReturn(Optional.empty());
         List<Long> observedOnWorkerThreads = Collections.synchronizedList(new ArrayList<>());
         when(spiceServiceApiInterface.getHouseholdListV2(anyString(), any(), any())).thenAnswer(invocation -> {
@@ -470,7 +470,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void skipsFileEntirelyWhenDeltaCannotChangeIt() throws Exception {
+    void skipsFileEntirelyWhenDeltaCannotChangeIt() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(new Date());
         givenStoredRowForEachCollection(existing);
@@ -495,7 +495,7 @@ class OfflineSyncPreSyncTest {
      * delta is not empty, but merging it changes nothing, so the file must not be rewritten.
      */
     @Test
-    void skipsUploadWhenMergeProducesUnchangedContent() throws Exception {
+    void skipsUploadWhenMergeProducesUnchangedContent() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(new Date());
         givenStoredRowForEachCollection(existing);
@@ -516,7 +516,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void recordsFailureAndLeavesPreviousFileInPlace() throws IOException {
+    void recordsFailureAndLeavesPreviousFileInPlace() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(new Date());
         givenStoredRowForEachCollection(existing);
@@ -547,7 +547,7 @@ class OfflineSyncPreSyncTest {
      * snapshot file, exactly like the other slices - the upstream call is never made.
      */
     @Test
-    void servesMemberAssessmentHistoryFirstSyncFromFile() throws Exception {
+    void servesMemberAssessmentHistoryFirstSyncFromFile() {
         Date generatedAt = Date.from(Instant.now().minus(3, ChronoUnit.HOURS));
         byte[] storedBytes = gzip("[{\"householdMemberId\":\"m-1\"}]");
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(
@@ -570,7 +570,7 @@ class OfflineSyncPreSyncTest {
      * assembled live even when a pre-generated village slice exists.
      */
     @Test
-    void assemblesMemberAssessmentHistoryLiveForMemberScopedRequest() throws Exception {
+    void assemblesMemberAssessmentHistoryLiveForMemberScopedRequest() {
         AssessmentHistoryItemDTO item = new AssessmentHistoryItemDTO();
         item.setHouseholdMemberId("m-1");
         when(spiceServiceApiInterface.getMemberAssessmentHistory(anyString(), any(), any()))
@@ -589,7 +589,7 @@ class OfflineSyncPreSyncTest {
      * delta to merge - and stores it under its own key.
      */
     @Test
-    void rebuildsMemberAssessmentHistorySnapshotOnRefresh() throws Exception {
+    void rebuildsMemberAssessmentHistorySnapshotOnRefresh() {
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
                 .thenReturn(Optional.empty());
         givenDownstreamReturnsData("ep-1");
@@ -612,7 +612,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void lazyRebuildsWhenNoFileExists() throws Exception {
+    void lazyRebuildsWhenNoFileExists() {
         givenLazyStrategy();
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
                 .thenReturn(Optional.empty());
@@ -644,7 +644,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void lazyRebuildsWhenVillageScopeChanged() throws Exception {
+    void lazyRebuildsWhenVillageScopeChanged() {
         givenLazyStrategy();
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(2, ChronoUnit.HOURS)));
         existing.setVillageIdsHash("hash-of-999");
@@ -662,7 +662,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void lazyRebuildsWhenRebuildIntervalElapsed() throws Exception {
+    void lazyRebuildsWhenRebuildIntervalElapsed() {
         givenLazyStrategy();
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(2, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(Date.from(Instant.now().minus(8, ChronoUnit.DAYS)));
@@ -682,7 +682,7 @@ class OfflineSyncPreSyncTest {
      * be assembled live rather than served the stale-scope file.
      */
     @Test
-    void fallsBackToLiveAssemblyWhenPreGeneratedScopeChanged() throws Exception {
+    void fallsBackToLiveAssemblyWhenPreGeneratedScopeChanged() {
         PreSyncFile stale = storedFile(new Date());
         stale.setVillageIdsHash("hash-of-999");
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(USERNAME, COLLECTION))
@@ -703,7 +703,7 @@ class OfflineSyncPreSyncTest {
     // run. A non-transient (4xx) failure would fail identically on retry, so it fails fast.
 
     @Test
-    void retriesTransientDownstreamFailureThenSucceeds() throws Exception {
+    void retriesTransientDownstreamFailureThenSucceeds() {
         givenLazyStrategy();
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
                 .thenReturn(Optional.empty());
@@ -722,7 +722,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void failsAfterExhaustingTransientRetries() throws Exception {
+    void failsAfterExhaustingTransientRetries() {
         givenLazyStrategy();
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
                 .thenReturn(Optional.empty());
@@ -737,7 +737,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void doesNotRetryNonTransientDownstreamFailure() throws Exception {
+    void doesNotRetryNonTransientDownstreamFailure() {
         givenLazyStrategy();
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
                 .thenReturn(Optional.empty());

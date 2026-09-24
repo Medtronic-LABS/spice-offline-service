@@ -40,6 +40,8 @@ public class AssessmentDTO {
 
     private String villageId;
 
+    private String shasthyaShebikaId;
+
     private long updatedAt;
 
     private Long peerSupervisorId;

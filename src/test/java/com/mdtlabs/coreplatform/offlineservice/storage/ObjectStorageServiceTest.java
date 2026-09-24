@@ -105,7 +105,8 @@ class ObjectStorageServiceTest {
         Assertions.assertEquals(Files.size(tempDir.resolve(key)), loaded.getContentLength());
         loaded.getInputStream().close();
 
-        assertThrows(SpiceValidation.class, () -> service.upload("../outside.json", tempDir.resolve("x").toFile()));
+        File traversalTarget = tempDir.resolve("x").toFile();
+        assertThrows(SpiceValidation.class, () -> service.upload("../outside.json", traversalTarget));
         assertThrows(SpiceValidation.class, () -> service.get("missing.json.gz"));
     }
 }

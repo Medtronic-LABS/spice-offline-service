@@ -338,7 +338,7 @@ class OfflineSyncPreSyncTest {
      * written.
      */
     @Test
-    void hashesUnsafeUsernameIntoTheStorageKey() throws Exception {
+    void hashesUnsafeUsernameIntoTheStorageKey() {
         String unsafeUsername = "../../etc/passwd";
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(unsafeUsername), anyString())).thenReturn(Optional.empty());
         givenDownstreamReturnsData("ep-1");
@@ -404,7 +404,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void rebuildsWhenNoFileExistsYet() throws Exception {
+    void rebuildsWhenNoFileExistsYet() {
         when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString())).thenReturn(Optional.empty());
         givenDownstreamReturnsData("ep-1");
 
@@ -421,7 +421,7 @@ class OfflineSyncPreSyncTest {
      * computed against, and no sequence of deltas will ever remove them.
      */
     @Test
-    void rebuildsWhenVillageScopeChanged() throws Exception {
+    void rebuildsWhenVillageScopeChanged() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setVillageIdsHash("hash-of-999");
         existing.setLastFullRebuildAt(new Date());
@@ -433,7 +433,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void rebuildsWhenRoleChanged() throws Exception {
+    void rebuildsWhenRoleChanged() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setRoleName("ROLE_PROGRAM_ORGANIZER");
         existing.setLastFullRebuildAt(new Date());
@@ -444,7 +444,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void rebuildsWhenTheRebuildIntervalHasElapsed() throws Exception {
+    void rebuildsWhenTheRebuildIntervalHasElapsed() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(Date.from(Instant.now().minus(8, ChronoUnit.DAYS)));
         givenStoredRowForEachCollection(existing);
@@ -455,7 +455,7 @@ class OfflineSyncPreSyncTest {
     }
 
     @Test
-    void rebuildsWhenStoredPayloadCannotBeRead() throws Exception {
+    void rebuildsWhenStoredPayloadCannotBeRead() {
         PreSyncFile existing = storedFile(Date.from(Instant.now().minus(25, ChronoUnit.HOURS)));
         existing.setLastFullRebuildAt(new Date());
         givenStoredRowForEachCollection(existing);
@@ -685,7 +685,7 @@ class OfflineSyncPreSyncTest {
     void fallsBackToLiveAssemblyWhenPreGeneratedScopeChanged() throws Exception {
         PreSyncFile stale = storedFile(new Date());
         stale.setVillageIdsHash("hash-of-999");
-        when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), eq(COLLECTION)))
+        when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(USERNAME, COLLECTION))
                 .thenReturn(Optional.of(stale));
         when(helperService.isFileExistInS3(S3_KEY)).thenReturn(true);
         givenDownstreamReturnsData("ep-1");
@@ -779,7 +779,7 @@ class OfflineSyncPreSyncTest {
         return FeignException.errorStatus("PreSyncTest#assemble", response);
     }
 
-    private SyncResponsePayload fetchMemberAssessmentHistory(RequestDTO request) throws Exception {
+    private SyncResponsePayload fetchMemberAssessmentHistory(RequestDTO request) {
         givenLoggedInUser();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn("mob");
@@ -802,11 +802,11 @@ class OfflineSyncPreSyncTest {
         return file;
     }
 
-    private SyncResponsePayload whenFetchingFirstSync() throws Exception {
+    private SyncResponsePayload whenFetchingFirstSync() {
         return fetch(firstSyncRequest());
     }
 
-    private SyncResponsePayload fetch(RequestDTO request) throws Exception {
+    private SyncResponsePayload fetch(RequestDTO request) {
         givenLoggedInUser();
         try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
             mockedCommonUtil.when(CommonUtil::getClient).thenReturn("mob");
@@ -890,12 +890,16 @@ class OfflineSyncPreSyncTest {
         return preSyncFile;
     }
 
-    private void givenStoredPayloadReadable(String json) throws IOException {
+    private void givenStoredPayloadReadable(String json) {
         when(helperService.isFileExistInS3(anyString())).thenReturn(true);
         when(helperService.getFileFromS3(anyString())).thenAnswer(invocation -> {
-            byte[] storedBytes = gzip(json);
-            return new FileDTO(new ByteArrayInputStream(storedBytes), storedBytes.length,
-                    invocation.getArgument(0));
+            try {
+                byte[] storedBytes = gzip(json);
+                return new FileDTO(new ByteArrayInputStream(storedBytes), storedBytes.length,
+                        invocation.getArgument(0));
+            } catch (IOException e) {
+                throw new IllegalStateException(e);
+            }
         });
     }
 

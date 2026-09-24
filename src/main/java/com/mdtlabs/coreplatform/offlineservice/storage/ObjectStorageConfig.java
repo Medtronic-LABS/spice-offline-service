@@ -21,21 +21,21 @@ public class ObjectStorageConfig {
     @ConditionalOnProperty(name = "app.storage.provider", havingValue = Constants.STORAGE_PROVIDER_S3,
             matchIfMissing = true)
     public ObjectStorageService s3ObjectStorageService(AmazonS3 amazonS3) {
-        Logger.logInfo("Offline object storage provider=" + Constants.STORAGE_PROVIDER_S3);
+        Logger.logInfo(Constants.OFFLINE_OBJECT_STORAGE_PROVIDER + Constants.STORAGE_PROVIDER_S3);
         return new S3ObjectStorageService(amazonS3);
     }
 
     @Bean
     @ConditionalOnProperty(name = "app.storage.provider", havingValue = Constants.STORAGE_PROVIDER_GCS)
     public ObjectStorageService gcsObjectStorageService(Storage storage) {
-        Logger.logInfo("Offline object storage provider=" + Constants.STORAGE_PROVIDER_GCS);
+        Logger.logInfo(Constants.OFFLINE_OBJECT_STORAGE_PROVIDER + Constants.STORAGE_PROVIDER_GCS);
         return new GcsObjectStorageService(storage);
     }
 
     @Bean
     @ConditionalOnProperty(name = "app.storage.provider", havingValue = Constants.STORAGE_PROVIDER_LOCAL)
     public ObjectStorageService localObjectStorageService() {
-        Logger.logInfo("Offline object storage provider=" + Constants.STORAGE_PROVIDER_LOCAL);
+        Logger.logInfo(Constants.OFFLINE_OBJECT_STORAGE_PROVIDER + Constants.STORAGE_PROVIDER_LOCAL);
         return new LocalObjectStorageService();
     }
 }

@@ -10,6 +10,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Date;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -2115,107 +2116,129 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private OfflineSyncResponseDTO assembleSyncResponse(RequestDTO request, String authToken, String client)
             throws ExecutionException, InterruptedException {
-        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
                 && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
-            ExecutorService pool = Executors.newFixedThreadPool(Constants.INT_SIX);
+            return assembleNonCommunitySyncResponse(request, authToken, client);
+        }
+        return assembleCommunitySyncResponse(request, authToken, client);
+    }
+
+    private OfflineSyncResponseDTO assembleNonCommunitySyncResponse(RequestDTO request, String authToken,
+                                                                    String client)
+            throws ExecutionException, InterruptedException {
+        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
+        try (ExecutorService pool = Executors.newFixedThreadPool(Constants.INT_SIX)) {
             Executor executor = spiceUserPropagatingExecutor(pool);
-            try {
-                PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
-                patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
-                patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
-                patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
-                patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
-                CompletableFuture<List<PatientDetailsDTO>> patients = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> spiceServiceApiInterface.listPatientDetails(authToken, client, request)), executor);
-                CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO)),
-                        executor);
-                CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO)),
-                        executor);
-                CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO)),
-                        executor);
-                CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO)),
-                        executor);
-                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> getFollowUpCriteriaCached(authToken, client, request)), executor);
-                CompletableFuture<Void> allOf = CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps,
-                        lostToFollowUps, medicalReviewFollowUps, followUpCriteria);
-                allOf.thenRun(() -> {
-                    try {
-                        List<FollowUpDTO> followUps = new ArrayList<>();
-                        followUps.addAll(screeningFollowUps.get());
-                        followUps.addAll(assessmentFollowUps.get());
-                        followUps.addAll(lostToFollowUps.get());
-                        followUps.addAll(medicalReviewFollowUps.get());
-                        offlineSyncResponse.setFollowUps(followUps);
-                        offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
-                        offlineSyncResponse.setPatientDetails(patients.get());
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new ServicesException(1006, e.getMessage());
-                    } catch (ExecutionException e) {
-                        throw new ServicesException(1006, e.getMessage());
-                    }
-                }).get();
-            } finally {
-                pool.shutdown();
-            }
-        } else {
-            boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
-            boolean skipFollowUps = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
-            ExecutorService pool = Executors.newFixedThreadPool(Constants.TEN);
-            Executor executor = spiceUserPropagatingExecutor(pool);
-            try {
-                CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
-                        skipVillageScopedData,
-                        () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
-                        executor);
-                CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
-                        withInternalAssertion(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request)), executor);
-                CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
-                        skipVillageScopedData,
-                        () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
-                        executor);
-                CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
-                        skipFollowUps,
-                        () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
-                        executor);
-                CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(withInternalAssertion(() -> getFollowUpCriteriaCached(authToken,
-                        client, request)), executor);
-                CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
-                if (Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData) {
-                    ancResults = CompletableFuture.supplyAsync(withInternalAssertion(() -> cqlApiInterface.getAncResultByVillages(authToken,
-                            client, request)), executor);
-                }
-                CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps,
-                        followUpCriteria, ancResults);
-                CompletableFuture<List<AncResultDTO>> finalAncResults = ancResults;
-                allOf.thenRun(() -> {
-                    try {
-                        offlineSyncResponse.setHouseholds(households.get());
-                        offlineSyncResponse.setMembers(members.get());
-                        offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
-                        offlineSyncResponse.setFollowUps(followUps.get());
-                        offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
-                        if (Boolean.TRUE.equals(isSmartAnc)) {
-                            offlineSyncResponse.setAncResults(finalAncResults.get());
-                        }
-                    } catch (InterruptedException e) {
-                        Thread.currentThread().interrupt();
-                        throw new ServicesException(1006, e.getMessage());
-                    } catch (ExecutionException e) {
-                        throw new ServicesException(1006, e.getMessage());
-                    }
-                }).get();
-            } finally {
-                pool.shutdown();
-            }
+            PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
+            patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
+            patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
+            patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
+            patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
+            CompletableFuture<List<PatientDetailsDTO>> patients = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> spiceServiceApiInterface.listPatientDetails(authToken, client, request)), executor);
+            CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO)),
+                    executor);
+            CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO)),
+                    executor);
+            CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO)),
+                    executor);
+            CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO)),
+                    executor);
+            CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> getFollowUpCriteriaCached(authToken, client, request)), executor);
+            CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps, lostToFollowUps, medicalReviewFollowUps,
+                    followUpCriteria).thenRun(() -> applyNonCommunityFutures(offlineSyncResponse, patients,
+                    screeningFollowUps, assessmentFollowUps, lostToFollowUps, medicalReviewFollowUps,
+                    followUpCriteria)).get();
         }
         return offlineSyncResponse;
+    }
+
+    private void applyNonCommunityFutures(OfflineSyncResponseDTO offlineSyncResponse,
+                                          CompletableFuture<List<PatientDetailsDTO>> patients,
+                                          CompletableFuture<List<FollowUpDTO>> screeningFollowUps,
+                                          CompletableFuture<List<FollowUpDTO>> assessmentFollowUps,
+                                          CompletableFuture<List<FollowUpDTO>> lostToFollowUps,
+                                          CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps,
+                                          CompletableFuture<FollowUpCriteria> followUpCriteria) {
+        try {
+            List<FollowUpDTO> followUps = new ArrayList<>();
+            followUps.addAll(screeningFollowUps.get());
+            followUps.addAll(assessmentFollowUps.get());
+            followUps.addAll(lostToFollowUps.get());
+            followUps.addAll(medicalReviewFollowUps.get());
+            offlineSyncResponse.setFollowUps(followUps);
+            offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+            offlineSyncResponse.setPatientDetails(patients.get());
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ServicesException(1006, e.getMessage());
+        } catch (ExecutionException e) {
+            throw new ServicesException(1006, e.getMessage());
+        }
+    }
+
+    private OfflineSyncResponseDTO assembleCommunitySyncResponse(RequestDTO request, String authToken, String client)
+            throws ExecutionException, InterruptedException {
+        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
+        boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
+        boolean skipFollowUps = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
+        try (ExecutorService pool = Executors.newFixedThreadPool(Constants.TEN)) {
+            Executor executor = spiceUserPropagatingExecutor(pool);
+            CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
+                    skipVillageScopedData,
+                    () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
+                    executor);
+            CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
+                    withInternalAssertion(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request)), executor);
+            CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
+                    skipVillageScopedData,
+                    () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
+                    executor);
+            CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
+                    skipFollowUps,
+                    () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
+                    executor);
+            CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(withInternalAssertion(() -> getFollowUpCriteriaCached(authToken,
+                    client, request)), executor);
+            CompletableFuture<List<AncResultDTO>> ancResults = Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData
+                    ? CompletableFuture.supplyAsync(withInternalAssertion(() -> cqlApiInterface.getAncResultByVillages(authToken,
+                    client, request)), executor)
+                    : CompletableFuture.completedFuture(null);
+            CompletableFuture.allOf(households, members, pregnancyInfos, followUps, followUpCriteria, ancResults)
+                    .thenRun(() -> applyCommunityFutures(offlineSyncResponse, households, members, pregnancyInfos,
+                            followUps, followUpCriteria, ancResults))
+                    .get();
+        }
+        return offlineSyncResponse;
+    }
+
+    private void applyCommunityFutures(OfflineSyncResponseDTO offlineSyncResponse,
+                                       CompletableFuture<List<HouseholdDTO>> households,
+                                       CompletableFuture<List<HouseholdMemberDTO>> members,
+                                       CompletableFuture<List<PregnancyInfo>> pregnancyInfos,
+                                       CompletableFuture<List<FollowUpDTO>> followUps,
+                                       CompletableFuture<FollowUpCriteria> followUpCriteria,
+                                       CompletableFuture<List<AncResultDTO>> ancResults) {
+        try {
+            offlineSyncResponse.setHouseholds(households.get());
+            offlineSyncResponse.setMembers(members.get());
+            offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
+            offlineSyncResponse.setFollowUps(followUps.get());
+            offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
+            if (Boolean.TRUE.equals(isSmartAnc)) {
+                offlineSyncResponse.setAncResults(ancResults.get());
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ServicesException(1006, e.getMessage());
+        } catch (ExecutionException e) {
+            throw new ServicesException(1006, e.getMessage());
+        }
     }
 
     /**
@@ -2264,7 +2287,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 // next scheduled run rebuilds the file for the new scope.
                 Logger.logInfo(StringUtil.concatString(
                         "Pre-generated slice scope changed, using live assembly user=", syncUsername,
-                        " collection=", collection.name()));
+                        Constants.LOG_COLLECTION, collection.name()));
                 return Optional.empty();
             }
             FileDTO file = helperService.getFileFromS3(preSyncFile.getCloudBucketKey());
@@ -2277,7 +2300,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString(
                     "Falling back to live assembly, pre-generated slice unusable user=", syncUsername,
-                    " collection=", collection.name(), " reason=", e.getMessage()));
+                    Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON, e.getMessage()));
             return Optional.empty();
         }
     }
@@ -2323,11 +2346,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             try {
                 SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, generatedAt, true);
                 Logger.logInfo(StringUtil.concatString("Pre-sync slice stored (request-path) user=", syncUsername,
-                        " collection=", collection.name(), " rawBytes=", String.valueOf(bytes.rawBytes()),
+                        Constants.LOG_COLLECTION, collection.name(), " rawBytes=", String.valueOf(bytes.rawBytes()),
                         " gzBytes=", String.valueOf(bytes.gzBytes())));
             } catch (Exception e) {
                 Logger.logError(StringUtil.concatString("Could not store pre-generated slice user=",
-                        syncUsername, " collection=", collection.name(), " reason=", e.getMessage()));
+                        syncUsername, Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON, e.getMessage()));
             }
         });
     }
@@ -2369,7 +2392,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         for (PreSyncCollection collection : collections) {
             (collection.supportsIncrementalMerge() ? mergeable : snapshot).add(collection);
         }
-        Map<PreSyncCollection, PreSyncOutcome> byCollection = new HashMap<>();
+        Map<PreSyncCollection, PreSyncOutcome> byCollection = new EnumMap<>(PreSyncCollection.class);
         byCollection.putAll(assembleSliceGroup(mergeable, candidate));
         byCollection.putAll(assembleSliceGroup(snapshot, candidate));
         List<PreSyncOutcome> ordered = new ArrayList<>(collections.length);
@@ -2384,21 +2407,19 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private Map<PreSyncCollection, PreSyncOutcome> assembleSliceGroup(List<PreSyncCollection> group,
                                                                       PreSyncCandidate candidate) {
-        Map<PreSyncCollection, PreSyncOutcome> outcomes = new HashMap<>();
+        Map<PreSyncCollection, PreSyncOutcome> outcomes = new EnumMap<>(PreSyncCollection.class);
         if (group.isEmpty()) {
             return outcomes;
         }
-        int poolSize = Math.max(Constants.ONE, Math.min(sliceConcurrency, group.size()));
-        ExecutorService sliceExecutor = Executors.newFixedThreadPool(poolSize);
-        try {
-            Map<PreSyncCollection, CompletableFuture<PreSyncOutcome>> futures = new HashMap<>();
+        int poolSize = Math.clamp(sliceConcurrency, Constants.ONE, group.size());
+        try (ExecutorService sliceExecutor = Executors.newFixedThreadPool(poolSize)) {
+            Map<PreSyncCollection, CompletableFuture<PreSyncOutcome>> futures =
+                    new EnumMap<>(PreSyncCollection.class);
             for (PreSyncCollection collection : group) {
                 futures.put(collection, CompletableFuture.supplyAsync(
                         () -> refreshSlice(collection, candidate), sliceExecutor));
             }
             futures.forEach((collection, future) -> outcomes.put(collection, joinSliceOutcome(future)));
-        } finally {
-            sliceExecutor.shutdown();
         }
         return outcomes;
     }
@@ -2445,6 +2466,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (isWithinFreshnessWindow(existing)) {
             return logSliceOutcome(collection, candidate, PreSyncOutcome.SKIPPED_FRESH, startNanos, null);
         }
+        return refreshMergeableSliceProactively(collection, candidate, existing, startNanos);
+    }
+
+    /**
+     * Proactive refresh of a mergeable slice: merge a delta onto the stored snapshot when possible,
+     * otherwise rebuild in full.
+     */
+    private PreSyncOutcome refreshMergeableSliceProactively(PreSyncCollection collection,
+                                                            PreSyncCandidate candidate,
+                                                            PreSyncFile existing, long startNanos) {
         try {
             boolean fullRebuild = requiresFullRebuild(existing, candidate);
             OfflineSyncResponseDTO storedPayload = fullRebuild ? null : readStoredPayload(existing);
@@ -2475,13 +2506,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             return logSliceOutcome(collection, candidate,
                     fullRebuild ? PreSyncOutcome.REBUILT : PreSyncOutcome.MERGED, startNanos, bytes);
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Pre-sync generation failed user=",
-                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
-            recordPreSyncFailure(collection, candidate, e);
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+            return failSliceRefresh(collection, candidate, e, startNanos);
         }
     }
 
@@ -2507,14 +2532,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, payload.getLastSyncTime(), true);
             return logSliceOutcome(collection, candidate, PreSyncOutcome.REBUILT, startNanos, bytes);
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Pre-sync generation failed user=",
-                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
-            recordPreSyncFailure(collection, candidate, e);
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+            return failSliceRefresh(collection, candidate, e, startNanos);
         }
+    }
+
+    private PreSyncOutcome failSliceRefresh(PreSyncCollection collection, PreSyncCandidate candidate,
+                                            Exception e, long startNanos) {
+        Logger.logError(StringUtil.concatString(Constants.PRE_SYNC_GENERATION_FAILED_USER,
+                candidate.username(), Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON,
+                e.getMessage()));
+        recordPreSyncFailure(collection, candidate, e);
+        if (e instanceof InterruptedException) {
+            Thread.currentThread().interrupt();
+        }
+        return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
     }
 
     /**
@@ -2552,9 +2583,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 long backoffMs = preSyncSliceRetryBackoffMs * (1L << (attempt - 1));
                 Logger.logWarn(StringUtil.concatString(
                         "Pre-sync transient failure, retrying user=", candidate.username(),
-                        " collection=", collection.name(), " attempt=", String.valueOf(attempt),
+                        Constants.LOG_COLLECTION, collection.name(), " attempt=", String.valueOf(attempt),
                         "/", String.valueOf(maxAttempts), " backoffMs=", String.valueOf(backoffMs),
-                        " reason=", e.getMessage()));
+                        Constants.LOG_REASON, e.getMessage()));
                 Thread.sleep(backoffMs);
             }
         }
@@ -2611,7 +2642,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                                            PreSyncOutcome outcome, long startNanos, SliceBytes bytes) {
         long durationMs = (System.nanoTime() - startNanos) / 1_000_000L;
         StringBuilder line = new StringBuilder(StringUtil.concatString(
-                "Pre-sync slice user=", candidate.username(), " collection=", collection.name(),
+                "Pre-sync slice user=", candidate.username(), Constants.LOG_COLLECTION, collection.name(),
                 " outcome=", outcome.name(), " durationMs=", String.valueOf(durationMs)));
         if (Objects.nonNull(bytes)) {
             line.append(" rawBytes=").append(bytes.rawBytes()).append(" gzBytes=").append(bytes.gzBytes());
@@ -2654,13 +2685,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             SliceBytes bytes = storePreSyncPayload(collection, candidate, payload, currentSyncTime, true);
             return logSliceOutcome(collection, candidate, PreSyncOutcome.REBUILT, startNanos, bytes);
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Pre-sync generation failed user=",
-                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
-            recordPreSyncFailure(collection, candidate, e);
-            if (e instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+            return failSliceRefresh(collection, candidate, e, startNanos);
         }
     }
 
@@ -2720,6 +2745,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         : spiceServiceApiInterface.getFollowUpListV2(authToken, client, request));
                 response.setFollowUpCriteria(getFollowUpCriteriaCached(authToken, client, request));
             }
+            case MEMBER_ASSESSMENT_HISTORY -> throw new IllegalArgumentException(StringUtil.concatString(
+                    "Not a mergeable collection: ", collection.name()));
         }
         return response;
     }
@@ -2807,7 +2834,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString("Rebuilding slice, stored payload unreadable key=",
-                    existing.getCloudBucketKey(), " reason=", e.getMessage()));
+                    existing.getCloudBucketKey(), Constants.LOG_REASON, e.getMessage()));
             return null;
         }
     }
@@ -2959,7 +2986,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             preSyncFileRepository.save(preSyncFile);
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString("Could not record pre-sync failure user=",
-                    candidate.username(), " collection=", collection.name(), " reason=", e.getMessage()));
+                    candidate.username(), Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON, e.getMessage()));
         }
     }
 

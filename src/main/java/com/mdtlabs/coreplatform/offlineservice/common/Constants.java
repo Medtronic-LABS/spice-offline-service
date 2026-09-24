@@ -127,6 +127,15 @@ public class Constants {
     public static final String REFERRAL_FACILITY_TYPE = "referralFacilityType";
     public static final String REFERRED_SITE_ID = "referredSiteId";
 
+    /** Log fragment used when appending a pre-sync collection name. */
+    public static final String LOG_COLLECTION = " collection=";
+    /** Log fragment used when appending a failure reason. */
+    public static final String LOG_REASON = " reason=";
+    /** Log prefix for a failed pre-sync slice generation. */
+    public static final String PRE_SYNC_GENERATION_FAILED_USER = "Pre-sync generation failed user=";
+    /** Log prefix when selecting the offline object-storage backend. */
+    public static final String OFFLINE_OBJECT_STORAGE_PROVIDER = "Offline object storage provider=";
+
     private Constants() {
 
     }

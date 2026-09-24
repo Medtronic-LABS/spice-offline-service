@@ -932,17 +932,25 @@ class OfflineSyncPreSyncTest {
         return pregnancyInfo;
     }
 
-    private byte[] gzip(String content) throws IOException {
-        ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
-        try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(outputStream)) {
-            gzipOutputStream.write(content.getBytes(StandardCharsets.UTF_8));
+    private byte[] gzip(String content) {
+        try {
+            ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
+            try (GZIPOutputStream gzipOutputStream = new GZIPOutputStream(outputStream)) {
+                gzipOutputStream.write(content.getBytes(StandardCharsets.UTF_8));
+            }
+            return outputStream.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
         }
-        return outputStream.toByteArray();
     }
 
-    private void assertArrayEqualsStream(byte[] expected, InputStream actual) throws IOException {
-        assertEquals(new String(expected, StandardCharsets.ISO_8859_1),
-                new String(actual.readAllBytes(), StandardCharsets.ISO_8859_1));
+    private void assertArrayEqualsStream(byte[] expected, InputStream actual) {
+        try {
+            assertEquals(new String(expected, StandardCharsets.ISO_8859_1),
+                    new String(actual.readAllBytes(), StandardCharsets.ISO_8859_1));
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
 }

@@ -229,7 +229,7 @@ Two independent switches. Ship with **both off** until object storage is validat
 | `PRE_SYNC_SLICE_RETRY_BACKOFF_MS` | `2000` | base backoff between retries; doubles each attempt (2s, 4s, …) |
 | `OFFLINE_STORAGE_PROVIDER` | `s3` | `s3` (AWS), `gcs` (GCP / GKE via ADC), or `local` (filesystem) |
 | `OFFLINE_STORAGE_LOCAL_PATH` | `/log/s3-local` | base path for the `local` provider only (ignored for `s3` / `gcs`) |
-| `S3_BUCKET_NAME` | — | bucket name for both `s3` and `gcs` providers |
+| `BUCKET_NAME` | — | bucket name for both `s3` and `gcs` providers (same as spice-service; `S3_BUCKET_NAME` is a fallback) |
 | `PRE_SYNC_BUCKET_FOLDER` | `pre-sync/` | key prefix |
 | `SHEDLOCK_OUTBOUND_START` / `_STOP` | — | lock durations; previously unused keys, now consumed |
 
@@ -272,7 +272,7 @@ Hardening follow-ups for first-tile file-based sync so production can ship safel
 **2. GCS object storage (`OFFLINE_STORAGE_PROVIDER=gcs`)**
 - Mirror spice-service pattern: conditional `GcsConfig` (ADC / `GOOGLE_APPLICATION_CREDENTIALS`), `HelperService` branches for upload/get/exists.
 - `AwsS3Config` only loads for `s3` (default); skipped for `gcs` / `local`.
-- Bucket still configured via `S3_BUCKET_NAME`. `OFFLINE_STORAGE_LOCAL_PATH` is local-only.
+- Bucket configured via `BUCKET_NAME` (preferred) or `S3_BUCKET_NAME` (fallback). `OFFLINE_STORAGE_LOCAL_PATH` is local-only.
 
 **3. Cloud-neutral constant**
 - `FieldConstants.S3_KEY` → `CLOUD_BUCKET_KEY` (value remains `s3_key` for DB compatibility).

@@ -172,7 +172,8 @@ cloud:
         responseQueue: ${SQS_RESPONSE_QUEUE_NAME}
     s3:
       bucket:
-        name: ${S3_BUCKET_NAME}
+        # Prefer BUCKET_NAME (same as spice-service / GCP configmaps). S3_BUCKET_NAME kept as fallback.
+        name: ${BUCKET_NAME:${S3_BUCKET_NAME:}}
         consent-form-folder: ${CONSENT_FORM_BUCKET_FOLDER}
         pre-sync-folder: ${PRE_SYNC_BUCKET_FOLDER:pre-sync/}
     environment: ${AWS_ENVIRONMENT}

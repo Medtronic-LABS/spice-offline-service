@@ -81,7 +81,7 @@ The service requires the following environment variables:
 - AWS_SECRET_KEY
 - AWS_REGION
 - AWS_ENVIRONMENT
-- S3_BUCKET_NAME
+- BUCKET_NAME (preferred; S3_BUCKET_NAME still works as fallback)
 - CONSENT_FORM_BUCKET_FOLDER
 - SQS_REQUEST_QUEUE_URL
 - SQS_RESPONSE_QUEUE_URL

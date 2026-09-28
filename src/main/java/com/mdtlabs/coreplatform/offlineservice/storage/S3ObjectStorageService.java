@@ -4,7 +4,6 @@ import java.io.File;
 
 import com.amazonaws.services.s3.AmazonS3;
 import com.amazonaws.services.s3.model.S3Object;
-import org.springframework.beans.factory.annotation.Value;
 
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
@@ -12,21 +11,24 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 
 /**
  * AWS S3-backed {@link ObjectStorageService}.
+ * <p>
+ * Bucket name is constructor-injected: field {@code @Value} is not applied to instances
+ * created with {@code new} inside {@code @Bean} methods.
  */
 public class S3ObjectStorageService implements ObjectStorageService {
 
-    @Value("${cloud.aws.s3.bucket.name}")
-    private String bucketName;
-
+    private final String bucketName;
     private final AmazonS3 s3Client;
 
-    public S3ObjectStorageService(AmazonS3 s3Client) {
+    public S3ObjectStorageService(AmazonS3 s3Client, String bucketName) {
         this.s3Client = s3Client;
+        this.bucketName = bucketName;
     }
 
     @Override
     public void upload(String objectKey, File file) {
-        Logger.logInfo(StringUtil.concatString("Upload response file to S3: ", objectKey));
+        Logger.logInfo(StringUtil.concatString("Upload response file to S3: ", objectKey,
+                " bucket=", bucketName));
         s3Client.putObject(bucketName, objectKey, file);
     }
 

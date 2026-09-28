@@ -17,25 +17,27 @@ import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
-import org.springframework.beans.factory.annotation.Value;
 
 /**
  * Google Cloud Storage-backed {@link ObjectStorageService}.
+ * <p>
+ * Bucket name is constructor-injected: field {@code @Value} is not applied to instances
+ * created with {@code new} inside {@code @Bean} methods.
  */
 public class GcsObjectStorageService implements ObjectStorageService {
 
-    @Value("${cloud.aws.s3.bucket.name}")
-    private String bucketName;
-
+    private final String bucketName;
     private final Storage storage;
 
-    public GcsObjectStorageService(Storage storage) {
+    public GcsObjectStorageService(Storage storage, String bucketName) {
         this.storage = storage;
+        this.bucketName = bucketName;
     }
 
     @Override
     public void upload(String objectKey, File file) {
-        Logger.logInfo(StringUtil.concatString("Upload response file to GCS: ", objectKey));
+        Logger.logInfo(StringUtil.concatString("Upload response file to GCS: ", objectKey,
+                " bucket=", Objects.toString(bucketName, "<null>")));
         requireBucket();
         try {
             BlobId blobId = BlobId.of(bucketName, objectKey);
@@ -77,6 +79,9 @@ public class GcsObjectStorageService implements ObjectStorageService {
 
     private void requireBucket() {
         if (Objects.isNull(bucketName) || bucketName.isBlank()) {
+            Logger.logError(StringUtil.concatString(
+                    "Object storage bucket is not configured for ", Constants.STORAGE_PROVIDER_GCS,
+                    " (set BUCKET_NAME or S3_BUCKET_NAME)"));
             throw new SpiceValidation(1008, "Object storage bucket is not configured for "
                     + Constants.STORAGE_PROVIDER_GCS);
         }

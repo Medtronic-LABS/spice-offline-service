@@ -1186,6 +1186,43 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         return activeNonJobUserContext().isPresent() ? CommonUtil.getAuthToken() : getAccessToken();
     }
 
+    private static final String UNKNOWN_REQUEST_DETAIL = "unknown";
+
+    /**
+     * UHIS-2324: derives a non-blank, diagnosable error message for a request-queue processing
+     * failure. {@link FeignException.FeignClientException#contentUTF8()} legitimately returns an
+     * empty string (not null) for a 4xx response with no body (e.g. an auth rejection) -
+     * persisting/logging that empty string verbatim previously left zero diagnostic info. This
+     * layers fallbacks so the result always carries at least the HTTP status and target URL:
+     * raw body (if non-blank) -&gt; {@code e.getMessage()} (Feign's default {@code ErrorDecoder},
+     * the only one in use here, already embeds status/method/url in this even for an empty body)
+     * -&gt; a manually-synthesized status/method/url string, guarding
+     * {@link FeignException#hasRequest()} to avoid an NPE for an exception built without a
+     * request. Deliberately scoped to {@code FeignClientException} (4xx) only - a 5xx
+     * {@code FeignServerException}'s already-useful {@code getMessage()} keeps flowing through
+     * the generic branch below, unchanged from current behavior.
+     */
+    private static String buildErrorMessage(Exception e) {
+        if (!(e instanceof FeignException.FeignClientException feignClientException)) {
+            return StringUtils.defaultIfBlank(e.getMessage(), e.toString());
+        }
+        String body = feignClientException.contentUTF8();
+        if (StringUtils.isNotBlank(body)) {
+            return body;
+        }
+        if (StringUtils.isNotBlank(feignClientException.getMessage())) {
+            return feignClientException.getMessage();
+        }
+        String method = feignClientException.hasRequest()
+                ? String.valueOf(feignClientException.request().httpMethod())
+                : UNKNOWN_REQUEST_DETAIL;
+        String url = feignClientException.hasRequest()
+                ? feignClientException.request().url()
+                : UNKNOWN_REQUEST_DETAIL;
+        return StringUtil.concatString("[", String.valueOf(feignClientException.status()), "] ", method, " ", url,
+                " - empty response body");
+    }
+
     /**
      * {@inheritDoc}
      */
@@ -1211,9 +1248,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         " finalStatus=", String.valueOf(offlineSync.getStatus()), " instance=", instanceId));
             }
         } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException feignException ?
-                    feignException.contentUTF8() : e.getMessage();
-            Logger.logError("Error while processing request queue", errorMessage);
+            String errorMessage = buildErrorMessage(e);
+            Logger.logError(StringUtil.concatString("Error while processing request queue - ", errorMessage), e);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
                 offlineSync.setStatus(Constants.FAILED);
@@ -1677,9 +1713,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 processAssessmentData(data, offlineSync);
             }
         } catch (Exception e) {
-            String errorMessage = e instanceof FeignException.FeignClientException feignException ?
-                    feignException.contentUTF8() : e.getMessage();
-            Logger.logError(StringUtil.concatString("Error while processing request ", type), errorMessage);
+            String errorMessage = buildErrorMessage(e);
+            Logger.logError(StringUtil.concatString("Error while processing request ", type, " - ", errorMessage), e);
             offlineSync.setErrorMessage(errorMessage);
             if (Constants.THREE <= offlineSync.getRetryAttempts()) {
                 offlineSync.setStatus(Constants.FAILED);

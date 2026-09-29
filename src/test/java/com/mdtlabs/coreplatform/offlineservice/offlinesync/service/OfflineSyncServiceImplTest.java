@@ -60,6 +60,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import feign.FeignException;
+import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -1074,6 +1075,131 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         verify(offlineSyncRepository, atLeastOnce()).save(any());
     }
 
+    /**
+     * UHIS-2324: builds a real {@link FeignException.FeignClientException} the same way Feign's
+     * default {@code ErrorDecoder} would (via {@link FeignException#errorStatus}), so tests exercise
+     * the actual message/body Feign produces rather than a bare Mockito stub of the exception class.
+     */
+    private FeignException buildFeignClientException(int status, String url, String body) {
+        feign.Request request = feign.Request.create(feign.Request.HttpMethod.POST, url, Collections.emptyMap(),
+                feign.Request.Body.empty(), null);
+        feign.Response.Builder responseBuilder = feign.Response.builder()
+                .status(status)
+                .reason("error")
+                .headers(Collections.emptyMap())
+                .request(request);
+        feign.Response response = (body == null ? responseBuilder.body(new byte[0]) : responseBuilder.body(body, java.nio.charset.StandardCharsets.UTF_8))
+                .build();
+        return FeignException.errorStatus("SpiceServiceApiInterface#createHouseHold(String,String,HouseholdDTO)", response);
+    }
+
+    @Test
+    void processRequestQueue_feignClientException_emptyBody_errorMessageHasStatusAndUrl() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        FeignException emptyBodyException = buildFeignClientException(401, "http://auth-service:8089/authenticate", null);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(emptyBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertTrue(StringUtils.isNotBlank(offlineSync.getErrorMessage()));
+        assertTrue(offlineSync.getErrorMessage().contains("401"));
+        assertTrue(offlineSync.getErrorMessage().contains("http://auth-service:8089/authenticate"));
+    }
+
+    @Test
+    void processRequestQueue_feignClientException_withBody_errorMessageIsRawBody() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        String responseBody = "{\"message\":\"Token expired\"}";
+        FeignException withBodyException = buildFeignClientException(409, "http://spice-service/household", responseBody);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(withBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertEquals(responseBody, offlineSync.getErrorMessage());
+    }
+
+    @Test
+    void processRequestQueue_nonFeignException_nullMessage_errorMessageFallsBackToToString() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO))
+                .thenThrow(new IllegalStateException());
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertTrue(StringUtils.isNotBlank(offlineSync.getErrorMessage()));
+        assertTrue(offlineSync.getErrorMessage().contains("IllegalStateException"));
+    }
+
+    @Test
+    void processRequestQueue_feignClientException_logsThrowableForApm() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        FeignException emptyBodyException = buildFeignClientException(401, "http://auth-service:8089/authenticate", null);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(emptyBodyException);
+
+        //then
+        try (MockedStatic<com.mdtlabs.coreplatform.commonservice.common.logger.Logger> logger =
+                     mockStatic(com.mdtlabs.coreplatform.commonservice.common.logger.Logger.class)) {
+            offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+            logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger.logError(anyString(), eq(emptyBodyException)));
+        }
+    }
+
     @Test
     void processHouseholdCreateWithAssessmentData() throws JsonProcessingException {
         //given
@@ -1635,6 +1761,48 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         offlineSyncService.processRequestQueue(serializedAssessmentData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
         verify(producerService, never()).sendMessage(any(), any(), any(), any());
+    }
+
+    /**
+     * UHIS-2324: proves the fix was applied uniformly to the sibling catch block in
+     * {@code processMemberAssessmentFollowup} (Site B), not just the top-level
+     * {@code processRequestQueue} catch block (Site A) covered by the tests above.
+     * {@code processMemberAssessmentFollowup} is only reachable from {@code processRequestQueue}
+     * via {@code processMultipleAssessments}/{@code processMultipleFollowUps} (themselves driven by
+     * a {@code MemberAssessmentFollowupMapDTO} payload) - offline_sync rows of type
+     * {@code Constants.ASSESSMENT} are never dispatched by {@code processRequestData}'s switch, so
+     * this invokes the private method directly via reflection, mirroring the existing
+     * {@code processAssessmentData}/{@code processFollowUpData} direct-invocation tests elsewhere in
+     * this file. Retry attempts are pre-set to the max so the failure resolves on the first
+     * attempt, skipping the {@code Thread.sleep}/recursive-retry path for a fast, deterministic test.
+     */
+    @Test
+    void processMemberAssessmentFollowup_assessmentType_feignClientExceptionEmptyBody_errorMessageHasStatusAndUrl() throws JsonProcessingException {
+        //given
+        AssessmentDTO assessment = TestDataProvider.getAssessmentData();
+        String serializedAssessmentData = TestDataProvider.serializeData(assessment);
+        Map<String, Object> assessmentObj = TestDataProvider.convertToHashMap(assessment);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, assessmentObj, null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        offlineSync.setRetryAttempts(TestConstants.THREE);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        FeignException emptyBodyException = buildFeignClientException(404, "http://spice-service/assessment", null);
+
+        //when
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
+        when(spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment)).thenThrow(emptyBodyException);
+
+        //then
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processMemberAssessmentFollowup",
+                serializedAssessmentData, Constants.ASSESSMENT, offlineSync);
+        assertTrue(StringUtils.isNotBlank(offlineSync.getErrorMessage()));
+        assertTrue(offlineSync.getErrorMessage().contains("404"));
+        assertTrue(offlineSync.getErrorMessage().contains("http://spice-service/assessment"));
+        assertEquals(Constants.FAILED, offlineSync.getStatus());
+        verify(offlineSyncRepository, atLeastOnce()).save(any());
     }
 
     @Test

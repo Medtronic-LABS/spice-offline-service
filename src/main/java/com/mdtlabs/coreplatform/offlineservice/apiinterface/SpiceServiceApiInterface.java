@@ -123,8 +123,12 @@ public interface SpiceServiceApiInterface {
                                                @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
-     * V2 variant of {@link #getHouseholdList}, used only by
-     * {@code OfflineSyncServiceImpl.fetchSyncedHouseholds}.
+     * V2 variant of {@link #getHouseholdList}: fhir-mapper walks every FHIR page internally and
+     * returns the complete result in one response, instead of spice-service looping one
+     * cross-service call per page. Used by both {@code OfflineSyncServiceImpl.fetchSyncedHouseholds}
+     * and {@code fetchSyncedData} - the latter switched from {@link #getHouseholdList} because the
+     * per-page loop let a single slow/contended HAPI search compound across every page, exceeding
+     * the downstream fan-out's retry budget under load (UHIS-2039).
      *
      * @param token      auth token
      * @param client     auth client
@@ -152,8 +156,12 @@ public interface SpiceServiceApiInterface {
                                                            @RequestBody RequestDTO requestDTO) throws FeignException;
 
     /**
-     * V2 variant of {@link #getHouseholdMemberList}, used only by
-     * {@code OfflineSyncServiceImpl.fetchSyncedMembers}.
+     * V2 variant of {@link #getHouseholdMemberList}: fhir-mapper walks every FHIR page internally
+     * and returns the complete result in one response, instead of spice-service looping one
+     * cross-service call per page. Used by both {@code OfflineSyncServiceImpl.fetchSyncedMembers}
+     * and {@code fetchSyncedData} - the latter switched from {@link #getHouseholdMemberList} because
+     * the per-page loop let a single slow/contended HAPI search compound across every page,
+     * exceeding the downstream fan-out's retry budget under load (UHIS-2039).
      *
      * @param token      auth token
      * @param client     auth client

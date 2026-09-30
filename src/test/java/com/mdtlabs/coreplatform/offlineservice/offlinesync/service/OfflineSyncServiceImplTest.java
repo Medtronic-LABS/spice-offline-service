@@ -60,6 +60,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import feign.FeignException;
+import feign.Request;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -75,6 +76,7 @@ import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
@@ -86,18 +88,22 @@ import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
 import java.io.File;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -107,6 +113,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -129,9 +136,6 @@ class OfflineSyncServiceImplTest {
 
     @InjectMocks
     OfflineSyncServiceImpl offlineSyncService;
-
-    @Mock
-    private ScheduledExecutorService scheduler;
 
     @Mock
     private ObjectMapper objectMapper;
@@ -165,6 +169,34 @@ class OfflineSyncServiceImplTest {
 
     @Mock
     private UserRepository userRepository;
+
+    @Mock
+    private ExecutorService offlineSyncFetchExecutor;
+
+    /**
+     * fetchSyncedData's downstream fan-out submits work to the injected executor; run it
+     * synchronously on the calling (test) thread so async assertions stay deterministic. Restore
+     * the calling thread's InternalAssertionContextHolder value after each task, since a real pool
+     * thread's withInternalAssertion(...) cleanup never touches the calling thread's ThreadLocal -
+     * without this, running tasks synchronously would let one task's cleanup leak into the next
+     * capture on the same thread.
+     */
+    @BeforeEach
+    void stubFetchExecutor() {
+        doAnswer(invocation -> {
+            Runnable task = invocation.getArgument(0);
+            String callingThreadAssertion = InternalAssertionContextHolder.get();
+            try {
+                task.run();
+            } finally {
+                InternalAssertionContextHolder.set(callingThreadAssertion);
+            }
+            return null;
+        }).when(offlineSyncFetchExecutor).execute(any(Runnable.class));
+        // @Value fields are never populated outside a Spring context; without this the bounded
+        // wait in fetchSyncedData defaults to 0s and every fan-out "times out" immediately.
+        ReflectionTestUtils.setField(offlineSyncService, "fetchTimeoutSeconds", 30L);
+    }
 
     @AfterEach
     void clearUserContext() {
@@ -1201,6 +1233,29 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
+    void processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError() throws JsonProcessingException {
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(householdDTO), null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String bearerToken = StringUtil.concatString(TestConstants.ACCESS_TOKEN);
+        String spiceBody = "{\"message\":\"member missing\"}";
+
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(TestConstants.ACCESS_TOKEN);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO))
+                .thenThrow(spiceClientError("/household/create", spiceBody));
+
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+
+        assertEquals(spiceBody, offlineSync.getErrorMessage());
+    }
+
+    @Test
     void processHouseholdCreateWithAssessmentData() throws JsonProcessingException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
@@ -1806,6 +1861,38 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
+    void processAssessment_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError() throws JsonProcessingException {
+        AssessmentDTO assessment = TestDataProvider.getAssessmentData();
+        String serializedAssessmentData = TestDataProvider.serializeData(assessment);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(assessment), null, Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        offlineSync.setRetryAttempts(TestConstants.THREE);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String bearerToken = StringUtil.concatString(TestConstants.ACCESS_TOKEN);
+        String spiceBody = "{\"message\":\"assessment rejected\"}";
+
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(TestConstants.ACCESS_TOKEN);
+        when(objectMapper.readValue(serializedAssessmentData, AssessmentDTO.class)).thenReturn(assessment);
+        when(spiceServiceApiInterface.createAssessment(bearerToken, Constants.CLIENT, assessment))
+                .thenThrow(new RuntimeException(spiceClientError("/assessment/create", spiceBody)));
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processMemberAssessmentFollowup",
+                serializedAssessmentData, Constants.ASSESSMENT, offlineSync);
+
+        assertEquals(spiceBody, offlineSync.getErrorMessage());
+        assertEquals(Constants.FAILED, offlineSync.getStatus());
+    }
+
+    private static NoFallbackAvailableException spiceClientError(String path, String body) {
+        Request request = Request.create(Request.HttpMethod.POST, "http://spice-service" + path,
+                Map.of(), new byte[0], StandardCharsets.UTF_8, null);
+        FeignException.BadRequest spiceError = new FeignException.BadRequest("bad request", request,
+                body.getBytes(StandardCharsets.UTF_8), Map.of());
+        return new NoFallbackAvailableException("No fallback available.", spiceError);
+    }
+
+    @Test
     void generateResponseWithoutRequestId() {
         //given
         RequestDTO request = new RequestDTO();
@@ -2044,8 +2131,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
-            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
             when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
             when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
@@ -2086,8 +2173,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
-            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
             when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
             when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
@@ -2109,7 +2196,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         // thread, so InternalAssertionContextHolder - set here on the test/"request" thread - must be
         // captured and re-set on each worker thread for FeignConfig's internalAssertionHeaderInterceptor
         // to see it. Assert that on both a plain CompletableFuture.supplyAsync call
-        // (getHouseholdMemberList) and one routed through supplyListAsyncOrEmpty (getHouseholdList).
+        // (getHouseholdMemberListV2) and one routed through supplyListAsyncOrEmpty (getHouseholdListV2).
         InternalAssertionContextHolder.set(TestConstants.INTERNAL_ASSERTION);
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
@@ -2129,11 +2216,11 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
                 assertionOnHouseholdListCallThread.set(InternalAssertionContextHolder.get());
                 return householdDTOList;
             });
-            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
                 assertionOnMemberListCallThread.set(InternalAssertionContextHolder.get());
                 return memberDTOList;
             });
@@ -2174,8 +2261,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
             when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
             when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(TestDataProvider.getFollowUpCriteria());
@@ -2225,7 +2312,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(memberDTOList);
             when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(followUpCriteria);
@@ -2238,10 +2325,10 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             assertTrue(response.getFollowUps().isEmpty());
             assertTrue(response.getPregnancyInfos().isEmpty());
             assertEquals(memberDTOList, response.getMembers());
-            verify(spiceServiceApiInterface, never()).getHouseholdList(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, never()).getHouseholdListV2(anyString(), anyString(), any());
             verify(spiceServiceApiInterface, never()).getFollowUpList(anyString(), anyString(), any());
             verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillages(anyString(), anyString(), any());
-            verify(spiceServiceApiInterface, atLeastOnce()).getHouseholdMemberList(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, atLeastOnce()).getHouseholdMemberListV2(anyString(), anyString(), any());
         }
     }
 
@@ -2274,7 +2361,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdMemberList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(memberDTOList);
             when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenReturn(followUpDTOList);
@@ -2289,10 +2376,10 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             assertTrue(response.getPregnancyInfos().isEmpty());
             assertEquals(memberDTOList, response.getMembers());
             assertEquals(followUpDTOList, response.getFollowUps());
-            verify(spiceServiceApiInterface, never()).getHouseholdList(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, never()).getHouseholdListV2(anyString(), anyString(), any());
             verify(spiceServiceApiInterface, never()).getPregnancyInfoByVillages(anyString(), anyString(), any());
             verify(spiceServiceApiInterface, atLeastOnce()).getFollowUpList(anyString(), anyString(), any());
-            verify(spiceServiceApiInterface, atLeastOnce()).getHouseholdMemberList(anyString(), anyString(), any());
+            verify(spiceServiceApiInterface, atLeastOnce()).getHouseholdMemberListV2(anyString(), anyString(), any());
         }
     }
 
@@ -2324,7 +2411,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(objectMapper.convertValue(any(RequestDTO.class), eq(Map.class))).thenReturn(mockRequestData);
             when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdMemberList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
+            when(spiceServiceApiInterface.getHouseholdMemberListV2(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
                     .thenReturn(memberDTOList);
             when(spiceServiceApiInterface.getFollowUpList(eq(TestConstants.TOKEN), eq(TestConstants.CLIENT), any()))
                     .thenReturn(followUpDTOList);
@@ -2355,7 +2442,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
             when(offlineSyncLogRepository.save(any())).thenReturn(new OfflineSyncLog());
             when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-            when(spiceServiceApiInterface.getHouseholdList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
+            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO))
                     .thenThrow(new RuntimeException());
 
             //then
@@ -2477,6 +2564,88 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         }
     }
 
+    @Test
+    void awaitFanOut_timeout_cancelsCallsThatAreStillRunning() {
+        ReflectionTestUtils.setField(offlineSyncService, "fetchTimeoutSeconds", 0L);
+        CompletableFuture<String> stillRunning = new CompletableFuture<>();
+        CompletableFuture<String> alreadyFinished = CompletableFuture.completedFuture("ok");
+        Map<String, CompletableFuture<?>> fanOut = new LinkedHashMap<>();
+        fanOut.put("households", stillRunning);
+        fanOut.put("members", alreadyFinished);
+
+        CompletableFuture<Void> stillWaiting = CompletableFuture.allOf(stillRunning, alreadyFinished);
+        ServicesException thrown = assertThrows(ServicesException.class, () -> ReflectionTestUtils.invokeMethod(
+                offlineSyncService, "awaitFanOut", stillWaiting, "[FETCH-SYNC]", fanOut));
+
+        assertEquals(1006, thrown.getCode());
+        assertTrue(stillRunning.isCancelled());
+        assertFalse(alreadyFinished.isCancelled());
+    }
+
+    @Test
+    void awaitFanOut_downstreamFailure_cancelsCallsThatAreStillRunning() {
+        // allOf does not finish until every future in it has finished, so the call that is
+        // still running stays out of allOf. It is only in the map, which is what gets cancelled.
+        ReflectionTestUtils.setField(offlineSyncService, "fetchTimeoutSeconds", 0L);
+        CompletableFuture<String> failed = new CompletableFuture<>();
+        failed.completeExceptionally(new IllegalStateException("spice down"));
+        CompletableFuture<String> stillRunning = new CompletableFuture<>();
+        CompletableFuture<String> alreadyFinished = CompletableFuture.completedFuture("ok");
+        CompletableFuture<Void> finishedFanOut = CompletableFuture.allOf(failed, alreadyFinished);
+        assertTrue(finishedFanOut.isCompletedExceptionally());
+        Map<String, CompletableFuture<?>> fanOut = new LinkedHashMap<>();
+        fanOut.put("households", failed);
+        fanOut.put("members", stillRunning);
+        fanOut.put("followUps", alreadyFinished);
+
+        ServicesException thrown = assertThrows(ServicesException.class, () -> ReflectionTestUtils.invokeMethod(
+                offlineSyncService, "awaitFanOut", finishedFanOut, "[FETCH-SYNC]", fanOut));
+
+        assertEquals(1006, thrown.getCode());
+        assertTrue(failed.isCompletedExceptionally());
+        assertFalse(failed.isCancelled());
+        assertTrue(stillRunning.isCancelled());
+        assertFalse(alreadyFinished.isCancelled());
+    }
+
+    @Test
+    void awaitFanOut_whenTheWaitIsInterrupted_cancelsCallsThatAreStillRunning() {
+        CompletableFuture<String> stillRunning = new CompletableFuture<>();
+        CompletableFuture<String> alreadyFinished = CompletableFuture.completedFuture("ok");
+        Map<String, CompletableFuture<?>> fanOut = new LinkedHashMap<>();
+        fanOut.put("households", stillRunning);
+        fanOut.put("members", alreadyFinished);
+        CompletableFuture<Void> interruptedWait = new CompletableFuture<>() {
+            @Override
+            public Void get(long timeout, TimeUnit unit) throws InterruptedException {
+                throw new InterruptedException("stopped");
+            }
+        };
+
+        try {
+            ServicesException thrown = assertThrows(ServicesException.class, () -> ReflectionTestUtils.invokeMethod(
+                    offlineSyncService, "awaitFanOut", interruptedWait, "[FETCH-SYNC]", fanOut));
+
+            assertEquals(1006, thrown.getCode());
+            assertTrue(stillRunning.isCancelled());
+            assertFalse(alreadyFinished.isCancelled());
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
+    void cancelFutures_cancelsARunningCallAndLeavesAFinishedOneAlone() {
+        CompletableFuture<String> stillRunning = new CompletableFuture<>();
+        CompletableFuture<String> alreadyFinished = CompletableFuture.completedFuture("ok");
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "cancelFutures",
+                Arrays.asList(stillRunning, alreadyFinished, null));
+
+        assertTrue(stillRunning.isCancelled());
+        assertFalse(alreadyFinished.isCancelled());
+    }
 
     @Test
     void fetchSyncedHouseholds() {

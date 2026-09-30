@@ -10,6 +10,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.EnumMap;
@@ -29,6 +30,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.zip.GZIPInputStream;
@@ -137,6 +139,26 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private RedisTemplate<String, String> redisTemplate;
 
     private UserRepository userRepository;
+
+    /**
+     * Shared, bounded pool used for the /fetch-synced-data downstream Feign fan-out. Previously
+     * this method created a fresh {@code Executors.newFixedThreadPool(6|10)} per request, so the
+     * JVM's total thread count scaled with the number of concurrent requests (10 concurrent
+     * requests -> 60-100 new OS threads) instead of being bounded by anything. A single shared
+     * pool caps total fan-out threads regardless of how many requests are in flight; excess work
+     * queues instead of spawning more threads. See {@link OfflineSyncExecutorConfig}.
+     */
+    private final ExecutorService offlineSyncFetchExecutor;
+
+    /**
+     * Upper bound on how long the /fetch-synced-data downstream fan-out may take before this
+     * request gives up, cancels the outstanding futures, and fails fast. Without this, a single
+     * stuck/slow downstream call left the calling thread (and this method's caller, the Tomcat
+     * request thread) blocked on an unbounded {@code CompletableFuture.get()} until Nginx's own
+     * ~300s timeout cut the connection - by then the request thread had been unusable for minutes.
+     */
+    @Value("${app.offlineSync.fetchTimeoutSeconds:300}")
+    private long fetchTimeoutSeconds;
 
     private PreSyncFileRepository preSyncFileRepository;
 
@@ -298,6 +320,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
                                   OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
                                   AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate, UserRepository userRepository,
+                                  ExecutorService offlineSyncFetchExecutor,
                                   PreSyncFileRepository preSyncFileRepository, PreSyncPayloadMerger preSyncPayloadMerger) {
         this.producerService = producerService;
         this.objectMapper = objectMapper;
@@ -309,6 +332,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         this.authServiceApiInterface = authServiceApiInterface;
         this.redisTemplate = redisTemplate;
         this.userRepository = userRepository;
+        this.offlineSyncFetchExecutor = offlineSyncFetchExecutor;
         this.preSyncFileRepository = preSyncFileRepository;
         this.preSyncPayloadMerger = preSyncPayloadMerger;
     }
@@ -1189,6 +1213,21 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private static final String UNKNOWN_REQUEST_DETAIL = "unknown";
 
     /**
+     * Finds the 4xx Feign exception in the cause chain, since the circuit breaker can wrap it in
+     * {@code NoFallbackAvailableException} (whose own message is "No fallback available.") with
+     * the Spice error body only on the cause.
+     */
+    private static FeignException.FeignClientException findFeignClientException(Throwable throwable) {
+        for (Throwable current = throwable; current != null; current = current.getCause() == current
+                ? null : current.getCause()) {
+            if (current instanceof FeignException.FeignClientException feignClientException) {
+                return feignClientException;
+            }
+        }
+        return null;
+    }
+
+    /**
      * UHIS-2324: derives a non-blank, diagnosable error message for a request-queue processing
      * failure. {@link FeignException.FeignClientException#contentUTF8()} legitimately returns an
      * empty string (not null) for a 4xx response with no body (e.g. an auth rejection) -
@@ -1203,7 +1242,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * the generic branch below, unchanged from current behavior.
      */
     private static String buildErrorMessage(Exception e) {
-        if (!(e instanceof FeignException.FeignClientException feignClientException)) {
+        FeignException.FeignClientException feignClientException = findFeignClientException(e);
+        if (Objects.isNull(feignClientException)) {
             return StringUtils.defaultIfBlank(e.getMessage(), e.toString());
         }
         String body = feignClientException.contentUTF8();
@@ -1685,13 +1725,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * Process member, assessment, followup.
-     *
-     * @param data        - household member / assessment / followup data
-     * @param type        - type of the data
-     * @param offlineSync - offline sync
-     */
-    /**
      * Base backoff between immediate retries in {@link #processMemberAssessmentFollowup}, in
      * milliseconds. An assessment for a just-created household member can race HAPI FHIR's
      * search-index visibility for that member (the write commits, but a search-by-identifier
@@ -1702,6 +1735,13 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private static final long ASSESSMENT_RETRY_BACKOFF_MILLIS = 300;
 
+    /**
+     * Process member, assessment, followup.
+     *
+     * @param data        - household member / assessment / followup data
+     * @param type        - type of the data
+     * @param offlineSync - offline sync
+     */
     private String processMemberAssessmentFollowup(String data, String type, OfflineSync offlineSync) {
         String memberId = null;
         try {
@@ -2111,21 +2151,26 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (Objects.isNull(request) || Objects.isNull(request.getVillageIds()) || request.getVillageIds().isEmpty()) {
             throw new BadRequestException(1010);
         }
+        long requestStart = System.currentTimeMillis();
         OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
         OfflineSyncLog offlineSyncLog = logOfflineSync(request, Constants.FETCH_METHOD);
         offlineSyncLog.setLastSyncTime(request.getLastSyncTime());
+        String logTag = StringUtil.concatString("[FETCH-SYNC] id=", String.valueOf(offlineSyncLog.getId()),
+                " userId=", String.valueOf(request.getUserId()), " villages=", String.valueOf(request.getVillageIds().size()));
+        Logger.logInfo(StringUtil.concatString(logTag, " started, offline_sync_log written in ",
+                String.valueOf(System.currentTimeMillis() - requestStart), "ms"));
         String client = CommonUtil.getClient();
         request.setCurrentSyncTime(new Date());
-        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
-        String authToken = ctxOpt.isPresent() ? CommonUtil.getAuthToken() : getAccessToken();
-        if (ctxOpt.isPresent()) {
-            request.setRoleName(ctxOpt.get().getRoles().get(0).getName());
-            if (Objects.isNull(request.getUserId())) {
-                request.setUserId(ctxOpt.get().getId());
-            }
-        }
+        String authToken = resolveFetchSyncedDataAuthToken(request);
         try {
-            offlineSyncResponse = assembleSyncResponse(request, authToken, client);
+            long fanOutStart = System.currentTimeMillis();
+            if (isNonCommunityAppSync(request)) {
+                populateNonCommunitySyncData(request, authToken, client, logTag, offlineSyncResponse);
+            } else {
+                populateCommunitySyncData(request, authToken, client, logTag, offlineSyncResponse);
+            }
+            Logger.logInfo(StringUtil.concatString(logTag, " downstream fan-out completed in ",
+                    String.valueOf(System.currentTimeMillis() - fanOutStart), "ms"));
             offlineSyncResponse.setLastSyncTime(request.getCurrentSyncTime());
             offlineSyncLog.setStatus(Constants.SUCCESS);
             // Persist only a compact summary (list sizes), NOT the full response payload.
@@ -2140,11 +2185,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             // from a background job instead of storing it inline.
             offlineSyncLog.setResponseData(buildSyncResponseSummary(offlineSyncResponse));
         } catch (Exception e) {
-            offlineSyncLog.setStatus(Constants.FAILED);
-            offlineSyncLog.setErrorMessage(e.getMessage());
-            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
-            Thread.currentThread().interrupt();
-            throw new ServicesException(1006, e.getMessage());
+            handleFetchSyncedDataFailure(offlineSyncLog, logTag, requestStart, e);
         } finally {
             offlineSyncLogRepository.save(offlineSyncLog);
         }
@@ -2152,143 +2193,132 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
-     * Fans out the downstream reads that make up a sync payload and collects them into one
-     * response. Extracted from {@link #fetchSyncedData} so the nightly pre-generation job can
-     * assemble the same payload off a scheduler thread; it deliberately does not stamp
-     * {@code lastSyncTime} or touch the sync log, leaving both to the caller, mirroring how
-     * {@link #resolveSyncContext}/{@link #completeSyncLog} already split setup from body.
-     *
-     * @param request   fully populated request - villageIds, appType, roleName, userId and the
-     *                  lastSyncTime cursor (null for a full pull)
-     * @param authToken bearer token for the downstream calls
-     * @param client    client header value
-     * @return the assembled payload
+     * Resolves the caller's access token for {@link #fetchSyncedData}, and, when the request is
+     * running under a real (non-job) user session, fills in that user's role name and, if absent,
+     * user id from the session context.
      */
-    private OfflineSyncResponseDTO assembleSyncResponse(RequestDTO request, String authToken, String client)
-            throws ExecutionException, InterruptedException {
-        if (Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
-                && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty()) {
-            return assembleNonCommunitySyncResponse(request, authToken, client);
-        }
-        return assembleCommunitySyncResponse(request, authToken, client);
+    private String resolveFetchSyncedDataAuthToken(RequestDTO request) {
+        Optional<UserContextDTO> ctxOpt = activeNonJobUserContext();
+        String authToken = ctxOpt.isPresent() ? CommonUtil.getAuthToken() : getAccessToken();
+        ctxOpt.ifPresent(ctx -> {
+            request.setRoleName(ctx.getRoles().get(0).getName());
+            if (Objects.isNull(request.getUserId())) {
+                request.setUserId(ctx.getId());
+            }
+        });
+        return authToken;
     }
 
-    private OfflineSyncResponseDTO assembleNonCommunitySyncResponse(RequestDTO request, String authToken,
-                                                                    String client)
-            throws ExecutionException, InterruptedException {
-        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
-        try (ExecutorService pool = Executors.newFixedThreadPool(Constants.INT_SIX)) {
-            Executor executor = spiceUserPropagatingExecutor(pool);
-            PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
-            patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
-            patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
-            patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
-            patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
-            CompletableFuture<List<PatientDetailsDTO>> patients = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> spiceServiceApiInterface.listPatientDetails(authToken, client, request)), executor);
-            CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO)),
-                    executor);
-            CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO)),
-                    executor);
-            CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO)),
-                    executor);
-            CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO)),
-                    executor);
-            CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> getFollowUpCriteriaCached(authToken, client, request)), executor);
-            CompletableFuture.allOf(screeningFollowUps, assessmentFollowUps, lostToFollowUps, medicalReviewFollowUps,
-                    followUpCriteria).thenRun(() -> applyNonCommunityFutures(offlineSyncResponse, patients,
-                    screeningFollowUps, assessmentFollowUps, lostToFollowUps, medicalReviewFollowUps,
-                    followUpCriteria)).get();
-        }
-        return offlineSyncResponse;
+    private static boolean isNonCommunityAppSync(RequestDTO request) {
+        return Constants.NON_COMMUNITY.equalsIgnoreCase(request.getAppType())
+                && Objects.nonNull(request.getVillageIds()) && !request.getVillageIds().isEmpty();
     }
 
-    private void applyNonCommunityFutures(OfflineSyncResponseDTO offlineSyncResponse,
-                                          CompletableFuture<List<PatientDetailsDTO>> patients,
-                                          CompletableFuture<List<FollowUpDTO>> screeningFollowUps,
-                                          CompletableFuture<List<FollowUpDTO>> assessmentFollowUps,
-                                          CompletableFuture<List<FollowUpDTO>> lostToFollowUps,
-                                          CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps,
-                                          CompletableFuture<FollowUpCriteria> followUpCriteria) {
-        try {
-            List<FollowUpDTO> followUps = new ArrayList<>();
-            followUps.addAll(screeningFollowUps.get());
-            followUps.addAll(assessmentFollowUps.get());
-            followUps.addAll(lostToFollowUps.get());
-            followUps.addAll(medicalReviewFollowUps.get());
-            offlineSyncResponse.setFollowUps(followUps);
-            offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
-            offlineSyncResponse.setPatientDetails(patients.get());
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new ServicesException(1006, e.getMessage());
-        } catch (ExecutionException e) {
-            throw new ServicesException(1006, e.getMessage());
-        }
+    /**
+     * Fans out and joins the NON_COMMUNITY app type's downstream calls for {@link #fetchSyncedData},
+     * populating {@code offlineSyncResponse} with the results.
+     */
+    private void populateNonCommunitySyncData(RequestDTO request, String authToken, String client,
+                                              String logTag, OfflineSyncResponseDTO offlineSyncResponse) {
+        PatientRequestDTO patientRequestDTO = new PatientRequestDTO();
+        patientRequestDTO.setAppType(Constants.NON_COMMUNITY);
+        patientRequestDTO.setVillageIds(request.getVillageIds().stream().map(Long::parseLong).toList());
+        patientRequestDTO.setCurrentSyncTime(request.getCurrentSyncTime());
+        patientRequestDTO.setLastSyncTime(request.getLastSyncTime());
+        CompletableFuture<List<PatientDetailsDTO>> patients = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> spiceServiceApiInterface.listPatientDetails(authToken, client, request)), offlineSyncFetchExecutor);
+        CompletableFuture<List<FollowUpDTO>> screeningFollowUps = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> spiceServiceApiInterface.getScreeningFollowUps(authToken, client, patientRequestDTO)),
+                offlineSyncFetchExecutor);
+        CompletableFuture<List<FollowUpDTO>> assessmentFollowUps = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> spiceServiceApiInterface.getAssessmentFollowUps(authToken, client, patientRequestDTO)),
+                offlineSyncFetchExecutor);
+        CompletableFuture<List<FollowUpDTO>> lostToFollowUps = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> spiceServiceApiInterface.getLostToFollowUps(authToken, client, patientRequestDTO)),
+                offlineSyncFetchExecutor);
+        CompletableFuture<List<FollowUpDTO>> medicalReviewFollowUps = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> spiceServiceApiInterface.getMedicalReviewFollowUps(authToken, client, patientRequestDTO)),
+                offlineSyncFetchExecutor);
+        CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> getFollowUpCriteriaCached(authToken, client, request)), offlineSyncFetchExecutor);
+        CompletableFuture<Void> allOf = CompletableFuture.allOf(patients, screeningFollowUps, assessmentFollowUps,
+                lostToFollowUps, medicalReviewFollowUps, followUpCriteria);
+        Map<String, CompletableFuture<?>> fanOut = new LinkedHashMap<>();
+        fanOut.put("patients", patients);
+        fanOut.put("screeningFollowUps", screeningFollowUps);
+        fanOut.put("assessmentFollowUps", assessmentFollowUps);
+        fanOut.put("lostToFollowUps", lostToFollowUps);
+        fanOut.put("medicalReviewFollowUps", medicalReviewFollowUps);
+        fanOut.put("followUpCriteria", followUpCriteria);
+        awaitFanOut(allOf, logTag, fanOut);
+        List<FollowUpDTO> followUps = new ArrayList<>();
+        followUps.addAll(screeningFollowUps.join());
+        followUps.addAll(assessmentFollowUps.join());
+        followUps.addAll(lostToFollowUps.join());
+        followUps.addAll(medicalReviewFollowUps.join());
+        offlineSyncResponse.setFollowUps(followUps);
+        offlineSyncResponse.setFollowUpCriteria(followUpCriteria.join());
+        offlineSyncResponse.setPatientDetails(patients.join());
     }
 
-    private OfflineSyncResponseDTO assembleCommunitySyncResponse(RequestDTO request, String authToken, String client)
-            throws ExecutionException, InterruptedException {
-        OfflineSyncResponseDTO offlineSyncResponse = new OfflineSyncResponseDTO();
+    /**
+     * Fans out and joins the community app type's downstream calls for {@link #fetchSyncedData},
+     * populating {@code offlineSyncResponse} with the results.
+     */
+    private void populateCommunitySyncData(RequestDTO request, String authToken, String client,
+                                           String logTag, OfflineSyncResponseDTO offlineSyncResponse) {
         boolean skipVillageScopedData = isVillageScopeSkipRole(request.getRoleName());
         boolean skipFollowUps = isProgramOrganizerOrFieldOrganizerRole(request.getRoleName());
-        try (ExecutorService pool = Executors.newFixedThreadPool(Constants.TEN)) {
-            Executor executor = spiceUserPropagatingExecutor(pool);
-            CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
-                    skipVillageScopedData,
-                    () -> spiceServiceApiInterface.getHouseholdList(authToken, client, request),
-                    executor);
-            CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
-                    withInternalAssertion(() -> spiceServiceApiInterface.getHouseholdMemberList(authToken, client, request)), executor);
-            CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
-                    skipVillageScopedData,
-                    () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
-                    executor);
-            CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
-                    skipFollowUps,
-                    () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
-                    executor);
-            CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(withInternalAssertion(() -> getFollowUpCriteriaCached(authToken,
-                    client, request)), executor);
-            CompletableFuture<List<AncResultDTO>> ancResults = Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData
-                    ? CompletableFuture.supplyAsync(withInternalAssertion(() -> cqlApiInterface.getAncResultByVillages(authToken,
-                    client, request)), executor)
-                    : CompletableFuture.completedFuture(null);
-            CompletableFuture.allOf(households, members, pregnancyInfos, followUps, followUpCriteria, ancResults)
-                    .thenRun(() -> applyCommunityFutures(offlineSyncResponse, households, members, pregnancyInfos,
-                            followUps, followUpCriteria, ancResults))
-                    .get();
+        CompletableFuture<List<HouseholdDTO>> households = supplyListAsyncOrEmpty(
+                skipVillageScopedData,
+                () -> spiceServiceApiInterface.getHouseholdListV2(authToken, client, request),
+                offlineSyncFetchExecutor);
+        CompletableFuture<List<HouseholdMemberDTO>> members = CompletableFuture.supplyAsync(
+                withInternalAssertion(() -> spiceServiceApiInterface.getHouseholdMemberListV2(authToken, client, request)), offlineSyncFetchExecutor);
+        CompletableFuture<List<PregnancyInfo>> pregnancyInfos = supplyListAsyncOrEmpty(
+                skipVillageScopedData,
+                () -> spiceServiceApiInterface.getPregnancyInfoByVillages(authToken, client, request),
+                offlineSyncFetchExecutor);
+        CompletableFuture<List<FollowUpDTO>> followUps = supplyListAsyncOrEmpty(
+                skipFollowUps,
+                () -> spiceServiceApiInterface.getFollowUpList(authToken, client, request),
+                offlineSyncFetchExecutor);
+        CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(withInternalAssertion(() -> getFollowUpCriteriaCached(authToken,
+                client, request)), offlineSyncFetchExecutor);
+        CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
+        if (Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData) {
+            ancResults = CompletableFuture.supplyAsync(withInternalAssertion(() -> cqlApiInterface.getAncResultByVillages(authToken,
+                    client, request)), offlineSyncFetchExecutor);
         }
-        return offlineSyncResponse;
+        CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps,
+                followUpCriteria, ancResults);
+        Map<String, CompletableFuture<?>> fanOut = new LinkedHashMap<>();
+        fanOut.put("households", households);
+        fanOut.put("members", members);
+        fanOut.put("pregnancyInfos", pregnancyInfos);
+        fanOut.put("followUps", followUps);
+        fanOut.put("followUpCriteria", followUpCriteria);
+        fanOut.put("ancResults", ancResults);
+        awaitFanOut(allOf, logTag, fanOut);
+        offlineSyncResponse.setHouseholds(households.join());
+        offlineSyncResponse.setMembers(members.join());
+        offlineSyncResponse.setPregnancyInfos(pregnancyInfos.join());
+        offlineSyncResponse.setFollowUps(followUps.join());
+        offlineSyncResponse.setFollowUpCriteria(followUpCriteria.join());
+        if (Boolean.TRUE.equals(isSmartAnc)) {
+            offlineSyncResponse.setAncResults(ancResults.join());
+        }
     }
 
-    private void applyCommunityFutures(OfflineSyncResponseDTO offlineSyncResponse,
-                                       CompletableFuture<List<HouseholdDTO>> households,
-                                       CompletableFuture<List<HouseholdMemberDTO>> members,
-                                       CompletableFuture<List<PregnancyInfo>> pregnancyInfos,
-                                       CompletableFuture<List<FollowUpDTO>> followUps,
-                                       CompletableFuture<FollowUpCriteria> followUpCriteria,
-                                       CompletableFuture<List<AncResultDTO>> ancResults) {
-        try {
-            offlineSyncResponse.setHouseholds(households.get());
-            offlineSyncResponse.setMembers(members.get());
-            offlineSyncResponse.setPregnancyInfos(pregnancyInfos.get());
-            offlineSyncResponse.setFollowUps(followUps.get());
-            offlineSyncResponse.setFollowUpCriteria(followUpCriteria.get());
-            if (Boolean.TRUE.equals(isSmartAnc)) {
-                offlineSyncResponse.setAncResults(ancResults.get());
-            }
-        } catch (InterruptedException e) {
+    private void handleFetchSyncedDataFailure(OfflineSyncLog offlineSyncLog, String logTag, long requestStart, Exception e) {
+        offlineSyncLog.setStatus(Constants.FAILED);
+        offlineSyncLog.setErrorMessage(e.getMessage());
+        Logger.logError(StringUtil.concatString(logTag, " failed after ",
+                String.valueOf(System.currentTimeMillis() - requestStart), "ms: ", ErrorConstants.EXECUTION_EXCEPTION_MESSAGE, String.valueOf(e)));
+        if (e instanceof InterruptedException) {
             Thread.currentThread().interrupt();
-            throw new ServicesException(1006, e.getMessage());
-        } catch (ExecutionException e) {
-            throw new ServicesException(1006, e.getMessage());
         }
+        throw new ServicesException(1006, e.getMessage());
     }
 
     /**
@@ -3220,6 +3250,74 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * Waits for the downstream fan-out with a hard upper bound ({@code app.offlineSync.fetchTimeoutSeconds},
+     * default 120s), instead of the previous unbounded {@code CompletableFuture.get()}. Without this bound,
+     * one slow/stuck downstream call left the Tomcat request thread blocked until Nginx's own ~300s
+     * timeout severed the connection - the request thread was unusable for minutes either way, but at
+     * least this way the service fails fast and predictably instead of silently riding out Nginx's clock.
+     * On timeout/failure the still-outstanding futures are cancelled so they stop being referenced by this
+     * request (the underlying Feign call itself is still bounded by the client's own connect/read timeout
+     * and will release its pool thread when that elapses).
+     */
+    private void awaitFanOut(CompletableFuture<Void> allOf, String logTag, Map<String, CompletableFuture<?>> fanOut) {
+        try {
+            allOf.get(fetchTimeoutSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException te) {
+            cancelFutures(fanOut.values());
+            Logger.logError(StringUtil.concatString(logTag, " downstream fan-out timed out after ",
+                    String.valueOf(fetchTimeoutSeconds), "s; still pending: ", pendingCallNames(fanOut)));
+            throw new ServicesException(1006, "Timed out waiting for downstream sync data");
+        } catch (InterruptedException e) {
+            cancelFutures(fanOut.values());
+            Thread.currentThread().interrupt();
+            throw new ServicesException(1006, e.getMessage());
+        } catch (ExecutionException e) {
+            cancelFutures(fanOut.values());
+            // ServicesException(code, message) resolves "message" through MessageValidator, which
+            // discards this detail in favor of a fixed template for the error code - the real cause
+            // (which downstream call, what exception) would otherwise never make it into any log.
+            Logger.logError(StringUtil.concatString(logTag, " downstream fan-out failed: ", failedCallSummary(fanOut)));
+            throw new ServicesException(1006, e.getMessage());
+        }
+    }
+
+    private void cancelFutures(Collection<CompletableFuture<?>> futures) {
+        for (CompletableFuture<?> future : futures) {
+            if (Objects.nonNull(future) && !future.isDone()) {
+                future.cancel(true);
+            }
+        }
+    }
+
+    private String pendingCallNames(Map<String, CompletableFuture<?>> fanOut) {
+        return fanOut.entrySet().stream()
+                .filter(entry -> !entry.getValue().isDone())
+                .map(Map.Entry::getKey)
+                .collect(Collectors.joining(","));
+    }
+
+    /** Reports, per named downstream call, which failed and with what underlying exception. */
+    private String failedCallSummary(Map<String, CompletableFuture<?>> fanOut) {
+        return fanOut.entrySet().stream()
+                .filter(entry -> entry.getValue().isCompletedExceptionally())
+                .map(entry -> {
+                    Throwable cause = rootCause(entry.getValue());
+                    return StringUtil.concatString(entry.getKey(), "=", cause.getClass().getSimpleName(),
+                            ":", String.valueOf(cause.getMessage()));
+                })
+                .collect(Collectors.joining(", "));
+    }
+
+    private Throwable rootCause(CompletableFuture<?> future) {
+        try {
+            future.join();
+            return new IllegalStateException("expected exceptional completion");
+        } catch (RuntimeException ex) {
+            return Objects.nonNull(ex.getCause()) ? ex.getCause() : ex;
+        }
+    }
+
+    /**
      * Returns the FollowUpCriteria for the given appType, served from a short-lived in-process
      * cache (TTL = {@code app.follow-up-criteria-cache-ttl-seconds}, default 300s).
      * <p>
@@ -3353,32 +3451,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 InternalAssertionContextHolder.clear();
             }
         };
-    }
-
-    /**
-     * Wraps an executor so tasks submitted to it carry the submitting thread's
-     * {@link AsyncSpiceUserContextHolder} value.
-     * <p>
-     * Required because that holder is a {@link ThreadLocal} while the downstream calls below run on
-     * pool threads, which do not inherit it. Without this the outbound Feign interceptor finds no
-     * target user on the worker thread and omits {@code HEADER_SPICE_USER_ID}, so fhir-mapper falls
-     * back to an unpartitioned {@code _ALL} read that matches nothing - a payload of empty
-     * collections rather than an error. The existing offline-sync queue consumer does not hit this
-     * because it calls spice-service synchronously on its own thread.
-     * <p>
-     * A no-op for request-driven calls, where the holder is unset and the header is not wanted.
-     */
-    private static Executor spiceUserPropagatingExecutor(Executor delegate) {
-        Long spiceUserId = AsyncSpiceUserContextHolder.get();
-        return command -> delegate.execute(() -> {
-            Long previous = AsyncSpiceUserContextHolder.get();
-            AsyncSpiceUserContextHolder.set(spiceUserId);
-            try {
-                command.run();
-            } finally {
-                AsyncSpiceUserContextHolder.set(previous);
-            }
-        });
     }
 
     /**

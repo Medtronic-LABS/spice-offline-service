@@ -44,13 +44,26 @@ spring:
       port: ${REDIS_PORT}
   #      password: ${REDIS_PASSWORD}
   jpa:
-    open-in-view: ${JPA_OPEN_IN_VIEW:true}
+    # Disabled: OfflineSync/OfflineSyncLog are the only entities here and have no lazy
+    # associations, so there is nothing for open-in-view to keep alive across the request.
+    # Without it, the Hikari connection used by logOfflineSync() is released as soon as that
+    # write commits, instead of being held for the full multi-minute fetch-synced-data fan-out.
+    open-in-view: ${JPA_OPEN_IN_VIEW:false}
     properties:
       hibernate:
         order_by:
           default_null_ordering: last
 
   cloud:
+    circuitbreaker:
+      resilience4j:
+        # Runs the circuit breaker synchronously on the calling thread instead of resilience4j-spring-
+        # cloud's default async/time-limited mode, which submits each protected call to its own internal
+        # thread pool. FeignConfig's spiceUserIdHeaderInterceptor/internalAssertionHeaderInterceptor read
+        # ThreadLocal context set on the calling thread; that default async mode would silently run the
+        # call - and those interceptors - on a different thread and drop both headers. Feign's own
+        # Request.Options already bounds connect/read time, so no separate time-limiter is needed here.
+        disable-thread-pool: true
     compatibility-verifier:
       enabled: false
     # Consumer binding name is derived from the RabbitMQConsumerService bean name (lower camel case),
@@ -82,6 +95,10 @@ spring:
     password: ${RABBIT_MQ_PASSWORD}                   # RabbitMQ password
 
 
+feign:
+  circuitbreaker:
+    enabled: ${FEIGN_CIRCUIT_BREAKER_ENABLED:true}
+
 scheduler:
   cron:
     pre-sync: ${PRE_SYNC_CRON:0 0 2 * * *}
@@ -95,8 +112,20 @@ springdoc:
 
 app:
   url: http://localhost
-  connectionTimeOut: 300000
-  readTimeOut: 300000
+  connectionTimeOut: ${APP_CONNECTION_TIMEOUT:15000}
+  # 5 minutes, same as spice, admin, fhir-mapper, and user-service. A first sync of about
+  # 600 households was measured at about 3.5 minutes, and a large write can also run past
+  # 15 seconds. This one setting covers those reads, the queue writes, and the admin and cql
+  # clients. Override with APP_READ_TIMEOUT when an environment needs a different cap.
+  readTimeOut: ${APP_READ_TIMEOUT:300000}
+  feignRetry:
+    periodMillis: ${APP_FEIGN_RETRY_PERIOD_MILLIS:200}
+    maxPeriodMillis: ${APP_FEIGN_RETRY_MAX_PERIOD_MILLIS:1000}
+    # How many times a safe read is sent after a dropped connection (list, criteria, follow-up
+    # fetch, auth). A read timeout is not included: the server may still be building the
+    # response, and sending it again starts that work over. Creates and updates are not
+    # included either. The queue consumer re-queues those writes on its own.
+    maxAttempts: ${APP_FEIGN_RETRY_MAX_ATTEMPTS:3}
   # Object storage for pre-sync / sync blobs:
   #   s3    - AWS S3 (default)
   #   gcs   - Google Cloud Storage (GCP / GKE; uses GOOGLE_APPLICATION_CREDENTIALS / ADC)
@@ -126,6 +155,28 @@ app:
   mq-consumer-channnel: ${RABBIT_CONSUMER_CHANNEL}
   mq-trace-enabled: ${MQ_TRACE_ENABLED:false}   # [MQ-TRACE] producer/consumer round-trip logs; off by default, set MQ_TRACE_ENABLED=true in test env
   auth-token-time-limit-in-minutes: ${AUTH_TOKEN_TIME_LIMIT_IN_MINUTES:240}
+  feignCircuitBreaker:
+    # Percentage of failed calls (over the sliding window below) that trips the breaker open.
+    failureRateThreshold: ${FEIGN_CIRCUIT_BREAKER_FAILURE_RATE_THRESHOLD:50}
+    # Number of most-recent calls the failure rate is computed over.
+    slidingWindowSize: ${FEIGN_CIRCUIT_BREAKER_SLIDING_WINDOW_SIZE:20}
+    # Calls must reach this count before the failure rate is evaluated at all, so a handful of
+    # early failures on a cold client can't trip the breaker by themselves.
+    minimumNumberOfCalls: ${FEIGN_CIRCUIT_BREAKER_MINIMUM_NUMBER_OF_CALLS:10}
+    # How long the breaker stays open (rejecting calls immediately) before allowing a trial call.
+    waitDurationInOpenStateSeconds: ${FEIGN_CIRCUIT_BREAKER_WAIT_DURATION_SECONDS:30}
+    # Trial calls allowed through while half-open before deciding to close or re-open the breaker.
+    permittedCallsInHalfOpenState: ${FEIGN_CIRCUIT_BREAKER_PERMITTED_CALLS_HALF_OPEN:5}
+  offlineSync:
+    fetchExecutor:
+      # Shared, bounded pool for the /fetch-synced-data downstream Feign fan-out. Caps total
+      # fan-out threads regardless of how many requests are concurrently in flight.
+      poolSize: ${OFFLINE_SYNC_FETCH_EXECUTOR_POOL_SIZE:30}
+    # Upper bound (seconds) on the downstream fan-out per /fetch-synced-data request. Kept in
+    # step with the 5 minute Feign read timeout. A first sync of about 600 households was
+    # measured at about 3.5 minutes, so a 120 second cap cancelled a call that was still
+    # working and then the retry sent that same bulk read again.
+    fetchTimeoutSeconds: ${OFFLINE_SYNC_FETCH_TIMEOUT_SECONDS:300}
   pre-sync:
     # When false (default), first sync always uses live API assembly (never reads/writes the bucket).
     # Flip to true once object storage is validated. Pair with PRE_SYNC_SCHEDULING_ENABLED for the nightly job.

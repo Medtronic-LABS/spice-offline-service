@@ -15,6 +15,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.ExecutorService;
 import java.util.zip.GZIPOutputStream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -138,6 +139,9 @@ class OfflineSyncPreSyncTest {
     private UserRepository userRepository;
 
     @Mock
+    private ExecutorService offlineSyncFetchExecutor;
+
+    @Mock
     private PreSyncFileRepository preSyncFileRepository;
 
     @Spy
@@ -151,7 +155,8 @@ class OfflineSyncPreSyncTest {
     void setUp() {
         offlineSyncService = new OfflineSyncServiceImpl(producerService, objectMapper, helperService,
                 offlineSyncRepository, offlineSyncLogRepository, spiceServiceApiInterface, cqlApiInterface,
-                authServiceApiInterface, redisTemplate, userRepository, preSyncFileRepository, preSyncPayloadMerger);
+                authServiceApiInterface, redisTemplate, userRepository, offlineSyncFetchExecutor,
+                preSyncFileRepository, preSyncPayloadMerger);
         ReflectionTestUtils.setField(offlineSyncService, "preSyncBucketFolder", "pre-sync/");
         ReflectionTestUtils.setField(offlineSyncService, "preSyncFullRebuildIntervalDays", 7);
         ReflectionTestUtils.setField(offlineSyncService, "preSyncFreshnessWindowHours", 20);

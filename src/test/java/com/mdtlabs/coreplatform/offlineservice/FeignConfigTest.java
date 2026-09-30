@@ -1,8 +1,14 @@
 package com.mdtlabs.coreplatform.offlineservice;
 
+import java.net.SocketTimeoutException;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+
 import feign.Request;
 import feign.RequestInterceptor;
 import feign.RequestTemplate;
+import feign.RetryableException;
+import feign.Retryer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,6 +19,8 @@ import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mdtlabs.coreplatform.commonservice.common.Constants;
@@ -71,6 +79,23 @@ class FeignConfigTest {
         interceptor.apply(requestTemplate);
 
         assertTrue(requestTemplate.headers().isEmpty());
+    }
+
+    @Test
+    void retryerDoesNotRepeatACreateAfterAReadTimeout() {
+        ReflectionTestUtils.setField(feignConfig, "retryPeriodMillis", 0L);
+        ReflectionTestUtils.setField(feignConfig, "retryMaxPeriodMillis", 0L);
+        ReflectionTestUtils.setField(feignConfig, "retryMaxAttempts", 3);
+        Retryer retryer = feignConfig.retryer();
+        assertEquals(IdempotentFeignRetryer.class, retryer.getClass());
+
+        Request request = Request.create(Request.HttpMethod.POST, "http://spice-service/household/create",
+                Map.of(), new byte[0], StandardCharsets.UTF_8, new RequestTemplate());
+        RetryableException timeout = new RetryableException(-1, "Read timed out", Request.HttpMethod.POST,
+                new SocketTimeoutException("Read timed out"), (Long) null, request);
+
+        RetryableException thrown = assertThrows(RetryableException.class, () -> retryer.continueOrPropagate(timeout));
+        assertSame(timeout, thrown);
     }
 
     @Test

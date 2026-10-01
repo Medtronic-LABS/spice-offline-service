@@ -18,7 +18,6 @@ import org.junit.jupiter.api.io.TempDir;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.File;
 import java.io.IOException;
@@ -43,8 +42,7 @@ class ObjectStorageServiceTest {
 
     @Test
     void s3UploadGetExists() {
-        S3ObjectStorageService service = new S3ObjectStorageService(amazonS3);
-        ReflectionTestUtils.setField(service, "bucketName", TestConstants.S3_BUCKET);
+        S3ObjectStorageService service = new S3ObjectStorageService(amazonS3, TestConstants.S3_BUCKET);
         File file = new File("x.json");
         S3Object s3Object = new S3Object();
         ObjectMetadata metadata = new ObjectMetadata();
@@ -61,8 +59,7 @@ class ObjectStorageServiceTest {
 
     @Test
     void gcsUploadGetExists(@TempDir Path tempDir) throws IOException {
-        GcsObjectStorageService service = new GcsObjectStorageService(gcsStorage);
-        ReflectionTestUtils.setField(service, "bucketName", TestConstants.S3_BUCKET);
+        GcsObjectStorageService service = new GcsObjectStorageService(gcsStorage, TestConstants.S3_BUCKET);
         Path source = tempDir.resolve("source.json.gz");
         Files.writeString(source, "{\"ok\":true}");
         Blob blob = mock(Blob.class);
@@ -84,17 +81,34 @@ class ObjectStorageServiceTest {
 
     @Test
     void gcsMissingObject() {
-        GcsObjectStorageService service = new GcsObjectStorageService(gcsStorage);
-        ReflectionTestUtils.setField(service, "bucketName", TestConstants.S3_BUCKET);
+        GcsObjectStorageService service = new GcsObjectStorageService(gcsStorage, TestConstants.S3_BUCKET);
         when(gcsStorage.get(any(BlobId.class))).thenReturn(null);
 
         assertThrows(SpiceValidation.class, () -> service.get("missing.json.gz"));
     }
 
     @Test
+    void gcsBlankBucketFailsFast() {
+        GcsObjectStorageService service = new GcsObjectStorageService(gcsStorage, "");
+        File file = new File("x.json");
+        assertThrows(SpiceValidation.class, () -> service.upload("k", file));
+    }
+
+    @Test
+    void resolveBucketNamePrefersNonBlankBucketName() {
+        Assertions.assertEquals("gcs-bucket",
+                ObjectStorageConfig.resolveBucketName("gcs-bucket", "s3-bucket"));
+        Assertions.assertEquals("s3-bucket",
+                ObjectStorageConfig.resolveBucketName("", "s3-bucket"));
+        Assertions.assertEquals("s3-bucket",
+                ObjectStorageConfig.resolveBucketName("  ", "s3-bucket"));
+        Assertions.assertEquals("",
+                ObjectStorageConfig.resolveBucketName("", ""));
+    }
+
+    @Test
     void localUploadGetExistsRejectsTraversal(@TempDir Path tempDir) throws IOException {
-        LocalObjectStorageService service = new LocalObjectStorageService();
-        ReflectionTestUtils.setField(service, "localBasePath", tempDir.toString());
+        LocalObjectStorageService service = new LocalObjectStorageService(tempDir.toString());
         Path source = tempDir.resolve("source.json.gz");
         Files.writeString(source, "{\"ok\":true}");
         String key = "pre-sync/user.json.gz";

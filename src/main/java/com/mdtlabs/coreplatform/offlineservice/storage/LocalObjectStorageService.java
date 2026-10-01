@@ -7,8 +7,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 
-import org.springframework.beans.factory.annotation.Value;
-
 import com.mdtlabs.coreplatform.commonservice.common.exception.SpiceValidation;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
@@ -19,8 +17,11 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
  */
 public class LocalObjectStorageService implements ObjectStorageService {
 
-    @Value("${app.storage.local-base-path:/log/s3-local}")
-    private String localBasePath;
+    private final String localBasePath;
+
+    public LocalObjectStorageService(String localBasePath) {
+        this.localBasePath = localBasePath;
+    }
 
     @Override
     public void upload(String objectKey, File file) {

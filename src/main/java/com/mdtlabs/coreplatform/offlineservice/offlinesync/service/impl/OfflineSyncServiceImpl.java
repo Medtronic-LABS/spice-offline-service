@@ -494,11 +494,33 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } else {
             addCommunityOfflineSyncs(request, existingTxnIds, requestId, appVersion, deviceId, offlineSyncs, txnLedgers);
         }
-        // Persist ledgers for map-nested txnIds but only queue processable rows.
+        // Persist processable rows first, then claim nested member txnIds only for households that were
+        // actually saved, so a skipped household never leaves an orphan InProgress ledger behind.
+        List<OfflineSync> savedOfflineSyncs = saveOfflineSyncsIdempotent(offlineSyncs);
+        txnLedgers.addAll(constructNestedHouseholdMemberLedgers(savedOfflineSyncs, requestId, appVersion, deviceId));
         if (!txnLedgers.isEmpty()) {
             saveOfflineSyncsIdempotent(txnLedgers);
         }
-        return saveOfflineSyncsIdempotent(offlineSyncs);
+        return savedOfflineSyncs;
+    }
+
+    /**
+     * Builds txnId ledger rows for the members nested inside the given, already persisted, household rows.
+     */
+    private List<OfflineSync> constructNestedHouseholdMemberLedgers(List<OfflineSync> savedOfflineSyncs,
+                                                                    String requestId, String appVersion,
+                                                                    String deviceId) {
+        List<OfflineSync> ledgers = new ArrayList<>();
+        // Relies on saveAll/saveAndFlush returning the persisted instances, whose requestData is still the
+        // household payload map (with its nested members); a mapped copy would silently drop the ledgers.
+        for (OfflineSync offlineSync : savedOfflineSyncs) {
+            if (Constants.HOUSEHOLD.equals(offlineSync.getType()) && Objects.nonNull(offlineSync.getRequestData())) {
+                ledgers.addAll(constructTxnLedgerRows(
+                        (List<Map<String, Object>>) offlineSync.getRequestData().get(Constants.HOUSEHOLD_MEMBERS),
+                        Constants.HOUSEHOLD_MEMBER, requestId, appVersion, deviceId));
+            }
+        }
+        return ledgers;
     }
 
     /**
@@ -515,15 +537,28 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 (List<Map<String, Object>>) request.get(Constants.ASSESSMENTS), existingTxnIds);
         List<Map<String, Object>> followUps = filterItemsByTxnId(
                 (List<Map<String, Object>>) request.get(Constants.FOLLOW_UPS), existingTxnIds);
+        // txnIds must be unique across the whole payload (single unique index); resolve repeats up front
+        // so the batch insert never collides with a row from the same request.
+        RequestTxnTracker txnTracker = new RequestTxnTracker(requestId);
+        households = dedupeTxnIdsWithinRequest(households, Constants.HOUSEHOLD, txnTracker);
         if (!households.isEmpty()) {
             filterNestedHouseholdMembers(households, existingTxnIds);
-            offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
             for (Map<String, Object> household : households) {
-                txnLedgers.addAll(constructTxnLedgerRows(
-                        (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS),
-                        Constants.HOUSEHOLD_MEMBER, requestId, appVersion, deviceId));
+                List<Map<String, Object>> nestedMembers =
+                        (List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS);
+                if (Objects.nonNull(nestedMembers)) {
+                    household.put(Constants.HOUSEHOLD_MEMBERS,
+                            dedupeTxnIdsWithinRequest(nestedMembers, Constants.HOUSEHOLD_MEMBER, txnTracker));
+                }
             }
+            // Nested member ledgers are built after the household rows are saved (constructOfflineSync).
+            offlineSyncs.addAll(constructOfflineHouseholdData(households, requestId, appVersion, deviceId));
         }
+        householdMembers = dedupeTxnIdsWithinRequest(householdMembers, Constants.HOUSEHOLD_MEMBER, txnTracker);
+        assessments = dedupeTxnIdsWithinRequest(assessments, Constants.ASSESSMENT, txnTracker);
+        followUps = dedupeTxnIdsWithinRequest(followUps, Constants.FOLLOW_UP, txnTracker);
+        // Rejected repeats are persisted (not queued) alongside the ledgers, as FAILED rows.
+        txnLedgers.addAll(constructRejectedTxnRows(txnTracker, appVersion, deviceId));
         if (!householdMembers.isEmpty()) {
             // Ledger rows claim member txnIds at ingest; map rows are what get queued.
             txnLedgers.addAll(constructTxnLedgerRows(householdMembers, Constants.HOUSEHOLD_MEMBER,
@@ -669,6 +704,101 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     /**
+     * Resolves txnIds repeated within a single create request (the DB pre-filter cannot see these).
+     * The first item to use a txnId is accepted. A repeat of the exact same record (same type and
+     * referenceId) is dropped, since that record is already being ingested. Any other repeat - e.g. a
+     * ghost-tap duplicate saved under a new referenceId - is rejected: it is not ingested, and is recorded
+     * so it can be persisted as a FAILED row with a duplicate error message.
+     *
+     * @param items   payload items of one type; returned unchanged when null or empty
+     * @param type    offline_sync type the items would be stored as
+     * @param tracker txnIds seen so far in this request (shared across types) and the rejected items
+     * @return the items to ingest
+     */
+    private List<Map<String, Object>> dedupeTxnIdsWithinRequest(List<Map<String, Object>> items, String type,
+                                                                RequestTxnTracker tracker) {
+        if (Objects.isNull(items) || items.isEmpty()) {
+            return items;
+        }
+        List<Map<String, Object>> accepted = new ArrayList<>();
+        for (Map<String, Object> item : items) {
+            String txnId = extractTxnId(item);
+            Object referenceId = item.get(Constants.REFERENCE_ID);
+            String recordKey = StringUtil.concatString(type, " referenceId=", Objects.toString(referenceId, ""));
+            // null when the item has no txnId or this is the first time the txnId is seen in the request
+            String firstRecordKey = Objects.isNull(txnId) ? null : tracker.seenTxnIds.putIfAbsent(txnId, recordKey);
+            if (Objects.isNull(firstRecordKey)) {
+                accepted.add(item);
+            } else if (Objects.nonNull(referenceId) && firstRecordKey.equals(recordKey)) {
+                Logger.logWarn(StringUtil.concatString("[DEDUP] Duplicate txnId within request requestId=",
+                        tracker.requestId, " txnId=", txnId, " record=", recordKey, " action=dropped-same-record"));
+            } else {
+                String errorMessage = StringUtil.concatString("Duplicate txnId ", txnId,
+                        " within request; already used by ", firstRecordKey);
+                Logger.logWarn(StringUtil.concatString("[DEDUP] Duplicate txnId within request requestId=",
+                        tracker.requestId, " txnId=", txnId, " record=", recordKey, " firstRecord=", firstRecordKey,
+                        " action=failed"));
+                tracker.rejected.add(new RejectedTxnItem(type, item, errorMessage));
+            }
+        }
+        return accepted;
+    }
+
+    /**
+     * Builds the non-queued FAILED rows for items rejected by {@link #dedupeTxnIdsWithinRequest}, so the
+     * device's status poll gets a terminal state. A rejected household also fails its nested members.
+     * The rows carry no txnId: the txnId belongs to the accepted item and is unique across offline_sync.
+     */
+    private List<OfflineSync> constructRejectedTxnRows(RequestTxnTracker tracker, String appVersion,
+                                                       String deviceId) {
+        List<OfflineSync> rows = new ArrayList<>();
+        for (RejectedTxnItem rejected : tracker.rejected) {
+            rows.add(constructFailedRow(rejected.type(), rejected.item(), rejected.errorMessage(),
+                    tracker.requestId, appVersion, deviceId));
+            List<Map<String, Object>> nestedMembers = Constants.HOUSEHOLD.equals(rejected.type())
+                    ? (List<Map<String, Object>>) rejected.item().get(Constants.HOUSEHOLD_MEMBERS) : null;
+            if (Objects.nonNull(nestedMembers)) {
+                String memberErrorMessage = StringUtil.concatString("Household rejected: ", rejected.errorMessage());
+                nestedMembers.forEach(member -> rows.add(constructFailedRow(Constants.HOUSEHOLD_MEMBER, member,
+                        memberErrorMessage, tracker.requestId, appVersion, deviceId)));
+            }
+        }
+        return rows;
+    }
+
+    private OfflineSync constructFailedRow(String type, Map<String, Object> item, String errorMessage,
+                                           String requestId, String appVersion, String deviceId) {
+        OfflineSync offlineSync = new OfflineSync();
+        offlineSync.setType(type);
+        offlineSync.setRequestData(item);
+        offlineSync.setRequestId(requestId);
+        offlineSync.setAppVersion(appVersion);
+        offlineSync.setDeviceId(deviceId);
+        Object referenceId = item.get(Constants.REFERENCE_ID);
+        if (Objects.nonNull(referenceId)) {
+            offlineSync.setReferenceId(String.valueOf(referenceId));
+        }
+        offlineSync.setStatus(Constants.FAILED);
+        offlineSync.setErrorMessage(errorMessage);
+        return offlineSync;
+    }
+
+    /** txnIds seen within one create request (txnId to "type referenceId=..."), and the items rejected as repeats. */
+    private static final class RequestTxnTracker {
+        private final String requestId;
+        private final Map<String, String> seenTxnIds = new HashMap<>();
+        private final List<RejectedTxnItem> rejected = new ArrayList<>();
+
+        private RequestTxnTracker(String requestId) {
+            this.requestId = requestId;
+        }
+    }
+
+    /** A payload item rejected because its txnId was already used by another item in the same request. */
+    private record RejectedTxnItem(String type, Map<String, Object> item, String errorMessage) {
+    }
+
+    /**
      * Persists offline_sync rows after dropping any remaining known txnIds. On a unique-index race,
      * falls back to per-row save so other new items in the batch are not rolled back.
      * Rows without txnId (legacy) are always inserted; blank txnIds are normalized to null first.
@@ -707,6 +837,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             Logger.logInfo("[DEDUP] Batch insert hit unique txn_id constraint; retrying per row");
             List<OfflineSync> saved = new ArrayList<>();
             for (OfflineSync offlineSync : toInsert) {
+                // The rolled-back batch may have assigned identity ids; clear them so the row is persisted
+                // fresh instead of merged (Hibernate 6.6 rejects merging a row that does not exist).
+                offlineSync.setId(null);
                 try {
                     saved.add(offlineSyncRepository.saveAndFlush(offlineSync));
                 } catch (DataIntegrityViolationException dive) {

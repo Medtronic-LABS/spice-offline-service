@@ -77,6 +77,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.http.HttpHeaders;
@@ -392,6 +393,234 @@ class OfflineSyncServiceImplTest {
             householdObj.remove(Constants.TXN_ID);
         }
         return householdObj;
+    }
+
+    /** Builds a household create-payload map carrying one nested member with its own referenceId/txnId. */
+    private Map<String, Object> householdWithMemberPayload(String referenceId, String txnId,
+                                                           String memberReferenceId, String memberTxnId) {
+        Map<String, Object> householdObj = householdPayload(referenceId, txnId);
+        HouseholdMemberDTO memberDTO = TestDataProvider.getHouseHoldMember();
+        memberDTO.setReferenceId(memberReferenceId);
+        memberDTO.setTxnId(memberTxnId);
+        householdObj.put(Constants.HOUSEHOLD_MEMBERS, new ArrayList<>(List.of(TestDataProvider.convertToHashMap(memberDTO))));
+        return householdObj;
+    }
+
+    private OfflineSyncLog stubCreateOfflineSyncLogAndQueue() throws JsonProcessingException {
+        OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
+        mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        doNothing().when(producerService).sendBulkMessage(any(), any());
+        return mockOfflineSyncLog;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<OfflineSync> capturedSaveAllRows(String type) {
+        ArgumentCaptor<List<OfflineSync>> captor = ArgumentCaptor.forClass(List.class);
+        verify(offlineSyncRepository, atLeastOnce()).saveAll(captor.capture());
+        return captor.getAllValues().stream()
+                .flatMap(List::stream)
+                .filter(os -> type.equals(os.getType()))
+                .toList();
+    }
+
+    private List<OfflineSync> capturedSaveAllRows(String type, String status) {
+        return capturedSaveAllRows(type).stream().filter(os -> status.equals(os.getStatus())).toList();
+    }
+
+    @Test
+    void createOfflineSyncDuplicateTxnIdWithinRequestFailsSecondHousehold() throws JsonProcessingException {
+        // UHIS-2697: ghost-tap duplicate — two households sharing one txnId under different referenceIds.
+        // The first is ingested; the second and its member become FAILED rows with a duplicate message,
+        // are never queued, and nothing collides on the unique txnId index.
+        stubCreateOfflineSyncDedup();
+        stubCreateOfflineSyncLogAndQueue();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(
+                householdWithMemberPayload("hh-291", "txn-shared", "m-853", "txn-m-853"),
+                householdWithMemberPayload("hh-292", "txn-shared", "m-852", "txn-m-852")));
+
+        offlineSyncService.createOfflineSync(request);
+
+        List<OfflineSync> ingested = capturedSaveAllRows(Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        assertEquals(1, ingested.size());
+        assertEquals("hh-291", ingested.get(0).getReferenceId());
+        assertEquals("txn-shared", ingested.get(0).getTxnId());
+        List<OfflineSync> ledgers = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        assertEquals(1, ledgers.size());
+        assertEquals("txn-m-853", ledgers.get(0).getTxnId());
+
+        List<OfflineSync> failedHouseholds = capturedSaveAllRows(Constants.HOUSEHOLD, Constants.FAILED);
+        assertEquals(1, failedHouseholds.size());
+        assertEquals("hh-292", failedHouseholds.get(0).getReferenceId());
+        assertNull(failedHouseholds.get(0).getTxnId());
+        assertTrue(failedHouseholds.get(0).getErrorMessage().contains("Duplicate txnId txn-shared"));
+        assertTrue(failedHouseholds.get(0).getErrorMessage().contains("referenceId=hh-291"));
+        List<OfflineSync> failedMembers = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER, Constants.FAILED);
+        assertEquals(1, failedMembers.size());
+        assertEquals("m-852", failedMembers.get(0).getReferenceId());
+        assertNull(failedMembers.get(0).getTxnId());
+        assertTrue(failedMembers.get(0).getErrorMessage().startsWith("Household rejected: Duplicate txnId"));
+
+        verify(offlineSyncRepository, never()).saveAndFlush(any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+    }
+
+    @Test
+    void createOfflineSyncSameHouseholdRepeatedWithinRequestIngestedOnce() throws JsonProcessingException {
+        // Same txnId + same referenceId twice in one request → same record sent twice: ingested once, and
+        // the repeat (with its nested member) is dropped without a FAILED row.
+        stubCreateOfflineSyncDedup();
+        stubCreateOfflineSyncLogAndQueue();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(
+                householdWithMemberPayload("hh-1", "txn-hh-1", "m-1", "txn-m-1"),
+                householdWithMemberPayload("hh-1", "txn-hh-1", "m-1", "txn-m-1")));
+
+        offlineSyncService.createOfflineSync(request);
+
+        List<OfflineSync> households = capturedSaveAllRows(Constants.HOUSEHOLD);
+        assertEquals(1, households.size());
+        assertEquals("txn-hh-1", households.get(0).getTxnId());
+        List<OfflineSync> members = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER);
+        assertEquals(1, members.size());
+        assertEquals("txn-m-1", members.get(0).getTxnId());
+        assertEquals(Constants.IN_PROGRESS, members.get(0).getStatus());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void createOfflineSyncDuplicateNestedMemberTxnIdFailsSecondMember() throws JsonProcessingException {
+        // Two different nested members sharing a txnId → the household keeps only the first; the second
+        // becomes a FAILED member row.
+        stubCreateOfflineSyncDedup();
+        stubCreateOfflineSyncLogAndQueue();
+        Map<String, Object> household = householdWithMemberPayload("hh-1", "txn-hh-1", "m-1", "txn-m-shared");
+        HouseholdMemberDTO secondMember = TestDataProvider.getHouseHoldMember();
+        secondMember.setReferenceId("m-2");
+        secondMember.setTxnId("txn-m-shared");
+        ((List<Map<String, Object>>) household.get(Constants.HOUSEHOLD_MEMBERS))
+                .add(TestDataProvider.convertToHashMap(secondMember));
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(household));
+
+        offlineSyncService.createOfflineSync(request);
+
+        List<OfflineSync> households = capturedSaveAllRows(Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        assertEquals(1, households.size());
+        List<Map<String, Object>> members =
+                (List<Map<String, Object>>) households.get(0).getRequestData().get(Constants.HOUSEHOLD_MEMBERS);
+        assertEquals(1, members.size());
+        assertEquals("m-1", members.get(0).get(Constants.REFERENCE_ID));
+        List<OfflineSync> ledgers = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        assertEquals(1, ledgers.size());
+        assertEquals("m-1", ledgers.get(0).getReferenceId());
+        List<OfflineSync> failed = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER, Constants.FAILED);
+        assertEquals(1, failed.size());
+        assertEquals("m-2", failed.get(0).getReferenceId());
+        assertNull(failed.get(0).getTxnId());
+    }
+
+    @Test
+    void createOfflineSyncTopLevelMemberReusingHouseholdTxnIdFails() throws JsonProcessingException {
+        // txnIds are unique across types: a top-level member reusing a household's txnId (even with the same
+        // referenceId string) is a different record and must fail, not be dropped as "the same record".
+        stubCreateOfflineSyncDedup();
+        stubCreateOfflineSyncLogAndQueue();
+        HouseholdMemberDTO memberDTO = TestDataProvider.getHouseHoldMember();
+        memberDTO.setReferenceId("ref-1");
+        memberDTO.setTxnId("txn-shared");
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("ref-1", "txn-shared")));
+        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(TestDataProvider.convertToHashMap(memberDTO)));
+
+        offlineSyncService.createOfflineSync(request);
+
+        assertEquals(1, capturedSaveAllRows(Constants.HOUSEHOLD, Constants.IN_PROGRESS).size());
+        assertTrue(capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER_MAP).isEmpty());
+        assertTrue(capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS).isEmpty());
+        List<OfflineSync> failed = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER, Constants.FAILED);
+        assertEquals(1, failed.size());
+        assertTrue(failed.get(0).getErrorMessage().contains("already used by Household referenceId=ref-1"));
+    }
+
+    @Test
+    void createOfflineSyncDuplicateFollowUpTxnIdFailsSecondFollowUp() throws JsonProcessingException {
+        // Follow-ups share the same in-request dedup: the second follow-up reusing a txnId becomes a FAILED
+        // FollowUp row and is left out of the queued map row.
+        stubCreateOfflineSyncDedup();
+        stubCreateOfflineSyncLogAndQueue();
+        Map<String, Object> firstFollowUp = TestDataProvider.convertToHashMap(TestDataProvider.getFollowUp());
+        firstFollowUp.put(Constants.TXN_ID, "txn-fu");
+        firstFollowUp.put(Constants.REFERENCE_ID, "fu-1");
+        Map<String, Object> secondFollowUp = TestDataProvider.convertToHashMap(TestDataProvider.getFollowUp());
+        secondFollowUp.put(Constants.TXN_ID, "txn-fu");
+        secondFollowUp.put(Constants.REFERENCE_ID, "fu-2");
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.FOLLOW_UPS, new ArrayList<>(List.of(firstFollowUp, secondFollowUp)));
+        request.put(Constants.ASSESSMENTS, new ArrayList<>());
+
+        offlineSyncService.createOfflineSync(request);
+
+        List<OfflineSync> ledgers = capturedSaveAllRows(Constants.FOLLOW_UP, Constants.IN_PROGRESS);
+        assertEquals(1, ledgers.size());
+        assertEquals("fu-1", ledgers.get(0).getReferenceId());
+        List<OfflineSync> failed = capturedSaveAllRows(Constants.FOLLOW_UP, Constants.FAILED);
+        assertEquals(1, failed.size());
+        assertEquals("fu-2", failed.get(0).getReferenceId());
+        List<OfflineSync> mapRows = capturedSaveAllRows(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP);
+        assertEquals(1, mapRows.size());
+        assertEquals(1, ((List<?>) mapRows.get(0).getRequestData().get(Constants.FOLLOW_UPS)).size());
+    }
+
+    @Test
+    void createOfflineSyncSkippedHouseholdLeavesNoOrphanLedgerAndRetriesWithFreshIds() throws JsonProcessingException {
+        // UHIS-2697: batch insert collides (e.g. a concurrent request claimed the txnId) → per-row fallback.
+        // Rows must be retried with the rolled-back ids cleared, and the skipped household's member must
+        // not get a ledger row (it would stay InProgress forever).
+        stubCreateOfflineSyncDedup();
+        stubCreateOfflineSyncLogAndQueue();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(
+                householdWithMemberPayload("hh-ok", "txn-hh-ok", "m-ok", "txn-m-ok"),
+                householdWithMemberPayload("hh-taken", "txn-hh-taken", "m-lost", "txn-m-lost")));
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> {
+            List<OfflineSync> rows = invocation.getArgument(0);
+            if (rows.stream().anyMatch(os -> Constants.HOUSEHOLD.equals(os.getType()))) {
+                long id = 100L;
+                for (OfflineSync row : rows) {
+                    row.setId(id++);
+                }
+                throw new DataIntegrityViolationException("idx_offline_sync_txn_id_unique");
+            }
+            return rows;
+        });
+        List<Long> idsAtRetry = new ArrayList<>();
+        when(offlineSyncRepository.saveAndFlush(any(OfflineSync.class))).thenAnswer(invocation -> {
+            OfflineSync row = invocation.getArgument(0);
+            idsAtRetry.add(row.getId());
+            if ("txn-hh-taken".equals(row.getTxnId())) {
+                throw new DataIntegrityViolationException("idx_offline_sync_txn_id_unique");
+            }
+            row.setId(200L);
+            return row;
+        });
+
+        offlineSyncService.createOfflineSync(request);
+
+        assertEquals(2, idsAtRetry.size());
+        assertTrue(idsAtRetry.stream().allMatch(java.util.Objects::isNull));
+        List<OfflineSync> ledgers = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER);
+        assertEquals(1, ledgers.size());
+        assertEquals("txn-m-ok", ledgers.get(0).getTxnId());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
     }
 
     @Test

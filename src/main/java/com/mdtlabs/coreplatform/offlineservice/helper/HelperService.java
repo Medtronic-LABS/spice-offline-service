@@ -109,7 +109,7 @@ public class HelperService {
             MessageDigest messageDigest = MessageDigest.getInstance(Constants.HASH_ALGORITHM_SHA_256);
             byte[] hashBytes = messageDigest.digest(data.getBytes());
             return new BigInteger(Constants.ONE, hashBytes).toString(Constants.SIXTEENTH);
-        } catch (NoSuchAlgorithmException e) {
+        } catch (NoSuchAlgorithmException _) {
             throw new SpiceValidation();
         }
     }

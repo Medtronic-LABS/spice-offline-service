@@ -139,10 +139,10 @@ public class PreSyncScheduler {
         futures.forEach(future -> {
             try {
                 tally.merge(future.get(), 1, Integer::sum);
-            } catch (InterruptedException e) {
+            } catch (InterruptedException _) {
                 Thread.currentThread().interrupt();
                 tally.merge(PreSyncOutcome.FAILED, 1, Integer::sum);
-            } catch (Exception e) {
+            } catch (Exception _) {
                 tally.merge(PreSyncOutcome.FAILED, 1, Integer::sum);
             }
         });
@@ -209,7 +209,7 @@ public class PreSyncScheduler {
             if (!executor.awaitTermination(1, TimeUnit.MINUTES)) {
                 executor.shutdownNow();
             }
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             executor.shutdownNow();
             Thread.currentThread().interrupt();
         }

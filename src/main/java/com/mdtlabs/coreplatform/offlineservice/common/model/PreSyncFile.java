@@ -11,6 +11,7 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 
 /**
  * <p>
@@ -26,6 +27,7 @@ import lombok.Data;
  * </p>
  */
 @Data
+@EqualsAndHashCode(callSuper = false)
 @Entity
 @RestrictAudit
 @Table(name = TableConstants.TABLE_PRE_SYNC_FILE)

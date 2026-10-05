@@ -607,7 +607,7 @@ public class TestDataProvider {
         try {
             return new ObjectMapper().readValue(getCreateOfflineSyncObject(),
                     new TypeReference<Map<String, Object>>() {});
-        } catch (JsonProcessingException exception) {
+        } catch (JsonProcessingException _) {
             return null;
         }
     }

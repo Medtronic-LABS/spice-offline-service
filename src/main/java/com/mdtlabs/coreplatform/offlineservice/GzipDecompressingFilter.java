@@ -122,7 +122,7 @@ public class GzipDecompressingFilter implements Filter {
         public boolean isFinished() {
             try {
                 return sourceStream.available() == Constants.ZERO;
-            } catch (IOException e) {
+            } catch (IOException _) {
                 return true;
             }
         }

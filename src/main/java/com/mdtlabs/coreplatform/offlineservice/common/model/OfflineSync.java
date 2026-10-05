@@ -9,12 +9,14 @@ import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
 import org.hibernate.annotations.Type;
 
 import java.util.Date;
 import java.util.Map;
 
 @Data
+@EqualsAndHashCode(callSuper = false)
 @Entity
 @RestrictAudit
 @Table(name = TableConstants.TABLE_OFFLINE_SYNC)

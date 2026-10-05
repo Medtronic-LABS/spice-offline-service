@@ -467,7 +467,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         try {
             return orgIdObj instanceof Number ? ((Number) orgIdObj).longValue() : Long.parseLong(String.valueOf(orgIdObj));
-        } catch (NumberFormatException ignored) {
+        } catch (NumberFormatException _) {
             return null;
         }
     }
@@ -833,7 +833,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         try {
             return offlineSyncRepository.saveAll(toInsert);
-        } catch (DataIntegrityViolationException e) {
+        } catch (DataIntegrityViolationException _) {
             Logger.logInfo("[DEDUP] Batch insert hit unique txn_id constraint; retrying per row");
             List<OfflineSync> saved = new ArrayList<>();
             for (OfflineSync offlineSync : toInsert) {
@@ -842,7 +842,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSync.setId(null);
                 try {
                     saved.add(offlineSyncRepository.saveAndFlush(offlineSync));
-                } catch (DataIntegrityViolationException dive) {
+                } catch (DataIntegrityViolationException _) {
                     Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + offlineSync.getTxnId());
                 }
             }
@@ -1898,7 +1898,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncRepository.save(offlineSync);
                 try {
                     Thread.sleep(ASSESSMENT_RETRY_BACKOFF_MILLIS * retryAttempts);
-                } catch (InterruptedException interruptedException) {
+                } catch (InterruptedException _) {
                     Thread.currentThread().interrupt();
                     return memberId;
                 }
@@ -3395,7 +3395,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private void awaitFanOut(CompletableFuture<Void> allOf, String logTag, Map<String, CompletableFuture<?>> fanOut) {
         try {
             allOf.get(fetchTimeoutSeconds, TimeUnit.SECONDS);
-        } catch (TimeoutException te) {
+        } catch (TimeoutException _) {
             cancelFutures(fanOut.values());
             Logger.logError(StringUtil.concatString(logTag, " downstream fan-out timed out after ",
                     String.valueOf(fetchTimeoutSeconds), "s; still pending: ", pendingCallNames(fanOut)));

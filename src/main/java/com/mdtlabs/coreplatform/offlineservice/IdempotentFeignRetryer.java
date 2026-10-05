@@ -144,7 +144,7 @@ public final class IdempotentFeignRetryer implements Retryer {
         String path;
         try {
             path = URI.create(url).getPath();
-        } catch (IllegalArgumentException ex) {
+        } catch (IllegalArgumentException _) {
             return "";
         }
         if (Objects.isNull(path) || path.isBlank()) {

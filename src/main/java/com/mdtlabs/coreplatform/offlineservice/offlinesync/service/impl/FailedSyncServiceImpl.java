@@ -113,7 +113,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "retry requested by ", actor(), " ids=", ids.toString(),
                 " force=", String.valueOf(req.force())));
         List<FailedSyncRetryResult> results = new ArrayList<>();
-        ids.forEach(id -> results.add(retryOne(id, req.force(), explicit)));
+        ids.forEach(id -> results.add(retryOne(id, req.force())));
         return results;
     }
 
@@ -135,7 +135,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         };
     }
 
-    private FailedSyncRetryResult retryOne(Long id, boolean force, boolean explicit) {
+    private FailedSyncRetryResult retryOne(Long id, boolean force) {
         try {
             OfflineSync row = offlineSyncRepository.findByIdAndIsDeletedFalse(id);
             if (Objects.isNull(row)) {
@@ -272,7 +272,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     private int clamp(Integer value, int fallback, int min, int maxValue) {
-        return Math.max(min, Math.min(maxValue, Objects.isNull(value) ? fallback : value));
+        return Math.clamp(Objects.isNull(value) ? fallback : value, min, maxValue);
     }
 
     private String actor() {

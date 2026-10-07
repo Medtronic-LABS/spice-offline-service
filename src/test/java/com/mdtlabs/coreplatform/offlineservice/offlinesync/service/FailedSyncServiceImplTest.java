@@ -1,0 +1,279 @@
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.doThrow;
+
+import java.util.Date;
+import java.util.List;
+import java.util.Map;
+
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.domain.Pageable;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryRequest;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryResult;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.AssessmentParentProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.UserSummaryProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.FailedSyncProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.FailedSyncServiceImpl;
+import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
+
+@ExtendWith(MockitoExtension.class)
+class FailedSyncServiceImplTest {
+
+    @Mock
+    private OfflineSyncRepository repository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private ProducerService producerService;
+
+    private FailedSyncServiceImpl service;
+
+    @BeforeEach
+    void setUp() {
+        service = new FailedSyncServiceImpl(repository, userRepository, producerService, new ObjectMapper());
+        ReflectionTestUtils.setField(service, "requestQueueURL", "queue");
+        ReflectionTestUtils.setField(service, "stuckMinutes", 60);
+    }
+
+    private OfflineSync row(Long id, String type, String error) {
+        OfflineSync row = new OfflineSync();
+        row.setId(id);
+        row.setType(type);
+        row.setStatus(Constants.FAILED);
+        row.setErrorMessage(error);
+        row.setRequestId("req-1");
+        row.setRequestData(Map.of(Constants.ENCOUNTER, Map.of(Constants.MEMBER_ID, "m-1")));
+        return row;
+    }
+
+    private FailedSyncProjection projection(Long id, String type, String error) {
+        FailedSyncProjection p = org.mockito.Mockito.mock(FailedSyncProjection.class);
+        org.mockito.Mockito.lenient().when(p.getId()).thenReturn(id);
+        org.mockito.Mockito.lenient().when(p.getType()).thenReturn(type);
+        org.mockito.Mockito.lenient().when(p.getStatus()).thenReturn(Constants.FAILED);
+        org.mockito.Mockito.lenient().when(p.getRequestId()).thenReturn("req-1");
+        org.mockito.Mockito.lenient().when(p.getErrorMessage()).thenReturn(error);
+        org.mockito.Mockito.lenient().when(p.getCreatedBy()).thenReturn(75L);
+        return p;
+    }
+
+    @Test
+    void householdIsQueuedWithItsOwnIdAsTraceId() {
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), eq("queue"));
+        assertEquals("1", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+    }
+
+    @Test
+    void assessmentIsReplayedThroughItsParent() {
+        AssessmentParentProjection parent = org.mockito.Mockito.mock(AssessmentParentProjection.class);
+        when(parent.getRequestId()).thenReturn("req-1");
+        when(parent.getId()).thenReturn(99L);
+        when(repository.findByIdAndIsDeletedFalse(2L)).thenReturn(row(2L, Constants.ASSESSMENT, "Read timed out"));
+        when(repository.findAssessmentParents(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
+                .thenReturn(List.of(parent));
+        when(repository.claimForRetry(eq(2L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+
+        service.retry(new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));
+
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"));
+        assertEquals("99", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        assertTrue(body.getValue().contains("householdMemberId") && body.getValue().contains("m-1"));
+    }
+
+    @Test
+    void assessmentWithoutParentIsSkipped() {
+        when(repository.findByIdAndIsDeletedFalse(2L)).thenReturn(row(2L, Constants.ASSESSMENT, "Read timed out"));
+        when(repository.findAssessmentParents(anyString(), anyList())).thenReturn(List.of());
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void rowThatIsNotFailedOrHasFhirIdIsSkipped() {
+        OfflineSync done = row(3L, Constants.HOUSEHOLD, null);
+        done.setStatus(Constants.IN_PROGRESS);
+        OfflineSync withFhir = row(4L, Constants.HOUSEHOLD, null);
+        withFhir.setFhirId("abc");
+        when(repository.findByIdAndIsDeletedFalse(3L)).thenReturn(done);
+        when(repository.findByIdAndIsDeletedFalse(4L)).thenReturn(withFhir);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(3L, 4L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void deterministicNeedsForce() {
+        when(repository.findByIdAndIsDeletedFalse(5L)).thenReturn(row(5L, Constants.HOUSEHOLD, "HAPI-0389 bad"));
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(5L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+    }
+
+    @Test
+    void lostClaimIsSkippedAndNothingPublished() {
+        when(repository.findByIdAndIsDeletedFalse(6L)).thenReturn(row(6L, Constants.HOUSEHOLD, null));
+        when(repository.claimForRetry(eq(6L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(0);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(6L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void publishFailureReleasesTheClaim() {
+        when(repository.findByIdAndIsDeletedFalse(7L)).thenReturn(row(7L, Constants.HOUSEHOLD, null));
+        when(repository.claimForRetry(eq(7L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+        doThrow(new IllegalStateException("broker down")).when(producerService)
+                .sendMessage(anyString(), anyString(), any(), anyString());
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(7L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+        verify(repository).releaseClaim(7L, Constants.IN_PROGRESS, Constants.FAILED);
+    }
+
+    @Test
+    void autoModePicksOnlyTransientUnlessFlagsSet() {
+        List<FailedSyncProjection> rows = List.of(projection(10L, Constants.HOUSEHOLD, "Connection refused"),
+                projection(11L, Constants.HOUSEHOLD, ""),
+                projection(12L, Constants.HOUSEHOLD, "HAPI-1 x"),
+                projection(13L, Constants.HOUSEHOLD, "weird"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
+                .thenReturn(rows);
+        when(repository.findByIdAndIsDeletedFalse(10L)).thenReturn(row(10L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(10L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(null);
+
+        assertEquals(1, results.size());
+        assertEquals(10L, results.get(0).id());
+    }
+
+    @Test
+    void listMarksOnlyTransientReplayableRowsRetryable() {
+        List<FailedSyncProjection> rows = List.of(projection(20L, Constants.HOUSEHOLD, "Connection refused"),
+                projection(21L, Constants.HOUSEHOLD, "HAPI-9 x"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
+                .thenReturn(rows);
+
+        List<FailedSyncDTO> list = service.listFailed(null, null, null, null);
+
+        assertTrue(list.get(0).retryable());
+        assertEquals(false, list.get(1).retryable());
+        assertEquals("DETERMINISTIC", list.get(1).category());
+    }
+
+    @Test
+    void listCarriesUsernameAndRolesOfTheSyncingUser() {
+        List<FailedSyncProjection> rows = List.of(projection(30L, Constants.HOUSEHOLD, "Connection refused"));
+        UserSummaryProjection user = org.mockito.Mockito.mock(UserSummaryProjection.class);
+        when(user.getUserId()).thenReturn(75L);
+        when(user.getUsername()).thenReturn("sk.user");
+        when(user.getRoles()).thenReturn("ROLE_SK,ROLE_PO");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
+                .thenReturn(rows);
+        when(userRepository.findUserSummaries(anyCollection())).thenReturn(List.of(user));
+
+        FailedSyncDTO dto = service.listFailed(null, null, null, null).get(0);
+
+        assertEquals(75L, dto.createdBy());
+        assertEquals("sk.user", dto.createdByUsername());
+        assertEquals(List.of("ROLE_SK", "ROLE_PO"), dto.createdByRoles());
+    }
+
+    @Test
+    void listHandlesUnknownUser() {
+        List<FailedSyncProjection> rows = List.of(projection(31L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
+                .thenReturn(rows);
+        when(userRepository.findUserSummaries(anyCollection())).thenReturn(List.of());
+
+        FailedSyncDTO dto = service.listFailed(null, null, null, null).get(0);
+
+        assertEquals(null, dto.createdByUsername());
+        assertTrue(dto.createdByRoles().isEmpty());
+    }
+
+    @Test
+    void stuckInProgressRowIsListedAsStuckAndNotAutoRetryable() {
+        FailedSyncProjection stuck = projection(40L, Constants.HOUSEHOLD, null);
+        when(stuck.getStatus()).thenReturn(Constants.IN_PROGRESS);
+        List<FailedSyncProjection> rows = List.of(stuck);
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
+
+        FailedSyncDTO dto = service.listFailed(null, null, null, null).get(0);
+
+        assertEquals("STUCK", dto.category());
+        assertEquals(Constants.IN_PROGRESS, dto.status());
+        assertEquals(false, dto.retryable());
+    }
+
+    @Test
+    void stuckInProgressRowIsRetriedAndFreshOneIsNot() {
+        OfflineSync stuck = row(41L, Constants.HOUSEHOLD, null);
+        stuck.setStatus(Constants.IN_PROGRESS);
+        stuck.setUpdatedAt(new Date(System.currentTimeMillis() - 2 * 3600 * 1000L));
+        OfflineSync fresh = row(42L, Constants.HOUSEHOLD, null);
+        fresh.setStatus(Constants.IN_PROGRESS);
+        fresh.setUpdatedAt(new Date());
+        when(repository.findByIdAndIsDeletedFalse(41L)).thenReturn(stuck);
+        when(repository.findByIdAndIsDeletedFalse(42L)).thenReturn(fresh);
+        when(repository.claimForRetry(eq(41L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(41L, 42L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
+    }
+}

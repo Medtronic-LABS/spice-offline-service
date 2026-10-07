@@ -177,6 +177,11 @@ app:
     # measured at about 3.5 minutes, so a 120 second cap cancelled a call that was still
     # working and then the retry sent that same bulk read again.
     fetchTimeoutSeconds: ${OFFLINE_SYNC_FETCH_TIMEOUT_SECONDS:300}
+  failed-sync:
+    # Roles (besides super users) allowed to list and retry Failed offline_sync rows; comma-separated
+    admin-roles: ${FAILED_SYNC_ADMIN_ROLES:SUPER_ADMIN}
+    # An InProgress row not updated for this many minutes is listed as stuck and can be retried
+    stuck-minutes: ${FAILED_SYNC_STUCK_MINUTES:60}
   pre-sync:
     # When false (default), first sync always uses live API assembly (never reads/writes the bucket).
     # Flip to true once object storage is validated. Pair with PRE_SYNC_SCHEDULING_ENABLED for the nightly job.

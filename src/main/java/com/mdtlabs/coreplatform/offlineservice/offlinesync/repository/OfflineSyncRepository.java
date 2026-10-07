@@ -1,13 +1,18 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository;
 
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.AssessmentParentProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.FailedSyncProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncSummaryProjection;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 
@@ -261,4 +266,66 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
                                     @Param("type") String type,
                                     @Param("assessmentType") String assessmentType,
                                     @Param("spiceUserIds") List<Integer> spiceUserIds);
+
+    /**
+     * Failed rows, plus InProgress rows untouched since {@code stuckBefore}, that never produced a FHIR
+     * resource, oldest id first, without request_data.
+     *
+     * @param failed      the failed status value
+     * @param inProgress  the in-progress status value
+     * @param stuckBefore an InProgress row counts as stuck when it was last updated before this time
+     * @param since    only rows updated on or after this time
+     * @param types    row types to include (never empty)
+     * @param pageable caps the result size
+     * @return failed rows
+     */
+    @Query("select o.id as id, o.type as type, o.status as status, o.retryAttempts as retryAttempts, o.txnId as txnId, "
+            + "o.requestId as requestId, o.appVersion as appVersion, o.deviceId as deviceId, "
+            + "o.createdBy as createdBy, o.errorMessage as errorMessage, o.updatedAt as updatedAt "
+            + "from OfflineSync o where (o.status = :failed or (o.status = :inProgress "
+            + "and o.updatedAt < :stuckBefore)) and o.isDeleted = false and o.fhirId is null "
+            + "and o.updatedAt >= :since and o.type in (:types) order by o.id")
+    List<FailedSyncProjection> findFailedSummaries(@Param("failed") String failed,
+                                                   @Param("inProgress") String inProgress,
+                                                   @Param("stuckBefore") Date stuckBefore,
+                                                   @Param("since") Date since,
+                                                   @Param("types") List<String> types, Pageable pageable);
+
+    /**
+     * Parent rows of Assessment rows, one per request_id (the lowest id).
+     *
+     * @param parentType the parent row type
+     * @param requestIds request ids of the Assessment rows
+     * @return parent id per request id
+     */
+    @Query("select p.requestId as requestId, min(p.id) as id from OfflineSync p "
+            + "where p.type = :parentType and p.isDeleted = false and p.requestId in (:requestIds) "
+            + "group by p.requestId")
+    List<AssessmentParentProjection> findAssessmentParents(@Param("parentType") String parentType,
+                                                           @Param("requestIds") List<String> requestIds);
+
+    /**
+     * Atomically takes ownership of a Failed row for a retry, so two concurrent retry requests can never
+     * both re-queue it (a replayed household that already succeeded would be created twice).
+     *
+     * @return 1 when this caller now owns the retry, 0 when the row was no longer Failed
+     */
+    @Modifying
+    @Transactional
+    @Query("update OfflineSync o set o.status = :to, o.retryAttempts = 0, o.updatedAt = CURRENT_TIMESTAMP "
+            + "where o.id = :id and o.fhirId is null and o.isDeleted = false and (o.status = :failed "
+            + "or (o.status = :to and o.updatedAt < :stuckBefore))")
+    int claimForRetry(@Param("id") Long id, @Param("failed") String failed, @Param("to") String to,
+                      @Param("stuckBefore") Date stuckBefore);
+
+    /**
+     * Gives a claimed row back to Failed when it could not be queued.
+     *
+     * @return 1 when the claim was released
+     */
+    @Modifying
+    @Transactional
+    @Query("update OfflineSync o set o.status = :to, o.updatedAt = CURRENT_TIMESTAMP "
+            + "where o.id = :id and o.status = :from")
+    int releaseClaim(@Param("id") Long id, @Param("from") String from, @Param("to") String to);
 }

@@ -1,13 +1,18 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository;
 
+import java.util.Collection;
+import java.util.List;
+
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.PreSyncCandidateProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.UserSummaryProjection;
 
 /**
  * <p>
@@ -100,5 +105,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
      */
     @Query(value = GET_PRE_SYNC_CANDIDATES, countQuery = COUNT_PRE_SYNC_CANDIDATES, nativeQuery = true)
     Page<PreSyncCandidateProjection> findPreSyncCandidates(Pageable pageable);
+
+    /**
+     * Username and role names for the given users, one row per user (a user with several roles gets them
+     * comma-separated), so a listing of Failed rows can show who synced each one.
+     *
+     * @param ids user ids
+     * @return one row per existing user
+     */
+    @Query(value = "select u.id as userId, u.username as username,"
+            + " string_agg(distinct r.name, ',') as roles"
+            + " from \"user\" u"
+            + " left join user_role ur on ur.user_id = u.id"
+            + " left join role r on r.id = ur.role_id and r.is_deleted = false"
+            + " where u.id in (:ids) group by u.id, u.username", nativeQuery = true)
+    List<UserSummaryProjection> findUserSummaries(@Param("ids") Collection<Long> ids);
 
 }

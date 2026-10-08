@@ -3,11 +3,14 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.controller;
 import com.mdtlabs.coreplatform.commonservice.common.SuccessMessage;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.VillageDTO;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.AdminServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.OfflineSyncResponseDTO;
@@ -37,9 +40,11 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 import java.util.zip.GZIPOutputStream;
 
@@ -92,6 +97,93 @@ class OfflineSyncControllerTest {
         //then
         SuccessResponse<Boolean> actualResponse = offlineSyncController.createOfflineSync(request);
         Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
+    }
+
+    @Test
+    void createOfflineSync_nullVillageIdOnNestedAssessment_skipsOnlyThatRecordAndStampsSiblings() {
+        //given - UHIS-2703: a null villageId on a nested assessment used to throw a NumberFormatException
+        //that aborted organization-stamping for every household member processed after it.
+        UserContextDTO userContext = new UserContextDTO();
+        userContext.setId(1L);
+        userContext.setOrganizationIds(Set.of(10L));
+        UserContextHolder.setUserDto(userContext);
+
+        HealthFacilityDTO healthFacility = new HealthFacilityDTO();
+        healthFacility.setFhirId("facility-fhir-1");
+        VillageDTO village = new VillageDTO();
+        village.setId(100L);
+        healthFacility.setLinkedVillages(List.of(village));
+        when(adminServiceApiInterface.getFacilityByTenants(any(), any(), any())).thenReturn(List.of(healthFacility));
+
+        Map<String, Object> assessmentProvenance = new HashMap<>();
+        Map<String, Object> assessmentEncounter = new HashMap<>();
+        assessmentEncounter.put(Constants.PROVENANCE, assessmentProvenance);
+        Map<String, Object> assessmentWithNullVillageId = new HashMap<>();
+        assessmentWithNullVillageId.put(Constants.REFERENCE_ID, "assessment-ref-1");
+        assessmentWithNullVillageId.put(Constants.VILLAGE_ID, null);
+        assessmentWithNullVillageId.put(Constants.ENCOUNTER, assessmentEncounter);
+
+        Map<String, Object> member1Provenance = new HashMap<>();
+        member1Provenance.put(Constants.SPICE_USER_ID, 1L);
+        Map<String, Object> member1 = new HashMap<>();
+        member1.put(Constants.REFERENCE_ID, "member-ref-1");
+        member1.put(Constants.VILLAGE_ID, 100L);
+        member1.put(Constants.PROVENANCE, member1Provenance);
+        member1.put(Constants.ASSESSMENTS, List.of(assessmentWithNullVillageId));
+
+        Map<String, Object> member2Provenance = new HashMap<>();
+        member2Provenance.put(Constants.SPICE_USER_ID, 1L);
+        Map<String, Object> member2 = new HashMap<>();
+        member2.put(Constants.REFERENCE_ID, "member-ref-2");
+        member2.put(Constants.VILLAGE_ID, 100L);
+        member2.put(Constants.PROVENANCE, member2Provenance);
+
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.HOUSEHOLD_MEMBERS, new ArrayList<>(List.of(member1, member2)));
+        doNothing().when(offlineSyncService).createOfflineSync(any());
+
+        //when
+        SuccessResponse<Boolean> actualResponse = offlineSyncController.createOfflineSync(request);
+
+        //then - no exception propagates, member1 (processed before the bad nested assessment) is still
+        //stamped, the bad assessment itself is left unstamped, and member2 (processed after it in the
+        //same forEach) is still stamped instead of being silently skipped.
+        Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
+        Assertions.assertEquals("facility-fhir-1", member1Provenance.get(Constants.ORGANIZATION_ID));
+        Assertions.assertNull(assessmentProvenance.get(Constants.ORGANIZATION_ID));
+        Assertions.assertEquals("facility-fhir-1", member2Provenance.get(Constants.ORGANIZATION_ID));
+    }
+
+    @Test
+    void createOfflineSync_nullSpiceUserIdOnFirstRecord_doesNotThrowAndFallsBackGracefully() {
+        //given - UHIS-2703 item 5: getProvenanceUserId() reuses the same unguarded parser on the first
+        //record's spiceUserId, before any per-record stamping runs; a null there used to abort the whole
+        //request's organization-stamping immediately.
+        UserContextDTO userContext = new UserContextDTO();
+        userContext.setId(1L);
+        userContext.setOrganizationIds(Set.of(10L));
+        UserContextHolder.setUserDto(userContext);
+
+        when(offlineSyncService.getOrganizationIdsBasedOnUserId(null)).thenReturn(List.of());
+        when(adminServiceApiInterface.getFacilityByTenants(any(), any(), any())).thenReturn(List.of());
+
+        Map<String, Object> memberProvenance = new HashMap<>();
+        memberProvenance.put(Constants.SPICE_USER_ID, null);
+        Map<String, Object> member = new HashMap<>();
+        member.put(Constants.REFERENCE_ID, "member-ref-1");
+        member.put(Constants.VILLAGE_ID, 100L);
+        member.put(Constants.PROVENANCE, memberProvenance);
+
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.HOUSEHOLD_MEMBERS, List.of(member));
+        doNothing().when(offlineSyncService).createOfflineSync(any());
+
+        //when
+        SuccessResponse<Boolean> actualResponse = offlineSyncController.createOfflineSync(request);
+
+        //then - falls back to the null-safe organizationId lookup instead of throwing before it is reached
+        Assertions.assertEquals(HttpStatus.SC_CREATED, actualResponse.getStatusCode().value());
+        verify(offlineSyncService).getOrganizationIdsBasedOnUserId(null);
     }
 
     @Test

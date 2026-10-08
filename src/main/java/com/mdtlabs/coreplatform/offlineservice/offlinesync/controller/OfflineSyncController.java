@@ -386,7 +386,9 @@ public class OfflineSyncController {
         if (Objects.nonNull(households)) {
             households.forEach(household -> {
                 Map<String, Object> provenance = (Map<String, Object>) household.get(Constants.PROVENANCE);
-                String orgId = villageFacilityMap.get(parseVillageId(household.get(Constants.VILLAGE_ID)));
+                Long villageId = parseVillageId(household.get(Constants.VILLAGE_ID));
+                logUnresolvedVillageId(Constants.HOUSEHOLD, household.get(Constants.REFERENCE_ID), villageId);
+                String orgId = villageFacilityMap.get(villageId);
                 if (Objects.nonNull(orgId)) {
                     provenance.put(Constants.ORGANIZATION_ID, orgId);
                 }
@@ -405,7 +407,9 @@ public class OfflineSyncController {
         if (Objects.nonNull(householdMembers)) {
             householdMembers.forEach(householdMember -> {
                 Map<String, Object> provenance = (Map<String, Object>) householdMember.get(Constants.PROVENANCE);
-                String orgId = villageFacilityMap.get(parseVillageId(householdMember.get(Constants.VILLAGE_ID)));
+                Long villageId = parseVillageId(householdMember.get(Constants.VILLAGE_ID));
+                logUnresolvedVillageId(Constants.HOUSEHOLD_MEMBER, householdMember.get(Constants.REFERENCE_ID), villageId);
+                String orgId = villageFacilityMap.get(villageId);
                 if (Objects.nonNull(orgId)) {
                     provenance.put(Constants.ORGANIZATION_ID, orgId);
                 }
@@ -426,7 +430,9 @@ public class OfflineSyncController {
         if (Objects.nonNull(assessments)) {
             assessments.forEach(assessment -> {
                 Map<String, Object> provenance = (Map<String, Object>) ((Map<String, Object>) assessment.get(Constants.ENCOUNTER)).get(Constants.PROVENANCE);
-                String orgId = villageFacilityMap.get(parseVillageId(assessment.get(Constants.VILLAGE_ID)));
+                Long villageId = parseVillageId(assessment.get(Constants.VILLAGE_ID));
+                logUnresolvedVillageId(Constants.ASSESSMENT, assessment.get(Constants.REFERENCE_ID), villageId);
+                String orgId = villageFacilityMap.get(villageId);
                 if (Objects.nonNull(orgId)) {
                     provenance.put(Constants.ORGANIZATION_ID, orgId);
                 }
@@ -443,7 +449,9 @@ public class OfflineSyncController {
         if (Objects.nonNull(followUps)) {
             followUps.forEach(followUp -> {
                 Map<String, Object> provenance = (Map<String, Object>) followUp.get(Constants.PROVENANCE);
-                String orgId = villageFacilityMap.get(parseVillageId(followUp.get(Constants.VILLAGE_ID)));
+                Long villageId = parseVillageId(followUp.get(Constants.VILLAGE_ID));
+                logUnresolvedVillageId(Constants.FOLLOW_UP, followUp.get(Constants.REFERENCE_ID), villageId);
+                String orgId = villageFacilityMap.get(villageId);
                 if (Objects.nonNull(orgId)) {
                     provenance.put(Constants.ORGANIZATION_ID, orgId);
                 }
@@ -451,15 +459,37 @@ public class OfflineSyncController {
         }
     }
     /**
+     * Logs a record so a missing/unparseable villageId can be traced back to the exact record later,
+     * since the raw payload is not captured anywhere else once this method returns.
+     *
+     * @param recordType  - record type (Household/HouseholdMember/Assessment/FollowUp)
+     * @param referenceId - the record's client referenceId, if present
+     * @param villageId   - the already-parsed village id, null when parsing failed or the value was absent
+     */
+    private void logUnresolvedVillageId(String recordType, Object referenceId, Long villageId) {
+        if (Objects.isNull(villageId)) {
+            Logger.logWarn(StringUtil.concatString(recordType, " with referenceId=", String.valueOf(referenceId),
+                    " has a missing/unparseable villageId; organization not stamped for this record"));
+        }
+    }
+    /**
      * Parse village id object
      *
      * @param villageObject - village object
-     * @return village Id
+     * @return village Id, or {@code null} when the value is absent or cannot be parsed as a Long
      */
     private Long parseVillageId(Object villageObject) {
-        return (villageObject instanceof Long longValue) ?
-                longValue :
-                Long.parseLong(String.valueOf(villageObject));
+        if (Objects.isNull(villageObject)) {
+            return null;
+        }
+        if (villageObject instanceof Long longValue) {
+            return longValue;
+        }
+        try {
+            return Long.parseLong(String.valueOf(villageObject));
+        } catch (NumberFormatException _) {
+            return null;
+        }
     }
 
 
@@ -505,7 +535,12 @@ public class OfflineSyncController {
         Map<String, Object> provenance = isNested ?
                 (Map<String, Object>) ((Map<String, Object>) data.get(Constants.ENCOUNTER)).get(Constants.PROVENANCE)
                 : (Map<String, Object>) data.get(Constants.PROVENANCE);
-        return parseVillageId(provenance.get(Constants.SPICE_USER_ID));
+        Long spiceUserId = parseVillageId(provenance.get(Constants.SPICE_USER_ID));
+        if (Objects.isNull(spiceUserId)) {
+            Logger.logWarn("Unable to resolve spiceUserId from the first record's provenance in this offline-sync "
+                    + "request; organization lookup for the whole request will be skipped");
+        }
+        return spiceUserId;
     }
 
     /**

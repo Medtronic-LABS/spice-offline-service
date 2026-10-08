@@ -1420,6 +1420,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         String.valueOf(traceId), " type=", String.valueOf(offlineSync.getType()),
                         " finalStatus=", String.valueOf(offlineSync.getStatus()), " instance=", instanceId));
             }
+        } catch (BadRequestException e) {
+            Logger.logError("Validation error while processing request queue", e.getMessage());
+            offlineSync.setErrorMessage(e.getMessage());
+            offlineSync.setStatus(Constants.FAILED);
+            offlineSyncRepository.save(offlineSync);
         } catch (Exception e) {
             String errorMessage = buildErrorMessage(e);
             Logger.logError(StringUtil.concatString("Error while processing request queue - ", errorMessage), e);
@@ -1515,6 +1520,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
         AsyncSpiceUserContextHolder.set(Objects.nonNull(household.getProvenance()) ? household.getProvenance().getSpiceUserId() : null);
         try {
+            if (Objects.nonNull(household.getHouseholdMembers())) {
+                household.getHouseholdMembers().forEach(this::validateDateOfBirthRequired);
+            }
             String bearerToken = getAccessToken();
             HouseholdDTO householdResponse = Objects.isNull(household.getId()) ?
                     spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, household).getBody() :
@@ -1654,6 +1662,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * <p>
      * process the pnc-child details from household member.
      * </p>
+     * Date of birth is not re-validated here: every caller (processHouseholdData, processMemberData)
+     * already runs validateDateOfBirthRequired over the parent member, which recurses into children
+     * before this method is ever reached.
      *
      * @param householdMember      - HouseholdMemberDTO
      * @param householdOfflineSync - OfflineSync
@@ -1885,6 +1896,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             } else if (Constants.ASSESSMENT.equals(type)) {
                 processAssessmentData(data, offlineSync);
             }
+        } catch (BadRequestException e) {
+            Logger.logError(StringUtil.concatString("Validation error while processing request ", type), e.getMessage());
+            offlineSync.setErrorMessage(e.getMessage());
+            offlineSync.setStatus(Constants.FAILED);
+            offlineSyncRepository.save(offlineSync);
         } catch (Exception e) {
             String errorMessage = buildErrorMessage(e);
             Logger.logError(StringUtil.concatString("Error while processing request ", type, " - ", errorMessage), e);
@@ -1921,6 +1937,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
         AsyncSpiceUserContextHolder.set(Objects.nonNull(householdMember.getProvenance()) ? householdMember.getProvenance().getSpiceUserId() : null);
         try {
+            validateDateOfBirthRequired(householdMember);
             String bearerToken = getAccessToken();
             HouseholdMemberDTO householdMemberResponse = Objects.isNull(householdMember.getId()) ?
                     spiceServiceApiInterface.createHouseHoldMember(bearerToken, Constants.CLIENT, householdMember).getBody() :
@@ -3655,6 +3672,26 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Object encounterObj = assessment.get(Constants.ENCOUNTER);
         if (encounterObj instanceof Map) {
             enrichMapProvenanceSpiceUserIdFromContext((Map<String, Object>) encounterObj);
+        }
+    }
+
+    /**
+     * Rejects household member sync when date of birth is missing (e.g. migrated offline payloads).
+     */
+    private void validateDateOfBirthRequired(HouseholdMemberDTO householdMember) {
+        if (Objects.isNull(householdMember) || Objects.isNull(householdMember.getDateOfBirth())) {
+            String identifier;
+            if (Objects.isNull(householdMember)) {
+                identifier = null;
+            } else if (StringUtils.isNotBlank(householdMember.getReferenceId())) {
+                identifier = householdMember.getReferenceId();
+            } else {
+                identifier = householdMember.getId();
+            }
+            throw new BadRequestException(1020, Objects.toString(identifier, UNKNOWN_REQUEST_DETAIL));
+        }
+        if (Objects.nonNull(householdMember.getChildren())) {
+            householdMember.getChildren().forEach(this::validateDateOfBirthRequired);
         }
     }
 

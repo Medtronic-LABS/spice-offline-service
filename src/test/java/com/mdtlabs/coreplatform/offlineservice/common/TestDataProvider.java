@@ -76,6 +76,7 @@ public class TestDataProvider {
        // householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         householdMemberDTO.setProvenance(getProvenance());
+        householdMemberDTO.setDateOfBirth(getFixedDate());
         householdMemberDTO.setDisability("absent");
         householdMemberDTO.setMaritalStatus("married");
         return householdMemberDTO;
@@ -428,6 +429,7 @@ public class TestDataProvider {
         member.setHouseholdReferenceId(TestConstants.STRING_ONE);
         member.setPatientId(TestConstants.PATIENT_ID);
         member.setVillageId(TestConstants.ONE);
+        member.setDateOfBirth(getFixedDate());
         member.setAssessments(List.of(getAssessmentData()));
         member.setProvenance(getProvenance());
 
@@ -700,6 +702,7 @@ public class TestDataProvider {
        // householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         householdMemberDTO.setProvenance(getProvenance());
+        householdMemberDTO.setDateOfBirth(getFixedDate());
         householdMemberDTO.setChildren(List.of(getHouseHoldMember()));
         return householdMemberDTO;
     }

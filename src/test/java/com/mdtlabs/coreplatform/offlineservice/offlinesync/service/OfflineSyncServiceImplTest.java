@@ -1337,6 +1337,38 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     /**
+     * UHIS-2102: a household member with no dateOfBirth must be rejected as a terminal failure
+     * (not retried like a transient Feign error), and the error must name the offending member so
+     * it can be triaged. Validation now runs before {@code getAccessToken()}, so no token/Redis
+     * stubbing is needed here - reaching {@code createHouseHold} at all would mean validation was
+     * skipped.
+     */
+    @Test
+    void processHouseholdCreateDataWithMissingMemberDateOfBirthFailsWithoutRetry() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        HouseholdMemberDTO member = householdDTO.getHouseholdMembers().get(Constants.ZERO);
+        member.setDateOfBirth(null);
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+
+        assertEquals(Constants.FAILED, offlineSync.getStatus());
+        assertTrue(offlineSync.getErrorMessage().contains(member.getReferenceId()));
+        assertEquals(0, offlineSync.getRetryAttempts());
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any());
+    }
+
+    /**
      * UHIS-2324: builds a real {@link FeignException.FeignClientException} the same way Feign's
      * default {@code ErrorDecoder} would (via {@link FeignException#errorStatus}), so tests exercise
      * the actual message/body Feign produces rather than a bare Mockito stub of the exception class.
@@ -2111,6 +2143,34 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
         assertEquals(spiceBody, offlineSync.getErrorMessage());
         assertEquals(Constants.FAILED, offlineSync.getStatus());
+    }
+
+    /**
+     * UHIS-2102: mirrors the household-level test, but for the {@code HOUSEHOLD_MEMBER} standalone
+     * update/create path reached via {@code processMemberAssessmentFollowup} -> {@code processMemberData}.
+     * A missing dateOfBirth must fail terminally (no retry even though retryAttempts is below the
+     * retry ceiling) and the error must identify the member, instead of retrying a permanently
+     * invalid payload up to 3 times like a transient Feign error would.
+     */
+    @Test
+    void processMemberAssessmentFollowup_householdMemberType_missingDateOfBirthFailsWithoutRetry() throws JsonProcessingException {
+        HouseholdMemberDTO householdMember = TestDataProvider.getHouseHoldMember();
+        householdMember.setDateOfBirth(null);
+        String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMember);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(householdMember), null, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        offlineSync.setRetryAttempts(TestConstants.INT_ZERO);
+
+        when(objectMapper.readValue(serializedHouseholdMemberData, HouseholdMemberDTO.class)).thenReturn(householdMember);
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processMemberAssessmentFollowup",
+                serializedHouseholdMemberData, Constants.HOUSEHOLD_MEMBER, offlineSync);
+
+        assertEquals(Constants.FAILED, offlineSync.getStatus());
+        assertTrue(offlineSync.getErrorMessage().contains(householdMember.getReferenceId()));
+        assertEquals(TestConstants.INT_ZERO, offlineSync.getRetryAttempts());
+        verify(spiceServiceApiInterface, never()).createHouseHoldMember(any(), any(), any());
+        verify(spiceServiceApiInterface, never()).updateHouseHoldMember(any(), any(), any());
     }
 
     private static NoFallbackAvailableException spiceClientError(String path, String body) {

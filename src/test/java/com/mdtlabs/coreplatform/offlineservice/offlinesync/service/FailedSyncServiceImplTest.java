@@ -33,7 +33,7 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryResult;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.OfflineSyncRepository;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
-import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.AssessmentParentProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.ParentRowProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.UserSummaryProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.FailedSyncProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.FailedSyncServiceImpl;
@@ -98,11 +98,11 @@ class FailedSyncServiceImplTest {
 
     @Test
     void assessmentIsReplayedThroughItsParent() {
-        AssessmentParentProjection parent = org.mockito.Mockito.mock(AssessmentParentProjection.class);
+        ParentRowProjection parent = org.mockito.Mockito.mock(ParentRowProjection.class);
         when(parent.getRequestId()).thenReturn("req-1");
         when(parent.getId()).thenReturn(99L);
         when(repository.findByIdAndIsDeletedFalse(2L)).thenReturn(row(2L, Constants.ASSESSMENT, "Read timed out"));
-        when(repository.findAssessmentParents(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
+        when(repository.findParentsByRequestId(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
                 .thenReturn(List.of(parent));
         when(repository.claimForRetry(eq(2L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
 
@@ -115,10 +115,142 @@ class FailedSyncServiceImplTest {
         assertTrue(body.getValue().contains("householdMemberId") && body.getValue().contains("m-1"));
     }
 
+    private OfflineSync memberRow(Long id, String error) {
+        OfflineSync row = row(id, Constants.HOUSEHOLD_MEMBER, error);
+        row.setRequestData(Map.of(Constants.TXN_ID, "txn-1", "name", "Amara"));
+        return row;
+    }
+
+    private ParentRowProjection parent(Long id) {
+        ParentRowProjection parent = org.mockito.Mockito.mock(ParentRowProjection.class);
+        when(parent.getRequestId()).thenReturn("req-1");
+        when(parent.getId()).thenReturn(id);
+        return parent;
+    }
+
+    @Test
+    void householdMemberIsReplayedThroughItsHouseholdMemberMapParent() {
+        OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
+        parentRow.setRequestData(Map.of("householdId", "hh-7"));
+        when(repository.findByIdAndIsDeletedFalse(50L)).thenReturn(memberRow(50L, "Read timed out"));
+        when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+        when(repository.claimForRetry(eq(50L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(50L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"));
+        // Queued under the parent's id, because the consumer has no case for HouseholdMember.
+        assertEquals("99", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        // The parent envelope is preserved and carries only this one member. The payload is a JSON string
+        // nested inside the ConsumerData envelope, so its own quotes come through escaped.
+        assertTrue(body.getValue().contains("\\\"householdId\\\":\\\"hh-7\\\""));
+        assertTrue(body.getValue().contains("householdMembers") && body.getValue().contains("Amara"));
+    }
+
+    @Test
+    void householdMemberWithoutParentIsSkipped() {
+        when(repository.findByIdAndIsDeletedFalse(51L)).thenReturn(memberRow(51L, "Read timed out"));
+        when(repository.findParentsByRequestId(anyString(), anyList())).thenReturn(List.of());
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(51L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any());
+    }
+
+    @Test
+    void householdMemberWithoutTxnIdIsNeverReplayed() {
+        OfflineSync noTxn = row(52L, Constants.HOUSEHOLD_MEMBER, "Read timed out");
+        noTxn.setRequestData(Map.of("name", "Amara"));
+        when(repository.findByIdAndIsDeletedFalse(52L)).thenReturn(noTxn);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(52L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+        assertTrue(results.get(0).detail().contains("txnId"));
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void householdMemberRowsAreListed() {
+        FailedSyncProjection member = projection(53L, Constants.HOUSEHOLD_MEMBER, "Connection refused");
+        when(member.getTxnId()).thenReturn("txn-1");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of(member));
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+
+        FailedSyncDTO dto = service.listFailed(90, null, null, 200).get(0);
+
+        assertEquals(Constants.HOUSEHOLD_MEMBER, dto.type());
+        assertEquals(99L, dto.parentId());
+        assertTrue(dto.retryable());
+    }
+
+    @Test
+    void householdMemberWithoutParentOrTxnIdIsListedButNotRetryable() {
+        FailedSyncProjection orphan = projection(54L, Constants.HOUSEHOLD_MEMBER, "Connection refused");
+        when(orphan.getTxnId()).thenReturn("txn-1");
+        FailedSyncProjection noTxn = projection(55L, Constants.HOUSEHOLD_MEMBER, "Connection refused");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of(orphan, noTxn));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(List.of());
+
+        List<FailedSyncDTO> list = service.listFailed(90, null, null, 200);
+
+        assertEquals(2, list.size());
+        assertEquals(null, list.get(0).parentId());
+        assertEquals(false, list.get(0).retryable());
+        assertEquals(false, list.get(1).retryable());
+    }
+
+    @Test
+    void assessmentAndMemberInOneRequestGetTheirOwnParents() {
+        FailedSyncProjection assessment = projection(60L, Constants.ASSESSMENT, "Connection refused");
+        FailedSyncProjection member = projection(61L, Constants.HOUSEHOLD_MEMBER, "Connection refused");
+        when(member.getTxnId()).thenReturn("txn-1");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of(assessment, member));
+        List<ParentRowProjection> assessmentParents = List.of(parent(90L));
+        List<ParentRowProjection> memberParents = List.of(parent(91L));
+        when(repository.findParentsByRequestId(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
+                .thenReturn(assessmentParents);
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList()))
+                .thenReturn(memberParents);
+
+        List<FailedSyncDTO> list = service.listFailed(90, null, null, 200);
+
+        // Same request_id, two different parent rows - the mapping must be per row, not per request.
+        assertEquals(90L, list.get(0).parentId());
+        assertEquals(91L, list.get(1).parentId());
+    }
+
+    @Test
+    void typeFilterStillNarrowsToOneType() {
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of());
+
+        service.listFailed(90, Constants.HOUSEHOLD_MEMBER, null, 200);
+
+        ArgumentCaptor<List<String>> types = ArgumentCaptor.forClass(List.class);
+        verify(repository).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class),
+                types.capture(), any(Pageable.class));
+        assertEquals(List.of(Constants.HOUSEHOLD_MEMBER), types.getValue());
+    }
+
     @Test
     void assessmentWithoutParentIsSkipped() {
         when(repository.findByIdAndIsDeletedFalse(2L)).thenReturn(row(2L, Constants.ASSESSMENT, "Read timed out"));
-        when(repository.findAssessmentParents(anyString(), anyList())).thenReturn(List.of());
+        when(repository.findParentsByRequestId(anyString(), anyList())).thenReturn(List.of());
 
         List<FailedSyncRetryResult> results = service.retry(
                 new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));

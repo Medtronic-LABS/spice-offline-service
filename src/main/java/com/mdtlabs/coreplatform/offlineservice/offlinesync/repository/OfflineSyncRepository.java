@@ -1,7 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository;
 
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
-import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.AssessmentParentProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.ParentRowProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.FailedSyncProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
@@ -292,17 +292,17 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
                                                    @Param("types") List<String> types, Pageable pageable);
 
     /**
-     * Parent rows of Assessment rows, one per request_id (the lowest id).
+     * Parent rows of the given type, one per request_id (the lowest id).
      *
-     * @param parentType the parent row type
-     * @param requestIds request ids of the Assessment rows
+     * @param parentType the parent row type, e.g. MemberAssessmentFollowUpMap or HouseholdMemberMap
+     * @param requestIds request ids of the child rows
      * @return parent id per request id
      */
     @Query("select p.requestId as requestId, min(p.id) as id from OfflineSync p "
             + "where p.type = :parentType and p.isDeleted = false and p.requestId in (:requestIds) "
             + "group by p.requestId")
-    List<AssessmentParentProjection> findAssessmentParents(@Param("parentType") String parentType,
-                                                           @Param("requestIds") List<String> requestIds);
+    List<ParentRowProjection> findParentsByRequestId(@Param("parentType") String parentType,
+                                                     @Param("requestIds") List<String> requestIds);
 
     /**
      * Atomically takes ownership of a Failed row for a retry, so two concurrent retry requests can never

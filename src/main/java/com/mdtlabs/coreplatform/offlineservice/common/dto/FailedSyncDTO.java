@@ -8,7 +8,7 @@ import java.util.List;
  * request_data, so the listing carries no patient or household details.
  *
  * @param id             offline_sync id
- * @param type           Household or Assessment
+ * @param type           Household, Assessment or HouseholdMember
  * @param status         Failed, or InProgress when stuck past the threshold
  * @param retryAttempts  attempts already used
  * @param txnId          device transaction id
@@ -21,7 +21,8 @@ import java.util.List;
  * @param errorMessage   stored error, truncated
  * @param category       TRANSIENT, BLANK, DETERMINISTIC, UNKNOWN, or STUCK for an InProgress row
  * @param retryable      true when a plain retry (no ids, no force) would pick it up
- * @param parentId       for an Assessment, the parent row that gets replayed instead; otherwise null
+ * @param parentId       for an Assessment or a HouseholdMember, the parent row that gets replayed instead
+ *                       (null means no parent was found, so the row cannot be retried); otherwise null
  * @param updatedAt      when it was last marked Failed
  */
 public record FailedSyncDTO(Long id, String type, String status, Integer retryAttempts, String txnId, String requestId,

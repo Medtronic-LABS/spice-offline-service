@@ -16,7 +16,7 @@ public interface FailedSyncService {
      * Lists Failed rows that have no FHIR id yet. request_data is never returned.
      *
      * @param sinceDays look-back window in days (default 7, max 90)
-     * @param type      Household or Assessment, null for both
+     * @param type      Household, Assessment or HouseholdMember, null for all three
      * @param category  TRANSIENT, BLANK, DETERMINISTIC or UNKNOWN, null for all
      * @param limit     maximum rows (default 100, max 500)
      * @return the matching rows, oldest first

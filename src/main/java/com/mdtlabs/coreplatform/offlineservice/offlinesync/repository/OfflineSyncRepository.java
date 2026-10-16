@@ -319,6 +319,23 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
                       @Param("stuckBefore") Date stuckBefore);
 
     /**
+     * Stamps a txnId on a row that has none, in both the txn_id column and request_data, so a replay is matched
+     * to this row instead of creating a second one. Only touches an unfinished row (no FHIR id).
+     *
+     * @param id    row id
+     * @param txnId  the new transaction id
+     * @param status the status the row must have, so it is only stamped while claimed
+     * @return 1 when the row was updated
+     */
+    @Modifying
+    @Transactional
+    @Query(value = "update offline_sync set txn_id = :txnId, "
+            + "request_data = jsonb_set(coalesce(request_data::jsonb, '{}'::jsonb), '{txnId}', "
+            + "to_jsonb(cast(:txnId as text))), updated_at = now() "
+            + "where id = :id and fhir_id is null and status = :status", nativeQuery = true)
+    int assignTxnId(@Param("id") Long id, @Param("txnId") String txnId, @Param("status") String status);
+
+    /**
      * Gives a claimed row back to Failed when it could not be queued.
      *
      * @return 1 when the claim was released

@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -164,8 +165,9 @@ public class FailedSyncServiceImpl implements FailedSyncService {
             if (category == Category.DETERMINISTIC && !force) {
                 return skipped(id, "Error looks deterministic, a retry will fail the same way; use force to override");
             }
-            if (Constants.HOUSEHOLD_MEMBER.equals(row.getType()) && hasNoTxnId(row)) {
-                return skipped(id, "Member carries no txnId, a replay would create it twice");
+            if (stuck && needsTxnId(row)) {
+                return skipped(id, "Stuck InProgress row has no txnId: a consumer that is still running could "
+                        + "overwrite a stamped one and create a second row; retry it once it is Failed");
             }
             ConsumerData message = buildMessage(row);
             if (Objects.isNull(message)) {
@@ -176,11 +178,36 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                     stuckBefore()) == 0) {
                 return skipped(id, "Already claimed by another retry");
             }
-            return publish(id, message, row.getStatus());
+            return replayClaimedRow(row, id, message);
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "retry failed for ", String.valueOf(id), ": ",
                     e.getMessage()));
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Stamps a txnId when the row needs one, then publishes. Anything that goes wrong after the row was
+     * claimed gives the claim back, so a failure here never leaves the row InProgress.
+     */
+    private FailedSyncRetryResult replayClaimedRow(OfflineSync row, Long id, ConsumerData message) {
+        try {
+            ConsumerData toSend = message;
+            if (needsTxnId(row)) {
+                toSend = withAssignedTxnId(row, id);
+                if (Objects.isNull(toSend)) {
+                    offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
+                    return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
+                            "Could not assign a txnId, row left " + row.getStatus());
+                }
+            }
+            return publish(id, toSend, row.getStatus());
+        } catch (Exception e) {
+            offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
+            Logger.logError(StringUtil.concatString(LOG_PREFIX, "replay failed for ", String.valueOf(id), ": ",
+                    e.getMessage()));
+            return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
+                    "Replay failed, row left " + row.getStatus());
         }
     }
 
@@ -200,6 +227,15 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         }
     }
 
+    /**
+     * Builds the replay message. A Household is replayed as stored, under its own id.
+     * <p>
+     * Known risk, not handled here (UHIS-3030): nested members of a Household that carry no txnId cannot be
+     * matched on replay, so each replay creates new member rows for them, and could create members again in
+     * FHIR if spice-service's createHouseHold can fail halfway. Do not bulk-retry Failed Households that have
+     * txnId-less members until that is confirmed.
+     * </p>
+     */
     private ConsumerData buildMessage(OfflineSync row) throws JsonProcessingException {
         String parentType = PARENT_TYPES.get(row.getType());
         if (Objects.isNull(parentType)) {
@@ -247,18 +283,58 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     /**
-     * The consumer dedupes a replayed member against its existing row by the txnId inside request_data
-     * ({@code OfflineSyncServiceImpl.resolveOrCreateOfflineSyncs}). With no txnId it takes the create branch
-     * instead, inserting a second row and pushing the member to FHIR a second time, so a member row that
-     * carries none is never replayed. Matches {@code normalizeTxnId}, which also treats the literal string
-     * "null" as absent.
+     * Gives a member or assessment row that has no txnId one, then rebuilds the replay message with it.
+     * <p>
+     * The consumer matches a replayed member or assessment to its existing row by txnId
+     * ({@code OfflineSyncServiceImpl.resolveOrCreateOfflineSyncs}). With none it takes the create branch,
+     * inserting a second row. Rows written by the migration script, or by old app versions, carry no txnId,
+     * so one is stamped on the row (column and request_data) first. The replay then reuses the row.
+     * Called only after the row has been claimed.
+     * </p>
      *
-     * @param row the failed member row
-     * @return true when request_data carries no usable txnId
+     * @param row the claimed member or assessment row
+     * @param id  its id
+     * @return the message carrying the new txnId, or null when the row could not be updated
+     */
+    private ConsumerData withAssignedTxnId(OfflineSync row, Long id) throws JsonProcessingException {
+        String txnId = UUID.randomUUID().toString();
+        if (offlineSyncRepository.assignTxnId(id, txnId, Constants.IN_PROGRESS) == 0) {
+            return null;
+        }
+        Map<String, Object> data = new LinkedHashMap<>(Objects.isNull(row.getRequestData())
+                ? Map.of() : row.getRequestData());
+        data.put(Constants.TXN_ID, txnId);
+        row.setRequestData(data);
+        row.setTxnId(txnId);
+        Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "assigned txnId to ", row.getType(), " row ",
+                String.valueOf(id), " before replay"));
+        return buildMessage(row);
+    }
+
+    /**
+     * Members and assessments are matched to their existing row by txnId on replay, so those need one.
+     * A Household is replayed under its own row id and is not matched by txnId.
+     *
+     * @param row the failed row
+     * @return true when the row is a member or assessment with no usable txnId
+     */
+    private boolean needsTxnId(OfflineSync row) {
+        return (Constants.HOUSEHOLD_MEMBER.equals(row.getType()) || Constants.ASSESSMENT.equals(row.getType()))
+                && hasNoTxnId(row);
+    }
+
+    /**
+     * Decided from the txn_id column, which is what the consumer's lookup uses. request_data is not a reliable
+     * signal: a row rejected as an in-request duplicate has a null column but carries the accepted item's txnId
+     * in request_data, and replaying that would overwrite the accepted item's row. Such a row is a distinct
+     * record that never reached FHIR, so it gets a fresh txnId of its own. Matches {@code normalizeTxnId},
+     * which also treats the literal string "null" as absent.
+     *
+     * @param row the failed row
+     * @return true when the txn_id column holds no usable txnId
      */
     private boolean hasNoTxnId(OfflineSync row) {
-        Object txnId = Objects.isNull(row.getRequestData()) ? null : row.getRequestData().get(Constants.TXN_ID);
-        String value = Objects.isNull(txnId) ? "" : String.valueOf(txnId).trim();
+        String value = Objects.isNull(row.getTxnId()) ? "" : row.getTxnId().trim();
         return value.isEmpty() || "null".equalsIgnoreCase(value);
     }
 
@@ -322,10 +398,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         boolean stuckRow = Constants.IN_PROGRESS.equals(row.getStatus());
         Category category = FailedSyncClassifier.classify(row.getErrorMessage());
         String categoryName = stuckRow ? STUCK : category.name();
-        // A member with no txnId is refused by retryOne (it would be created twice); the txn_id column is
-        // written from the same DTO value as the one in request_data that the dedupe keys off.
-        boolean replayable = (!PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId))
-                && (!Constants.HOUSEHOLD_MEMBER.equals(row.getType()) || Objects.nonNull(row.getTxnId()));
+        boolean replayable = !PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId);
         return new FailedSyncDTO(row.getId(), row.getType(), row.getStatus(), row.getRetryAttempts(), row.getTxnId(),
                 row.getRequestId(), row.getAppVersion(), row.getDeviceId(), row.getCreatedBy(),
                 Objects.isNull(user) ? null : user.getUsername(), rolesOf(user), truncate(row.getErrorMessage()), categoryName,

@@ -41,7 +41,7 @@ class FailedSyncControllerTest {
 
     @Test
     void noUserIsForbidden() {
-        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null, null));
     }
 
     @Test
@@ -53,16 +53,16 @@ class FailedSyncControllerTest {
     @Test
     void jobUserIsForbiddenEvenIfSuper() {
         UserContextHolder.setUserDto(user(true, true));
-        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null, null));
     }
 
     @Test
     void superUserAndAllowlistedRolesPass() {
         UserContextHolder.setUserDto(user(true, false));
-        assertDoesNotThrow(() -> controller.list(null, null, null, null));
+        assertDoesNotThrow(() -> controller.list(null, null, null, null, null));
         UserContextHolder.setUserDto(user(false, false, "ROLE_SUPER_ADMIN"));
         assertDoesNotThrow(() -> controller.retry(null));
         UserContextHolder.setUserDto(user(false, false, "REPORT_ADMIN"));
-        assertDoesNotThrow(() -> controller.list(null, null, null, null));
+        assertDoesNotThrow(() -> controller.list(null, null, null, null, null));
     }
 }

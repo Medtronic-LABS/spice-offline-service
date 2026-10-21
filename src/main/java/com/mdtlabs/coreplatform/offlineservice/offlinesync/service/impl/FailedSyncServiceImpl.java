@@ -16,12 +16,15 @@ import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.util.Pagination;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
@@ -58,6 +61,13 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private static final int MAX_DAYS = 90;
     private static final int DEFAULT_LIST_LIMIT = 100;
     private static final int MAX_LIST_LIMIT = 500;
+    private static final int DEFAULT_SKIP = 0;
+    private static final int MAX_SKIP = 1_000_000;
+    /**
+     * How far a category-filtered listing reads into the look-back window before giving up. Rows past this
+     * are not reachable by that filter; narrow sinceDays to bring them into view.
+     */
+    private static final int MAX_CATEGORY_SCAN = 2_000;
     private static final int DEFAULT_RETRY_MAX = 20;
     private static final int MAX_RETRY_MAX = 50;
     private static final int ERROR_MAX_CHARS = 300;
@@ -99,20 +109,59 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     @Override
-    public List<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer limit) {
+    public ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
+                                                     Integer limit) {
         int days = clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS);
         int size = clamp(limit, DEFAULT_LIST_LIMIT, 1, MAX_LIST_LIMIT);
         List<String> types = SUPPORTED_TYPES.stream()
                 .filter(supported -> Objects.isNull(type) || supported.equalsIgnoreCase(type)).toList();
         if (types.isEmpty()) {
-            return List.of();
+            return new ResponseListDTO<>(List.of(), 0L);
         }
-        List<FailedSyncProjection> rows = offlineSyncRepository.findFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS,
-                stuckBefore(), since(days), types, PageRequest.of(0, size));
+        // Built by the shared util so this endpoint skips exactly like every other list endpoint, and so the
+        // SQL and in-memory paths below take their offset from one place.
+        Pageable pageable = Pagination.setPagination(clamp(skip, DEFAULT_SKIP, 0, MAX_SKIP), size);
+        // Both queries must see one window, or a row crossing the stuck threshold mid-call would be counted
+        // but not listed.
+        Date stuckBefore = stuckBefore();
+        Date since = since(days);
+        return Objects.isNull(category) ? pageInSql(types, stuckBefore, since, pageable)
+                : pageByCategory(types, stuckBefore, since, category, pageable);
+    }
+
+    /**
+     * No category filter, so every filter is in the query: read just this page and count the rest.
+     */
+    private ResponseListDTO<FailedSyncDTO> pageInSql(List<String> types, Date stuckBefore, Date since,
+                                                     Pageable pageable) {
+        long total = offlineSyncRepository.countFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS, stuckBefore,
+                since, types);
+        List<FailedSyncProjection> rows = offlineSyncRepository.findFailedSummaries(Constants.FAILED,
+                Constants.IN_PROGRESS, stuckBefore, since, types, pageable);
+        return new ResponseListDTO<>(toDtos(rows), total);
+    }
+
+    /**
+     * Category comes from {@link FailedSyncClassifier}, which the database cannot run, so the rows have to be
+     * read before they can be filtered. Scanning a capped window keeps that bounded; classifying the
+     * projections and slicing before building DTOs keeps the parent and user lookups to one page's worth.
+     * The slice uses the same {@link Pageable} as the SQL path, so both skip alike.
+     */
+    private ResponseListDTO<FailedSyncDTO> pageByCategory(List<String> types, Date stuckBefore, Date since,
+                                                          String category, Pageable pageable) {
+        List<FailedSyncProjection> scanned = offlineSyncRepository.findFailedSummaries(Constants.FAILED,
+                Constants.IN_PROGRESS, stuckBefore, since, types, PageRequest.of(0, MAX_CATEGORY_SCAN));
+        List<FailedSyncProjection> matches = scanned.stream()
+                .filter(row -> categoryOf(row).equalsIgnoreCase(category)).toList();
+        int from = (int) Math.min(pageable.getOffset(), matches.size());
+        int to = Math.min(from + pageable.getPageSize(), matches.size());
+        return new ResponseListDTO<>(toDtos(matches.subList(from, to)), (long) matches.size());
+    }
+
+    private List<FailedSyncDTO> toDtos(List<FailedSyncProjection> rows) {
         Map<Long, Long> parents = findParentRows(rows);
         Map<Long, UserSummaryProjection> users = findUsers(rows);
-        return rows.stream().map(row -> toDto(row, parents.get(row.getId()), users.get(row.getCreatedBy())))
-                .filter(dto -> Objects.isNull(category) || dto.category().equalsIgnoreCase(category)).toList();
+        return rows.stream().map(row -> toDto(row, parents.get(row.getId()), users.get(row.getCreatedBy()))).toList();
     }
 
     @Override
@@ -394,15 +443,22 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                 .collect(Collectors.toMap(UserSummaryProjection::getUserId, Function.identity(), (a, b) -> a));
     }
 
+    /**
+     * The category as the listing reports it, so filtering and display can never disagree. A stuck
+     * InProgress row is STUCK whatever its error says.
+     */
+    private String categoryOf(FailedSyncProjection row) {
+        return Constants.IN_PROGRESS.equals(row.getStatus()) ? STUCK
+                : FailedSyncClassifier.classify(row.getErrorMessage()).name();
+    }
+
     private FailedSyncDTO toDto(FailedSyncProjection row, Long parentId, UserSummaryProjection user) {
-        boolean stuckRow = Constants.IN_PROGRESS.equals(row.getStatus());
-        Category category = FailedSyncClassifier.classify(row.getErrorMessage());
-        String categoryName = stuckRow ? STUCK : category.name();
+        String categoryName = categoryOf(row);
         boolean replayable = !PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId);
         return new FailedSyncDTO(row.getId(), row.getType(), row.getStatus(), row.getRetryAttempts(), row.getTxnId(),
                 row.getRequestId(), row.getAppVersion(), row.getDeviceId(), row.getCreatedBy(),
                 Objects.isNull(user) ? null : user.getUsername(), rolesOf(user), truncate(row.getErrorMessage()), categoryName,
-                replayable && !stuckRow && category == Category.TRANSIENT, parentId, row.getUpdatedAt());
+                replayable && Category.TRANSIENT.name().equals(categoryName), parentId, row.getUpdatedAt());
     }
 
     private List<String> rolesOf(UserSummaryProjection user) {

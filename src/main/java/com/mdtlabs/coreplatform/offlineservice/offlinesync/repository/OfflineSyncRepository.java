@@ -43,6 +43,22 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + "os.updated_at AS updatedAt FROM public.offline_sync os "
             + "WHERE os.is_deleted = false ORDER BY os.id DESC LIMIT 1";
 
+    /**
+     * Shared by the Failed listing and its count, so a page and its total can never be taken over
+     * different sets of rows.
+     */
+    public static final String FAILED_SUMMARY_SOURCE = "from OfflineSync o where (o.status = :failed "
+            + "or (o.status = :inProgress and o.updatedAt < :stuckBefore)) and o.isDeleted = false "
+            + "and o.fhirId is null and o.updatedAt >= :since and o.type in (:types)";
+
+    public static final String FAILED_SUMMARIES = "select o.id as id, o.type as type, o.status as status, "
+            + "o.retryAttempts as retryAttempts, o.txnId as txnId, o.requestId as requestId, "
+            + "o.appVersion as appVersion, o.deviceId as deviceId, o.createdBy as createdBy, "
+            + "o.errorMessage as errorMessage, o.updatedAt as updatedAt "
+            + FAILED_SUMMARY_SOURCE + " order by o.id";
+
+    public static final String COUNT_FAILED_SUMMARIES = "select count(o) " + FAILED_SUMMARY_SOURCE;
+
     public static final String GET_NEXT_OFFLINE_SYNC_STATUS = "SELECT os.id AS id, os.status AS status, "
             + "os.updated_at AS updatedAt FROM public.offline_sync os "
             + "WHERE os.id > :id AND os.is_deleted = false ORDER BY os.id ASC LIMIT 1";
@@ -276,20 +292,34 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
      * @param stuckBefore an InProgress row counts as stuck when it was last updated before this time
      * @param since    only rows updated on or after this time
      * @param types    row types to include (never empty)
-     * @param pageable caps the result size
+     * @param pageable which page to read, and how many rows it holds
      * @return failed rows
      */
-    @Query("select o.id as id, o.type as type, o.status as status, o.retryAttempts as retryAttempts, o.txnId as txnId, "
-            + "o.requestId as requestId, o.appVersion as appVersion, o.deviceId as deviceId, "
-            + "o.createdBy as createdBy, o.errorMessage as errorMessage, o.updatedAt as updatedAt "
-            + "from OfflineSync o where (o.status = :failed or (o.status = :inProgress "
-            + "and o.updatedAt < :stuckBefore)) and o.isDeleted = false and o.fhirId is null "
-            + "and o.updatedAt >= :since and o.type in (:types) order by o.id")
+    @Query(FAILED_SUMMARIES)
     List<FailedSyncProjection> findFailedSummaries(@Param("failed") String failed,
                                                    @Param("inProgress") String inProgress,
                                                    @Param("stuckBefore") Date stuckBefore,
                                                    @Param("since") Date since,
                                                    @Param("types") List<String> types, Pageable pageable);
+
+    /**
+     * How many rows {@link #findFailedSummaries} would return were it not paged. Takes the same arguments,
+     * and the caller must pass the same {@code stuckBefore} and {@code since} instants it passed there, or
+     * the total will not describe the page.
+     *
+     * @param failed      the failed status value
+     * @param inProgress  the in-progress status value
+     * @param stuckBefore an InProgress row counts as stuck when it was last updated before this time
+     * @param since       only rows updated on or after this time
+     * @param types       row types to include (never empty)
+     * @return the matching row count
+     */
+    @Query(COUNT_FAILED_SUMMARIES)
+    long countFailedSummaries(@Param("failed") String failed,
+                              @Param("inProgress") String inProgress,
+                              @Param("stuckBefore") Date stuckBefore,
+                              @Param("since") Date since,
+                              @Param("types") List<String> types);
 
     /**
      * Parent rows of the given type, one per request_id (the lowest id).

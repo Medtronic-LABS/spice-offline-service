@@ -40,8 +40,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
-import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
@@ -3774,13 +3772,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     public List<Long> getOrganizationIdsBasedOnUserId(Long userId) {
         List<Long> organizationIds = new ArrayList<>();
         if (Objects.nonNull(userId)) {
-            User user = userRepository.findByIdAndIsDeletedFalse(userId);
-            Set<Organization> organizations = Objects.nonNull(user) ? user.getOrganizations() : null;
-            if (Objects.nonNull(organizations) && !organizations.isEmpty()) {
-                organizations.stream().forEach(organization -> {
-                    organizationIds.add(organization.getId());
-                });
-            }
+            organizationIds.addAll(userRepository.findOrganizationIdsByUserId(userId));
         }
         return organizationIds;
     }

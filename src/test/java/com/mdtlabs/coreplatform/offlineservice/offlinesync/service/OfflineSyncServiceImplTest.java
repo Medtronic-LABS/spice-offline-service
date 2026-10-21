@@ -15,9 +15,7 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.ContextsDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
-import com.mdtlabs.coreplatform.commonservice.common.model.entity.Organization;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.Role;
-import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
@@ -3765,20 +3763,17 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     void getOrganizationIdsBasedOnUserIdReturnsLinkedOrganizationIds() {
-        User user = new User();
-        user.setOrganizations(Set.of(new Organization(10L, "org-one"), new Organization(20L, "org-two")));
-        when(userRepository.findByIdAndIsDeletedFalse(TestConstants.ONE)).thenReturn(user);
+        when(userRepository.findOrganizationIdsByUserId(TestConstants.ONE)).thenReturn(List.of(10L, 20L));
 
         List<Long> result = offlineSyncService.getOrganizationIdsBasedOnUserId(TestConstants.ONE);
 
-        assertEquals(2, result.size());
-        assertTrue(result.contains(10L));
-        assertTrue(result.contains(20L));
+        assertEquals(List.of(10L, 20L), result);
+        verify(userRepository, never()).findByIdAndIsDeletedFalse(any());
     }
 
     @Test
     void getOrganizationIdsBasedOnUserIdReturnsEmptyListWhenUserNotFound() {
-        when(userRepository.findByIdAndIsDeletedFalse(TestConstants.ONE)).thenReturn(null);
+        when(userRepository.findOrganizationIdsByUserId(TestConstants.ONE)).thenReturn(List.of());
 
         List<Long> result = offlineSyncService.getOrganizationIdsBasedOnUserId(TestConstants.ONE);
 

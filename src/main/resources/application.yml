@@ -44,9 +44,10 @@ spring:
       port: ${REDIS_PORT}
   #      password: ${REDIS_PASSWORD}
   jpa:
-    # Disabled: OfflineSync/OfflineSyncLog are the only entities here and have no lazy
-    # associations, so there is nothing for open-in-view to keep alive across the request.
-    # Without it, the Hikari connection used by logOfflineSync() is released as soon as that
+    # Disabled: OfflineSync/OfflineSyncLog have no lazy associations. The common-service User
+    # entity does (e.g. organizations), so it must never be read outside a transaction here:
+    # read ids through repository projections instead (see UserRepository#findOrganizationIdsByUserId).
+    # Without open-in-view, the Hikari connection used by logOfflineSync() is released as soon as that
     # write commits, instead of being held for the full multi-minute fetch-synced-data fan-out.
     open-in-view: ${JPA_OPEN_IN_VIEW:false}
     properties:

@@ -11,6 +11,7 @@ import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.User;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.PreSyncCandidateProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.UserSummaryProjection;
 
@@ -61,7 +62,20 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * @param id    user id.
      * @return User     user details
      */
+    String GET_ORGANIZATION_IDS_BY_USER_ID = "select o.id from User u join u.organizations o"
+            + " where u.id = :userId and u.isDeleted = false";
+
     User findByIdAndIsDeletedFalse(Long id);
+
+    /**
+     * Fetches the ids of the organizations linked to a user without loading the lazy
+     * {@code User.organizations} collection, which is not readable once the repository call returns.
+     *
+     * @param userId the user id
+     * @return the linked organization ids; empty when the user is missing or deleted
+     */
+    @Query(GET_ORGANIZATION_IDS_BY_USER_ID)
+    List<Long> findOrganizationIdsByUserId(@Param(Constants.USER_ID) Long userId);
 
     /**
      * <p>

@@ -26,6 +26,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryRequest;
@@ -67,7 +68,9 @@ class FailedSyncServiceImplTest {
         row.setStatus(Constants.FAILED);
         row.setErrorMessage(error);
         row.setRequestId("req-1");
-        row.setRequestData(Map.of(Constants.ENCOUNTER, Map.of(Constants.MEMBER_ID, "m-1")));
+        row.setTxnId("txn-0");
+        row.setRequestData(Map.of(Constants.TXN_ID, "txn-0",
+                Constants.ENCOUNTER, Map.of(Constants.MEMBER_ID, "m-1")));
         return row;
     }
 
@@ -167,16 +170,177 @@ class FailedSyncServiceImplTest {
     }
 
     @Test
-    void householdMemberWithoutTxnIdIsNeverReplayed() {
+    void householdMemberWithoutTxnIdGetsOneAssignedThenIsReplayed() {
         OfflineSync noTxn = row(52L, Constants.HOUSEHOLD_MEMBER, "Read timed out");
+        noTxn.setTxnId(null);
         noTxn.setRequestData(Map.of("name", "Amara"));
+        OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
+        parentRow.setRequestData(Map.of("householdId", "hh-7"));
         when(repository.findByIdAndIsDeletedFalse(52L)).thenReturn(noTxn);
+        when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+        when(repository.claimForRetry(eq(52L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+        when(repository.assignTxnId(eq(52L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
                 new FailedSyncRetryRequest(List.of(52L), false, false, false, null, null));
 
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
+        verify(repository).assignTxnId(eq(52L), txn.capture(), eq(Constants.IN_PROGRESS));
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(producerService).sendMessage(body.capture(), anyString(), any(), eq("queue"));
+        // The same txnId that was stamped on the row is carried in the replayed member.
+        assertTrue(body.getValue().contains(txn.getValue()));
+    }
+
+    @Test
+    void assessmentWithoutTxnIdGetsOneAssignedThenIsReplayedThroughItsParent() {
+        OfflineSync assessment = row(60L, Constants.ASSESSMENT, "Read timed out");
+        assessment.setTxnId(null);
+        assessment.setRequestData(Map.of(Constants.ENCOUNTER, Map.of(Constants.MEMBER_ID, "m-1")));
+        when(repository.findByIdAndIsDeletedFalse(60L)).thenReturn(assessment);
+        List<ParentRowProjection> parents = List.of(parent(98L));
+        when(repository.findParentsByRequestId(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
+                .thenReturn(parents);
+        when(repository.claimForRetry(eq(60L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+        when(repository.assignTxnId(eq(60L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(60L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
+        verify(repository).assignTxnId(eq(60L), txn.capture(), eq(Constants.IN_PROGRESS));
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"));
+        assertEquals("98", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        assertTrue(body.getValue().contains(txn.getValue()));
+    }
+
+    @Test
+    void householdWithoutTxnIdIsReplayedWithoutAssigningOne() {
+        OfflineSync household = row(61L, Constants.HOUSEHOLD, "Connection refused");
+        household.setTxnId(null);
+        household.setRequestData(Map.of("name", "x"));
+        when(repository.findByIdAndIsDeletedFalse(61L)).thenReturn(household);
+        when(repository.claimForRetry(eq(61L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(61L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        verify(repository, never()).assignTxnId(any(), anyString(), anyString());
+    }
+
+    @Test
+    void rejectedDuplicateRowWithNullColumnButBorrowedRequestDataTxnIdGetsItsOwn() {
+        OfflineSync rejected = row(70L, Constants.HOUSEHOLD_MEMBER, "Duplicate txnId borrowed within request");
+        rejected.setTxnId(null);
+        rejected.setRequestData(Map.of(Constants.TXN_ID, "borrowed-txn", "name", "Amara"));
+        OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
+        parentRow.setRequestData(Map.of("householdId", "hh-7"));
+        when(repository.findByIdAndIsDeletedFalse(70L)).thenReturn(rejected);
+        when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+        when(repository.claimForRetry(eq(70L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+        when(repository.assignTxnId(eq(70L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(70L), true, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
+        verify(repository).assignTxnId(eq(70L), txn.capture(), eq(Constants.IN_PROGRESS));
+        ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
+        verify(producerService).sendMessage(body.capture(), anyString(), any(), eq("queue"));
+        // The borrowed txnId must not be replayed: it would overwrite the accepted item's row.
+        assertTrue(!body.getValue().contains("borrowed-txn"));
+        assertTrue(body.getValue().contains(txn.getValue()));
+    }
+
+    @Test
+    void exceptionWhileStampingReleasesTheClaim() {
+        OfflineSync noTxn = row(71L, Constants.HOUSEHOLD_MEMBER, "Read timed out");
+        noTxn.setTxnId(null);
+        noTxn.setRequestData(Map.of("name", "Amara"));
+        OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
+        parentRow.setRequestData(Map.of("householdId", "hh-7"));
+        when(repository.findByIdAndIsDeletedFalse(71L)).thenReturn(noTxn);
+        when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+        when(repository.claimForRetry(eq(71L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+        when(repository.assignTxnId(eq(71L), anyString(), eq(Constants.IN_PROGRESS)))
+                .thenThrow(new IllegalStateException("db down"));
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(71L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+        verify(repository).releaseClaim(71L, Constants.IN_PROGRESS, Constants.FAILED);
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+    }
+
+    @Test
+    void stuckInProgressRowWithoutTxnIdIsSkippedAndNotClaimed() {
+        OfflineSync stuck = row(72L, Constants.HOUSEHOLD_MEMBER, null);
+        stuck.setStatus(Constants.IN_PROGRESS);
+        stuck.setUpdatedAt(new Date(System.currentTimeMillis() - 2 * 3600 * 1000L));
+        stuck.setTxnId(null);
+        stuck.setRequestData(Map.of("name", "Amara"));
+        when(repository.findByIdAndIsDeletedFalse(72L)).thenReturn(stuck);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(72L), false, false, false, null, null));
+
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
-        assertTrue(results.get(0).detail().contains("txnId"));
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any());
+        verify(repository, never()).assignTxnId(any(), anyString(), anyString());
+    }
+
+    @Test
+    void memberWithoutTxnIdButWithParentIsListedAsRetryable() {
+        FailedSyncProjection member = projection(73L, Constants.HOUSEHOLD_MEMBER, "Connection refused");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of(member));
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+
+        List<FailedSyncDTO> list = service.listFailed(90, null, null, null, 200).getData();
+
+        assertEquals(99L, list.get(0).parentId());
+        assertEquals(true, list.get(0).retryable());
+    }
+
+    @Test
+    void failureToAssignTxnIdReleasesTheClaimAndSendsNothing() {
+        OfflineSync noTxn = row(53L, Constants.HOUSEHOLD_MEMBER, "Read timed out");
+        noTxn.setTxnId(null);
+        noTxn.setRequestData(Map.of("name", "Amara"));
+        OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
+        parentRow.setRequestData(Map.of("householdId", "hh-7"));
+        when(repository.findByIdAndIsDeletedFalse(53L)).thenReturn(noTxn);
+        when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+        when(repository.claimForRetry(eq(53L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+                .thenReturn(1);
+        when(repository.assignTxnId(eq(53L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(0);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(53L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+        verify(repository).releaseClaim(53L, Constants.IN_PROGRESS, Constants.FAILED);
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
     }
 
@@ -189,7 +353,7 @@ class FailedSyncServiceImplTest {
         List<ParentRowProjection> parents = List.of(parent(99L));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
 
-        FailedSyncDTO dto = service.listFailed(90, null, null, 200).get(0);
+        FailedSyncDTO dto = service.listFailed(90, null, null, null, 200).getData().get(0);
 
         assertEquals(Constants.HOUSEHOLD_MEMBER, dto.type());
         assertEquals(99L, dto.parentId());
@@ -205,7 +369,7 @@ class FailedSyncServiceImplTest {
                 any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of(orphan, noTxn));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(List.of());
 
-        List<FailedSyncDTO> list = service.listFailed(90, null, null, 200);
+        List<FailedSyncDTO> list = service.listFailed(90, null, null, null, 200).getData();
 
         assertEquals(2, list.size());
         assertEquals(null, list.get(0).parentId());
@@ -227,7 +391,7 @@ class FailedSyncServiceImplTest {
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList()))
                 .thenReturn(memberParents);
 
-        List<FailedSyncDTO> list = service.listFailed(90, null, null, 200);
+        List<FailedSyncDTO> list = service.listFailed(90, null, null, null, 200).getData();
 
         // Same request_id, two different parent rows - the mapping must be per row, not per request.
         assertEquals(90L, list.get(0).parentId());
@@ -239,7 +403,7 @@ class FailedSyncServiceImplTest {
         when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
                 any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of());
 
-        service.listFailed(90, Constants.HOUSEHOLD_MEMBER, null, 200);
+        service.listFailed(90, Constants.HOUSEHOLD_MEMBER, null, null, 200);
 
         ArgumentCaptor<List<String>> types = ArgumentCaptor.forClass(List.class);
         verify(repository).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class),
@@ -336,7 +500,7 @@ class FailedSyncServiceImplTest {
         when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
                 .thenReturn(rows);
 
-        List<FailedSyncDTO> list = service.listFailed(null, null, null, null);
+        List<FailedSyncDTO> list = service.listFailed(null, null, null, null, null).getData();
 
         assertTrue(list.get(0).retryable());
         assertEquals(false, list.get(1).retryable());
@@ -354,7 +518,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(rows);
         when(userRepository.findUserSummaries(anyCollection())).thenReturn(List.of(user));
 
-        FailedSyncDTO dto = service.listFailed(null, null, null, null).get(0);
+        FailedSyncDTO dto = service.listFailed(null, null, null, null, null).getData().get(0);
 
         assertEquals(75L, dto.createdBy());
         assertEquals("sk.user", dto.createdByUsername());
@@ -368,7 +532,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(rows);
         when(userRepository.findUserSummaries(anyCollection())).thenReturn(List.of());
 
-        FailedSyncDTO dto = service.listFailed(null, null, null, null).get(0);
+        FailedSyncDTO dto = service.listFailed(null, null, null, null, null).getData().get(0);
 
         assertEquals(null, dto.createdByUsername());
         assertTrue(dto.createdByRoles().isEmpty());
@@ -382,7 +546,7 @@ class FailedSyncServiceImplTest {
         when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
                 any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
 
-        FailedSyncDTO dto = service.listFailed(null, null, null, null).get(0);
+        FailedSyncDTO dto = service.listFailed(null, null, null, null, null).getData().get(0);
 
         assertEquals("STUCK", dto.category());
         assertEquals(Constants.IN_PROGRESS, dto.status());
@@ -407,5 +571,150 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
+    }
+
+    @Test
+    void unfilteredListAsksTheDatabaseForThePageAndTheExactTotal() {
+        List<FailedSyncProjection> rows = List.of(projection(50L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.countFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList())).thenReturn(1840L);
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
+
+        ResponseListDTO<FailedSyncDTO> result = service.listFailed(null, null, null, 100, 50);
+
+        assertEquals(1840L, result.getTotalCount());
+        assertEquals(1, result.getData().size());
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class), anyList(),
+                pageable.capture());
+        assertEquals(100L, pageable.getValue().getOffset());
+        assertEquals(50, pageable.getValue().getPageSize());
+    }
+
+    @Test
+    void countAndPageAreTakenOverTheSameWindow() {
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of());
+
+        service.listFailed(null, null, null, null, null);
+
+        ArgumentCaptor<Date> countStuck = ArgumentCaptor.forClass(Date.class);
+        ArgumentCaptor<Date> countSince = ArgumentCaptor.forClass(Date.class);
+        ArgumentCaptor<Date> pageStuck = ArgumentCaptor.forClass(Date.class);
+        ArgumentCaptor<Date> pageSince = ArgumentCaptor.forClass(Date.class);
+        verify(repository).countFailedSummaries(anyString(), anyString(), countStuck.capture(), countSince.capture(),
+                anyList());
+        verify(repository).findFailedSummaries(anyString(), anyString(), pageStuck.capture(), pageSince.capture(),
+                anyList(), any(Pageable.class));
+        assertEquals(countStuck.getValue(), pageStuck.getValue());
+        assertEquals(countSince.getValue(), pageSince.getValue());
+    }
+
+    @Test
+    void categoryFilteredPageIsFullAndItsTotalCountsOnlyThatCategory() {
+        List<FailedSyncProjection> rows = List.of(projection(60L, Constants.HOUSEHOLD, "Connection refused"),
+                projection(61L, Constants.HOUSEHOLD, "HAPI-9 x"),
+                projection(62L, Constants.HOUSEHOLD, "Read timed out"),
+                projection(63L, Constants.HOUSEHOLD, "HAPI-3 x"),
+                projection(64L, Constants.HOUSEHOLD, "Connection reset"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
+
+        ResponseListDTO<FailedSyncDTO> first = service.listFailed(null, null, "TRANSIENT", 0, 2);
+
+        assertEquals(3L, first.getTotalCount());
+        assertEquals(List.of(60L, 62L), first.getData().stream().map(FailedSyncDTO::id).toList());
+
+        ResponseListDTO<FailedSyncDTO> second = service.listFailed(null, null, "TRANSIENT", 2, 2);
+
+        assertEquals(3L, second.getTotalCount());
+        assertEquals(List.of(64L), second.getData().stream().map(FailedSyncDTO::id).toList());
+    }
+
+    @Test
+    void skipBeyondTheEndIsEmptyButStillReportsTheTotal() {
+        List<FailedSyncProjection> rows = List.of(projection(70L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
+
+        ResponseListDTO<FailedSyncDTO> result = service.listFailed(null, null, "TRANSIENT", 500, 50);
+
+        assertTrue(result.getData().isEmpty());
+        assertEquals(1L, result.getTotalCount());
+    }
+
+    @Test
+    void unsupportedTypeReturnsAnEmptyPageWithoutTouchingTheDatabase() {
+        ResponseListDTO<FailedSyncDTO> result = service.listFailed(null, "Nonsense", null, 0, 50);
+
+        assertTrue(result.getData().isEmpty());
+        assertEquals(0L, result.getTotalCount());
+        verify(repository, never()).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class),
+                anyList(), any(Pageable.class));
+        verify(repository, never()).countFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class),
+                anyList());
+    }
+
+    @Test
+    void stuckRowsAreReachableByCategory() {
+        FailedSyncProjection stuck = projection(80L, Constants.HOUSEHOLD, "Connection refused");
+        FailedSyncProjection failed = projection(81L, Constants.HOUSEHOLD, "Connection refused");
+        when(stuck.getStatus()).thenReturn(Constants.IN_PROGRESS);
+        List<FailedSyncProjection> rows = List.of(stuck, failed);
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
+
+        ResponseListDTO<FailedSyncDTO> result = service.listFailed(null, null, "stuck", 0, 50);
+
+        assertEquals(1L, result.getTotalCount());
+        assertEquals(80L, result.getData().get(0).id());
+    }
+
+    @Test
+    void limitIsCappedAndSkipIsNeverNegative() {
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of());
+
+        service.listFailed(null, null, null, -5, 5_000);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class), anyList(),
+                pageable.capture());
+        assertEquals(0L, pageable.getValue().getOffset());
+        assertEquals(500, pageable.getValue().getPageSize());
+    }
+
+    @Test
+    void defaultCallStartsAtTheFirstRow() {
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of());
+
+        service.listFailed(null, null, null, null, null);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class), anyList(),
+                pageable.capture());
+        assertEquals(0L, pageable.getValue().getOffset());
+        assertEquals(100, pageable.getValue().getPageSize());
+    }
+
+    @Test
+    void skipAndLimitAgreeAcrossTheSqlAndCategoryPaths() {
+        List<FailedSyncProjection> rows = List.of(projection(90L, Constants.HOUSEHOLD, "Connection refused"),
+                projection(91L, Constants.HOUSEHOLD, "Read timed out"),
+                projection(92L, Constants.HOUSEHOLD, "Connection reset"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(rows);
+
+        ResponseListDTO<FailedSyncDTO> filtered = service.listFailed(null, null, "TRANSIENT", 2, 2);
+        service.listFailed(null, null, null, 2, 2);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository, org.mockito.Mockito.atLeastOnce()).findFailedSummaries(anyString(), anyString(),
+                any(Date.class), any(Date.class), anyList(), pageable.capture());
+        // The SQL path offsets by 2, and the category path's in-memory slice starts at the same row.
+        assertEquals(2L, pageable.getValue().getOffset());
+        assertEquals(List.of(92L), filtered.getData().stream().map(FailedSyncDTO::id).toList());
     }
 }

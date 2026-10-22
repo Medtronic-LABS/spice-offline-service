@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ForbiddenException;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryRequest;
@@ -49,15 +50,19 @@ public class FailedSyncController {
     }
 
     /**
-     * Lists Failed rows (no request_data).
+     * Lists one page of Failed rows (no request_data), with the number of rows matching the filters.
+     *
+     * @param skip  rows to skip, default 0, a multiple of {@code limit}
+     * @param limit rows per page, default 100, max 500
      */
     @GetMapping
-    public List<FailedSyncDTO> list(@RequestParam(required = false) Integer sinceDays,
-                                    @RequestParam(required = false) String type,
-                                    @RequestParam(required = false) String category,
-                                    @RequestParam(required = false) Integer limit) {
+    public ResponseListDTO<FailedSyncDTO> list(@RequestParam(required = false) Integer sinceDays,
+                                               @RequestParam(required = false) String type,
+                                               @RequestParam(required = false) String category,
+                                               @RequestParam(required = false) Integer skip,
+                                               @RequestParam(required = false) Integer limit) {
         requireAdmin();
-        return failedSyncService.listFailed(sinceDays, type, category, limit);
+        return failedSyncService.listFailed(sinceDays, type, category, skip, limit);
     }
 
     /**

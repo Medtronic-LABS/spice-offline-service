@@ -10,17 +10,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.util.Pagination;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
@@ -57,6 +61,13 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private static final int MAX_DAYS = 90;
     private static final int DEFAULT_LIST_LIMIT = 100;
     private static final int MAX_LIST_LIMIT = 500;
+    private static final int DEFAULT_SKIP = 0;
+    private static final int MAX_SKIP = 1_000_000;
+    /**
+     * How far a category-filtered listing reads into the look-back window before giving up. Rows past this
+     * are not reachable by that filter; narrow sinceDays to bring them into view.
+     */
+    private static final int MAX_CATEGORY_SCAN = 2_000;
     private static final int DEFAULT_RETRY_MAX = 20;
     private static final int MAX_RETRY_MAX = 50;
     private static final int ERROR_MAX_CHARS = 300;
@@ -98,20 +109,59 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     @Override
-    public List<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer limit) {
+    public ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
+                                                     Integer limit) {
         int days = clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS);
         int size = clamp(limit, DEFAULT_LIST_LIMIT, 1, MAX_LIST_LIMIT);
         List<String> types = SUPPORTED_TYPES.stream()
                 .filter(supported -> Objects.isNull(type) || supported.equalsIgnoreCase(type)).toList();
         if (types.isEmpty()) {
-            return List.of();
+            return new ResponseListDTO<>(List.of(), 0L);
         }
-        List<FailedSyncProjection> rows = offlineSyncRepository.findFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS,
-                stuckBefore(), since(days), types, PageRequest.of(0, size));
+        // Built by the shared util so this endpoint skips exactly like every other list endpoint, and so the
+        // SQL and in-memory paths below take their offset from one place.
+        Pageable pageable = Pagination.setPagination(clamp(skip, DEFAULT_SKIP, 0, MAX_SKIP), size);
+        // Both queries must see one window, or a row crossing the stuck threshold mid-call would be counted
+        // but not listed.
+        Date stuckBefore = stuckBefore();
+        Date since = since(days);
+        return Objects.isNull(category) ? pageInSql(types, stuckBefore, since, pageable)
+                : pageByCategory(types, stuckBefore, since, category, pageable);
+    }
+
+    /**
+     * No category filter, so every filter is in the query: read just this page and count the rest.
+     */
+    private ResponseListDTO<FailedSyncDTO> pageInSql(List<String> types, Date stuckBefore, Date since,
+                                                     Pageable pageable) {
+        long total = offlineSyncRepository.countFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS, stuckBefore,
+                since, types);
+        List<FailedSyncProjection> rows = offlineSyncRepository.findFailedSummaries(Constants.FAILED,
+                Constants.IN_PROGRESS, stuckBefore, since, types, pageable);
+        return new ResponseListDTO<>(toDtos(rows), total);
+    }
+
+    /**
+     * Category comes from {@link FailedSyncClassifier}, which the database cannot run, so the rows have to be
+     * read before they can be filtered. Scanning a capped window keeps that bounded; classifying the
+     * projections and slicing before building DTOs keeps the parent and user lookups to one page's worth.
+     * The slice uses the same {@link Pageable} as the SQL path, so both skip alike.
+     */
+    private ResponseListDTO<FailedSyncDTO> pageByCategory(List<String> types, Date stuckBefore, Date since,
+                                                          String category, Pageable pageable) {
+        List<FailedSyncProjection> scanned = offlineSyncRepository.findFailedSummaries(Constants.FAILED,
+                Constants.IN_PROGRESS, stuckBefore, since, types, PageRequest.of(0, MAX_CATEGORY_SCAN));
+        List<FailedSyncProjection> matches = scanned.stream()
+                .filter(row -> categoryOf(row).equalsIgnoreCase(category)).toList();
+        int from = (int) Math.min(pageable.getOffset(), matches.size());
+        int to = Math.min(from + pageable.getPageSize(), matches.size());
+        return new ResponseListDTO<>(toDtos(matches.subList(from, to)), (long) matches.size());
+    }
+
+    private List<FailedSyncDTO> toDtos(List<FailedSyncProjection> rows) {
         Map<Long, Long> parents = findParentRows(rows);
         Map<Long, UserSummaryProjection> users = findUsers(rows);
-        return rows.stream().map(row -> toDto(row, parents.get(row.getId()), users.get(row.getCreatedBy())))
-                .filter(dto -> Objects.isNull(category) || dto.category().equalsIgnoreCase(category)).toList();
+        return rows.stream().map(row -> toDto(row, parents.get(row.getId()), users.get(row.getCreatedBy()))).toList();
     }
 
     @Override
@@ -164,8 +214,9 @@ public class FailedSyncServiceImpl implements FailedSyncService {
             if (category == Category.DETERMINISTIC && !force) {
                 return skipped(id, "Error looks deterministic, a retry will fail the same way; use force to override");
             }
-            if (Constants.HOUSEHOLD_MEMBER.equals(row.getType()) && hasNoTxnId(row)) {
-                return skipped(id, "Member carries no txnId, a replay would create it twice");
+            if (stuck && needsTxnId(row)) {
+                return skipped(id, "Stuck InProgress row has no txnId: a consumer that is still running could "
+                        + "overwrite a stamped one and create a second row; retry it once it is Failed");
             }
             ConsumerData message = buildMessage(row);
             if (Objects.isNull(message)) {
@@ -176,11 +227,36 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                     stuckBefore()) == 0) {
                 return skipped(id, "Already claimed by another retry");
             }
-            return publish(id, message, row.getStatus());
+            return replayClaimedRow(row, id, message);
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "retry failed for ", String.valueOf(id), ": ",
                     e.getMessage()));
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR, e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Stamps a txnId when the row needs one, then publishes. Anything that goes wrong after the row was
+     * claimed gives the claim back, so a failure here never leaves the row InProgress.
+     */
+    private FailedSyncRetryResult replayClaimedRow(OfflineSync row, Long id, ConsumerData message) {
+        try {
+            ConsumerData toSend = message;
+            if (needsTxnId(row)) {
+                toSend = withAssignedTxnId(row, id);
+                if (Objects.isNull(toSend)) {
+                    offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
+                    return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
+                            "Could not assign a txnId, row left " + row.getStatus());
+                }
+            }
+            return publish(id, toSend, row.getStatus());
+        } catch (Exception e) {
+            offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
+            Logger.logError(StringUtil.concatString(LOG_PREFIX, "replay failed for ", String.valueOf(id), ": ",
+                    e.getMessage()));
+            return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
+                    "Replay failed, row left " + row.getStatus());
         }
     }
 
@@ -200,6 +276,15 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         }
     }
 
+    /**
+     * Builds the replay message. A Household is replayed as stored, under its own id.
+     * <p>
+     * Known risk, not handled here (UHIS-3030): nested members of a Household that carry no txnId cannot be
+     * matched on replay, so each replay creates new member rows for them, and could create members again in
+     * FHIR if spice-service's createHouseHold can fail halfway. Do not bulk-retry Failed Households that have
+     * txnId-less members until that is confirmed.
+     * </p>
+     */
     private ConsumerData buildMessage(OfflineSync row) throws JsonProcessingException {
         String parentType = PARENT_TYPES.get(row.getType());
         if (Objects.isNull(parentType)) {
@@ -247,18 +332,58 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     /**
-     * The consumer dedupes a replayed member against its existing row by the txnId inside request_data
-     * ({@code OfflineSyncServiceImpl.resolveOrCreateOfflineSyncs}). With no txnId it takes the create branch
-     * instead, inserting a second row and pushing the member to FHIR a second time, so a member row that
-     * carries none is never replayed. Matches {@code normalizeTxnId}, which also treats the literal string
-     * "null" as absent.
+     * Gives a member or assessment row that has no txnId one, then rebuilds the replay message with it.
+     * <p>
+     * The consumer matches a replayed member or assessment to its existing row by txnId
+     * ({@code OfflineSyncServiceImpl.resolveOrCreateOfflineSyncs}). With none it takes the create branch,
+     * inserting a second row. Rows written by the migration script, or by old app versions, carry no txnId,
+     * so one is stamped on the row (column and request_data) first. The replay then reuses the row.
+     * Called only after the row has been claimed.
+     * </p>
      *
-     * @param row the failed member row
-     * @return true when request_data carries no usable txnId
+     * @param row the claimed member or assessment row
+     * @param id  its id
+     * @return the message carrying the new txnId, or null when the row could not be updated
+     */
+    private ConsumerData withAssignedTxnId(OfflineSync row, Long id) throws JsonProcessingException {
+        String txnId = UUID.randomUUID().toString();
+        if (offlineSyncRepository.assignTxnId(id, txnId, Constants.IN_PROGRESS) == 0) {
+            return null;
+        }
+        Map<String, Object> data = new LinkedHashMap<>(Objects.isNull(row.getRequestData())
+                ? Map.of() : row.getRequestData());
+        data.put(Constants.TXN_ID, txnId);
+        row.setRequestData(data);
+        row.setTxnId(txnId);
+        Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "assigned txnId to ", row.getType(), " row ",
+                String.valueOf(id), " before replay"));
+        return buildMessage(row);
+    }
+
+    /**
+     * Members and assessments are matched to their existing row by txnId on replay, so those need one.
+     * A Household is replayed under its own row id and is not matched by txnId.
+     *
+     * @param row the failed row
+     * @return true when the row is a member or assessment with no usable txnId
+     */
+    private boolean needsTxnId(OfflineSync row) {
+        return (Constants.HOUSEHOLD_MEMBER.equals(row.getType()) || Constants.ASSESSMENT.equals(row.getType()))
+                && hasNoTxnId(row);
+    }
+
+    /**
+     * Decided from the txn_id column, which is what the consumer's lookup uses. request_data is not a reliable
+     * signal: a row rejected as an in-request duplicate has a null column but carries the accepted item's txnId
+     * in request_data, and replaying that would overwrite the accepted item's row. Such a row is a distinct
+     * record that never reached FHIR, so it gets a fresh txnId of its own. Matches {@code normalizeTxnId},
+     * which also treats the literal string "null" as absent.
+     *
+     * @param row the failed row
+     * @return true when the txn_id column holds no usable txnId
      */
     private boolean hasNoTxnId(OfflineSync row) {
-        Object txnId = Objects.isNull(row.getRequestData()) ? null : row.getRequestData().get(Constants.TXN_ID);
-        String value = Objects.isNull(txnId) ? "" : String.valueOf(txnId).trim();
+        String value = Objects.isNull(row.getTxnId()) ? "" : row.getTxnId().trim();
         return value.isEmpty() || "null".equalsIgnoreCase(value);
     }
 
@@ -318,18 +443,22 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                 .collect(Collectors.toMap(UserSummaryProjection::getUserId, Function.identity(), (a, b) -> a));
     }
 
+    /**
+     * The category as the listing reports it, so filtering and display can never disagree. A stuck
+     * InProgress row is STUCK whatever its error says.
+     */
+    private String categoryOf(FailedSyncProjection row) {
+        return Constants.IN_PROGRESS.equals(row.getStatus()) ? STUCK
+                : FailedSyncClassifier.classify(row.getErrorMessage()).name();
+    }
+
     private FailedSyncDTO toDto(FailedSyncProjection row, Long parentId, UserSummaryProjection user) {
-        boolean stuckRow = Constants.IN_PROGRESS.equals(row.getStatus());
-        Category category = FailedSyncClassifier.classify(row.getErrorMessage());
-        String categoryName = stuckRow ? STUCK : category.name();
-        // A member with no txnId is refused by retryOne (it would be created twice); the txn_id column is
-        // written from the same DTO value as the one in request_data that the dedupe keys off.
-        boolean replayable = (!PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId))
-                && (!Constants.HOUSEHOLD_MEMBER.equals(row.getType()) || Objects.nonNull(row.getTxnId()));
+        String categoryName = categoryOf(row);
+        boolean replayable = !PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId);
         return new FailedSyncDTO(row.getId(), row.getType(), row.getStatus(), row.getRetryAttempts(), row.getTxnId(),
                 row.getRequestId(), row.getAppVersion(), row.getDeviceId(), row.getCreatedBy(),
                 Objects.isNull(user) ? null : user.getUsername(), rolesOf(user), truncate(row.getErrorMessage()), categoryName,
-                replayable && !stuckRow && category == Category.TRANSIENT, parentId, row.getUpdatedAt());
+                replayable && Category.TRANSIENT.name().equals(categoryName), parentId, row.getUpdatedAt());
     }
 
     private List<String> rolesOf(UserSummaryProjection user) {

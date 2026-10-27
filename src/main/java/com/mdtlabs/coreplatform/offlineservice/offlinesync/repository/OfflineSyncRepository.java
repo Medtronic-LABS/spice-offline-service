@@ -52,7 +52,8 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + "and o.fhirId is null and o.updatedAt >= :since and o.type in (:types)";
 
     public static final String FAILED_SUMMARIES = "select o.id as id, o.type as type, o.status as status, "
-            + "o.retryAttempts as retryAttempts, o.txnId as txnId, o.requestId as requestId, "
+            + "o.retryAttempts as retryAttempts, o.manualRetryCount as manualRetryCount, "
+            + "o.txnId as txnId, o.requestId as requestId, "
             + "o.appVersion as appVersion, o.deviceId as deviceId, o.createdBy as createdBy, "
             + "o.errorMessage as errorMessage, o.updatedAt as updatedAt "
             + FAILED_SUMMARY_SOURCE + " order by o.id";
@@ -337,12 +338,17 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
     /**
      * Atomically takes ownership of a Failed row for a retry, so two concurrent retry requests can never
      * both re-queue it (a replayed household that already succeeded would be created twice).
+     * <p>
+     * Resets {@code retryAttempts} - the automatic budget - so the replay gets a full set of auto re-queues
+     * and the in-process HAPI index-lag backoff, and bumps {@code manualRetryCount}, which is never reset and
+     * so survives to {@code Success} as the record that a human had to step in.
      *
      * @return 1 when this caller now owns the retry, 0 when the row was no longer Failed
      */
     @Modifying
     @Transactional
-    @Query("update OfflineSync o set o.status = :to, o.retryAttempts = 0, o.updatedAt = CURRENT_TIMESTAMP "
+    @Query("update OfflineSync o set o.status = :to, o.retryAttempts = 0, "
+            + "o.manualRetryCount = o.manualRetryCount + 1, o.updatedAt = CURRENT_TIMESTAMP "
             + "where o.id = :id and o.fhirId is null and o.isDeleted = false and (o.status = :failed "
             + "or (o.status = :to and o.updatedAt < :stuckBefore))")
     int claimForRetry(@Param("id") Long id, @Param("failed") String failed, @Param("to") String to,
@@ -367,12 +373,18 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
 
     /**
      * Gives a claimed row back to Failed when it could not be queued.
+     * <p>
+     * Also takes back the {@code manualRetryCount} the claim added: nothing was queued, so no manual retry
+     * happened. Floored at 0 rather than decremented blindly, because the {@code status = :from} guard means a
+     * concurrent change can skip the release, and the count must never read as negative.
      *
      * @return 1 when the claim was released
      */
     @Modifying
     @Transactional
-    @Query("update OfflineSync o set o.status = :to, o.updatedAt = CURRENT_TIMESTAMP "
+    @Query("update OfflineSync o set o.status = :to, "
+            + "o.manualRetryCount = case when o.manualRetryCount > 0 then o.manualRetryCount - 1 else 0 end, "
+            + "o.updatedAt = CURRENT_TIMESTAMP "
             + "where o.id = :id and o.status = :from")
     int releaseClaim(@Param("id") Long id, @Param("from") String from, @Param("to") String to);
 }

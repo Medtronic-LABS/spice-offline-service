@@ -82,6 +82,8 @@ class FailedSyncServiceImplTest {
         org.mockito.Mockito.lenient().when(p.getRequestId()).thenReturn("req-1");
         org.mockito.Mockito.lenient().when(p.getErrorMessage()).thenReturn(error);
         org.mockito.Mockito.lenient().when(p.getCreatedBy()).thenReturn(75L);
+        org.mockito.Mockito.lenient().when(p.getRetryAttempts()).thenReturn(3);
+        org.mockito.Mockito.lenient().when(p.getManualRetryCount()).thenReturn(0);
         return p;
     }
 
@@ -523,6 +525,26 @@ class FailedSyncServiceImplTest {
         assertEquals(75L, dto.createdBy());
         assertEquals("sk.user", dto.createdByUsername());
         assertEquals(List.of("ROLE_SK", "ROLE_PO"), dto.createdByRoles());
+    }
+
+    /**
+     * The listing has to carry both counters side by side: retryAttempts says how much automatic budget the
+     * current cycle has used, manualRetryCount says how many times somebody has already retried this row by
+     * hand - which is what tells an admin a further click is unlikely to help.
+     */
+    @Test
+    void listCarriesManualRetryCountAlongsideRetryAttempts() {
+        FailedSyncProjection retriedTwice = projection(32L, Constants.HOUSEHOLD, "Connection refused");
+        org.mockito.Mockito.when(retriedTwice.getManualRetryCount()).thenReturn(2);
+        FailedSyncProjection neverRetried = projection(33L, Constants.HOUSEHOLD, "Connection refused");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
+                .thenReturn(List.of(retriedTwice, neverRetried));
+
+        List<FailedSyncDTO> list = service.listFailed(null, null, null, null, null).getData();
+
+        assertEquals(2, list.get(0).manualRetryCount());
+        assertEquals(3, list.get(0).retryAttempts());
+        assertEquals(0, list.get(1).manualRetryCount());
     }
 
     @Test

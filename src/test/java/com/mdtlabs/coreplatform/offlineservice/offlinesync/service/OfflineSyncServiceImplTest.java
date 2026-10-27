@@ -1307,6 +1307,50 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
 
+    /**
+     * A row claimed by a manual retry carries a non-zero manualRetryCount into the replay. Nothing on the
+     * success path resets it, so the row that ends Success still records that a human had to step in - which is
+     * the whole point of keeping the count separate from retryAttempts.
+     */
+    @Test
+    void manualRetryCountSurvivesToSuccess() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        Map<String, Object> householdMemberObj = TestDataProvider.convertToHashMap(householdDTO.getHouseholdMembers().get(Constants.ZERO));
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        // what claimForRetry leaves behind: the automatic budget reset, the manual retries counted
+        offlineSync.setRetryAttempts(TestConstants.INT_ZERO);
+        offlineSync.setManualRetryCount(2);
+        OfflineSync memberOfflineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdMemberObj, null, Constants.HOUSEHOLD_MEMBER, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        HouseholdDTO householdResponse = TestDataProvider.getHouseholdData();
+        householdResponse.setId(TestConstants.FHIR_ID);
+        householdResponse.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        ResponseEntity<HouseholdDTO> response = new ResponseEntity<>(householdResponse, HttpStatus.OK);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenReturn(response);
+        when(offlineSyncRepository.findByRequestIdAndReferenceIdAndType(offlineSync.getRequestId(),
+                householdDTO.getHouseholdMembers().get(Constants.ZERO).getReferenceId(),
+                Constants.HOUSEHOLD_MEMBER)).thenReturn(memberOfflineSync);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+
+        assertEquals(Constants.SUCCESS, offlineSync.getStatus());
+        assertEquals(2, offlineSync.getManualRetryCount());
+        verify(offlineSyncRepository, atLeastOnce()).save(argThat(saved -> saved.getManualRetryCount() == 2));
+    }
+
     @Test
     void processHouseholdCreateDataWithFirstRetry() throws JsonProcessingException {
         //given

@@ -52,6 +52,16 @@ public class OfflineSync extends BaseEntity {
     @Column(name = FieldConstants.RETRY_ATTEMPTS)
     private Integer retryAttempts = 0;
 
+    /**
+     * How many manual retries an admin has queued for this row, over its whole lifetime. Unlike
+     * {@link #retryAttempts} - the automatic budget, which {@code claimForRetry} resets to 0 on every claim -
+     * this is never reset, so {@code status = Success} with a non-zero count identifies a row that only
+     * succeeded because somebody retried it by hand. Primitive {@code int} on purpose: the column is
+     * {@code NOT NULL DEFAULT 0}, and a primitive cannot unbox to an NPE the way {@code retryAttempts} can.
+     */
+    @Column(name = FieldConstants.MANUAL_RETRY_COUNT, nullable = false)
+    private int manualRetryCount;
+
     @Column(name = FieldConstants.ERROR_MESSAGE)
     private String errorMessage;
 

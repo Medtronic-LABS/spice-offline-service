@@ -15,6 +15,8 @@ public interface FailedSyncProjection {
 
     Integer getRetryAttempts();
 
+    Integer getManualRetryCount();
+
     String getTxnId();
 
     String getRequestId();

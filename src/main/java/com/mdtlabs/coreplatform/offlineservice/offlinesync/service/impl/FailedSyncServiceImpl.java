@@ -455,7 +455,8 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private FailedSyncDTO toDto(FailedSyncProjection row, Long parentId, UserSummaryProjection user) {
         String categoryName = categoryOf(row);
         boolean replayable = !PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId);
-        return new FailedSyncDTO(row.getId(), row.getType(), row.getStatus(), row.getRetryAttempts(), row.getTxnId(),
+        return new FailedSyncDTO(row.getId(), row.getType(), row.getStatus(), row.getRetryAttempts(),
+                row.getManualRetryCount(), row.getTxnId(),
                 row.getRequestId(), row.getAppVersion(), row.getDeviceId(), row.getCreatedBy(),
                 Objects.isNull(user) ? null : user.getUsername(), rolesOf(user), truncate(row.getErrorMessage()), categoryName,
                 replayable && Category.TRANSIENT.name().equals(categoryName), parentId, row.getUpdatedAt());

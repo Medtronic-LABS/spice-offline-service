@@ -11,6 +11,8 @@ import java.util.List;
  * @param type           Household, Assessment or HouseholdMember
  * @param status         Failed, or InProgress when stuck past the threshold
  * @param retryAttempts  attempts already used
+ * @param manualRetryCount how many times an admin has queued a manual retry for this row; never reset, so it
+ *                       keeps counting across failures and survives to Success
  * @param txnId          device transaction id
  * @param requestId      sync request id shared by everything ingested together
  * @param appVersion     app version that sent it
@@ -25,7 +27,8 @@ import java.util.List;
  *                       (null means no parent was found, so the row cannot be retried); otherwise null
  * @param updatedAt      when it was last marked Failed
  */
-public record FailedSyncDTO(Long id, String type, String status, Integer retryAttempts, String txnId, String requestId,
+public record FailedSyncDTO(Long id, String type, String status, Integer retryAttempts, Integer manualRetryCount,
+                            String txnId, String requestId,
                             String appVersion, String deviceId, Long createdBy, String createdByUsername,
                             List<String> createdByRoles, String errorMessage,
                             String category, boolean retryable, Long parentId, Date updatedAt) {

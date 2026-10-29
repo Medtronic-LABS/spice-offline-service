@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -26,7 +27,9 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryRequest;
@@ -90,7 +93,7 @@ class FailedSyncServiceImplTest {
     @Test
     void householdIsQueuedWithItsOwnIdAsTraceId() {
         when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
-        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
                 new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
@@ -101,6 +104,32 @@ class FailedSyncServiceImplTest {
         assertEquals("1", attrs.getValue().get(Constants.FIELD_TRACE_ID));
     }
 
+    /**
+     * The id written to updated_by is the person who clicked retry. The job that later marks the row Success
+     * keeps that id, which is what the recovered listing joins back to a username.
+     */
+    @Test
+    void retryRecordsTheCallerAsUpdatedBy() {
+        UserContextDTO user = new UserContextDTO();
+        user.setId(88L);
+        user.setUsername("admin.user");
+        UserContextHolder.setUserDto(user);
+        try {
+            when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+            when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                    eq(88L))).thenReturn(1);
+
+            List<FailedSyncRetryResult> results = service.retry(
+                    new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+            assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+            verify(repository).claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                    eq(88L));
+        } finally {
+            UserContextHolder.clear();
+        }
+    }
+
     @Test
     void assessmentIsReplayedThroughItsParent() {
         ParentRowProjection parent = org.mockito.Mockito.mock(ParentRowProjection.class);
@@ -109,7 +138,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(2L)).thenReturn(row(2L, Constants.ASSESSMENT, "Read timed out"));
         when(repository.findParentsByRequestId(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
                 .thenReturn(List.of(parent));
-        when(repository.claimForRetry(eq(2L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+        when(repository.claimForRetry(eq(2L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
 
         service.retry(new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));
 
@@ -141,7 +170,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
         List<ParentRowProjection> parents = List.of(parent(99L));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
-        when(repository.claimForRetry(eq(50L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(50L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
@@ -168,7 +197,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(51L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
-        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any());
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -182,7 +211,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
         List<ParentRowProjection> parents = List.of(parent(99L));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
-        when(repository.claimForRetry(eq(52L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(52L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
         when(repository.assignTxnId(eq(52L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
@@ -207,7 +236,7 @@ class FailedSyncServiceImplTest {
         List<ParentRowProjection> parents = List.of(parent(98L));
         when(repository.findParentsByRequestId(eq(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP), anyList()))
                 .thenReturn(parents);
-        when(repository.claimForRetry(eq(60L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(60L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
         when(repository.assignTxnId(eq(60L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
@@ -230,7 +259,7 @@ class FailedSyncServiceImplTest {
         household.setTxnId(null);
         household.setRequestData(Map.of("name", "x"));
         when(repository.findByIdAndIsDeletedFalse(61L)).thenReturn(household);
-        when(repository.claimForRetry(eq(61L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(61L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
@@ -251,7 +280,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
         List<ParentRowProjection> parents = List.of(parent(99L));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
-        when(repository.claimForRetry(eq(70L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(70L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
         when(repository.assignTxnId(eq(70L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
@@ -279,7 +308,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
         List<ParentRowProjection> parents = List.of(parent(99L));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
-        when(repository.claimForRetry(eq(71L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(71L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
         when(repository.assignTxnId(eq(71L), anyString(), eq(Constants.IN_PROGRESS)))
                 .thenThrow(new IllegalStateException("db down"));
@@ -305,7 +334,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(72L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
-        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any());
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(), any());
         verify(repository, never()).assignTxnId(any(), anyString(), anyString());
     }
 
@@ -334,7 +363,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
         List<ParentRowProjection> parents = List.of(parent(99L));
         when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
-        when(repository.claimForRetry(eq(53L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(53L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
         when(repository.assignTxnId(eq(53L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(0);
 
@@ -422,7 +451,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
-        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any());
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -455,7 +484,7 @@ class FailedSyncServiceImplTest {
     @Test
     void lostClaimIsSkippedAndNothingPublished() {
         when(repository.findByIdAndIsDeletedFalse(6L)).thenReturn(row(6L, Constants.HOUSEHOLD, null));
-        when(repository.claimForRetry(eq(6L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(0);
+        when(repository.claimForRetry(eq(6L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(0);
 
         List<FailedSyncRetryResult> results = service.retry(
                 new FailedSyncRetryRequest(List.of(6L), false, false, false, null, null));
@@ -467,7 +496,7 @@ class FailedSyncServiceImplTest {
     @Test
     void publishFailureReleasesTheClaim() {
         when(repository.findByIdAndIsDeletedFalse(7L)).thenReturn(row(7L, Constants.HOUSEHOLD, null));
-        when(repository.claimForRetry(eq(7L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+        when(repository.claimForRetry(eq(7L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
         doThrow(new IllegalStateException("broker down")).when(producerService)
                 .sendMessage(anyString(), anyString(), any(), anyString());
 
@@ -487,7 +516,7 @@ class FailedSyncServiceImplTest {
         when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
                 .thenReturn(rows);
         when(repository.findByIdAndIsDeletedFalse(10L)).thenReturn(row(10L, Constants.HOUSEHOLD, "Connection refused"));
-        when(repository.claimForRetry(eq(10L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class))).thenReturn(1);
+        when(repository.claimForRetry(eq(10L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(null);
 
@@ -585,7 +614,7 @@ class FailedSyncServiceImplTest {
         fresh.setUpdatedAt(new Date());
         when(repository.findByIdAndIsDeletedFalse(41L)).thenReturn(stuck);
         when(repository.findByIdAndIsDeletedFalse(42L)).thenReturn(fresh);
-        when(repository.claimForRetry(eq(41L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class)))
+        when(repository.claimForRetry(eq(41L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class)))
                 .thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
@@ -738,5 +767,171 @@ class FailedSyncServiceImplTest {
         // The SQL path offsets by 2, and the category path's in-memory slice starts at the same row.
         assertEquals(2L, pageable.getValue().getOffset());
         assertEquals(List.of(92L), filtered.getData().stream().map(FailedSyncDTO::id).toList());
+    }
+    /**
+     * A row that reached Success only after somebody retried it by hand: the shape the recovered listing
+     * selects on.
+     */
+    private FailedSyncProjection recovered(Long id, String type, String error, int manualRetryCount) {
+        FailedSyncProjection p = projection(id, type, error);
+        org.mockito.Mockito.lenient().when(p.getStatus()).thenReturn(Constants.SUCCESS);
+        org.mockito.Mockito.lenient().when(p.getManualRetryCount()).thenReturn(manualRetryCount);
+        return p;
+    }
+
+    @Test
+    void recoveredListAsksOnlyForSucceededRowsAndCarriesTheManualCount() {
+        List<FailedSyncProjection> rows = List.of(recovered(100L, Constants.HOUSEHOLD, "Read timed out", 2));
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(rows);
+        when(repository.countRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList())).thenReturn(7L);
+
+        ResponseListDTO<FailedSyncDTO> result = service.listRecovered(null, null, null, null, null);
+
+        FailedSyncDTO dto = result.getData().get(0);
+        assertEquals(7L, result.getTotalCount());
+        assertEquals(Constants.SUCCESS, dto.status());
+        assertEquals(2, dto.manualRetryCount());
+        assertEquals("Read timed out", dto.errorMessage());
+        // Nothing on this listing can be retried: the row is done, and replaying it would duplicate it.
+        assertEquals(false, dto.retryable());
+        verify(repository, never()).findFailedSummaries(anyString(), anyString(), any(Date.class), any(Date.class),
+                anyList(), any(Pageable.class));
+    }
+
+    /**
+     * The recovered query joins updated_by to user.id. The username on the row is that join, so the listing
+     * can name who retried it even when that person is not the one who originally synced it.
+     */
+    @Test
+    void recoveredListCarriesTheUsernameOfTheUserWhoRetriedIt() {
+        FailedSyncProjection row = recovered(100L, Constants.HOUSEHOLD, "Read timed out", 2);
+        when(row.getUpdatedBy()).thenReturn(88L);
+        when(row.getUpdatedByUsername()).thenReturn("admin.user");
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(List.of(row));
+        when(repository.countRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList())).thenReturn(1L);
+
+        FailedSyncDTO dto = service.listRecovered(null, null, null, null, null).getData().get(0);
+
+        assertEquals(88L, dto.updatedBy());
+        assertEquals("admin.user", dto.updatedByUsername());
+    }
+
+    /**
+     * The failed listing selects and reports updated_by too: a row that was retried by hand and failed again
+     * still shows who ran that retry.
+     */
+    @Test
+    void failedListCarriesUpdatedBy() {
+        FailedSyncProjection row = projection(30L, Constants.HOUSEHOLD, "Connection refused");
+        when(row.getUpdatedBy()).thenReturn(88L);
+        when(row.getUpdatedByUsername()).thenReturn("admin.user");
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), any(Pageable.class))).thenReturn(List.of(row));
+
+        FailedSyncDTO dto = service.listFailed(null, null, null, null, null).getData().get(0);
+
+        assertEquals(88L, dto.updatedBy());
+        assertEquals("admin.user", dto.updatedByUsername());
+    }
+
+    /**
+     * A succeeded child row keeps its parent and a TRANSIENT error, which on the Failed listing would read
+     * as retryable. Success has to win, or the UI would offer a retry that creates a duplicate.
+     */
+    @Test
+    void recoveredChildRowWithATransientErrorIsStillNotRetryable() {
+        FailedSyncProjection member = recovered(101L, Constants.HOUSEHOLD_MEMBER, "Connection refused", 1);
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(List.of(member));
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+
+        FailedSyncDTO dto = service.listRecovered(null, null, null, null, null).getData().get(0);
+
+        assertEquals(99L, dto.parentId());
+        assertEquals("TRANSIENT", dto.category());
+        assertEquals(false, dto.retryable());
+    }
+
+    @Test
+    void recoveredCategoryIsClassifiedFromTheStoredErrorAndFiltersAndCountsOnIt() {
+        List<FailedSyncProjection> rows = List.of(recovered(110L, Constants.HOUSEHOLD, "Connection refused", 1),
+                recovered(111L, Constants.HOUSEHOLD, "HAPI-9 x", 1),
+                recovered(112L, Constants.HOUSEHOLD, "Read timed out", 3),
+                recovered(113L, Constants.HOUSEHOLD, null, 1));
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(rows);
+
+        ResponseListDTO<FailedSyncDTO> transients = service.listRecovered(null, null, "TRANSIENT", 0, 1);
+
+        assertEquals(2L, transients.getTotalCount());
+        assertEquals(List.of(110L), transients.getData().stream().map(FailedSyncDTO::id).toList());
+        assertEquals(List.of(112L),
+                service.listRecovered(null, null, "TRANSIENT", 1, 1).getData().stream()
+                        .map(FailedSyncDTO::id).toList());
+        // A retried stuck row carries no error, so it reads as BLANK rather than STUCK: STUCK only ever
+        // describes an InProgress row.
+        assertEquals(List.of(113L),
+                service.listRecovered(null, null, "BLANK", 0, 50).getData().stream().map(FailedSyncDTO::id).toList());
+        assertTrue(service.listRecovered(null, null, "STUCK", 0, 50).getData().isEmpty());
+        // The count query is never used on the category path - its total would describe a different set.
+        verify(repository, never()).countRecoveredSummaries(anyString(), any(Date.class), anyList());
+    }
+
+    @Test
+    void recoveredListNarrowsByTypeAndSkipsTheDatabaseForAnUnsupportedOne() {
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(List.of());
+
+        service.listRecovered(90, Constants.ASSESSMENT, null, null, 200);
+
+        ArgumentCaptor<List<String>> types = ArgumentCaptor.forClass(List.class);
+        verify(repository).findRecoveredSummaries(anyString(), any(Date.class), types.capture(), any(Pageable.class));
+        assertEquals(List.of(Constants.ASSESSMENT), types.getValue());
+
+        ResponseListDTO<FailedSyncDTO> none = service.listRecovered(null, "Nonsense", null, 0, 50);
+
+        assertTrue(none.getData().isEmpty());
+        assertEquals(0L, none.getTotalCount());
+        // Still just the one call from above: the unsupported type never reached the database.
+        verify(repository, org.mockito.Mockito.times(1)).findRecoveredSummaries(anyString(), any(Date.class),
+                anyList(), any(Pageable.class));
+    }
+
+    @Test
+    void recoveredListPagesAndClampsLikeTheFailedListing() {
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(List.of());
+
+        service.listRecovered(null, null, null, 100, 50);
+        service.listRecovered(null, null, null, -5, 5_000);
+
+        ArgumentCaptor<Pageable> pageable = ArgumentCaptor.forClass(Pageable.class);
+        verify(repository, org.mockito.Mockito.times(2)).findRecoveredSummaries(anyString(), any(Date.class),
+                anyList(), pageable.capture());
+        assertEquals(100L, pageable.getAllValues().get(0).getOffset());
+        assertEquals(50, pageable.getAllValues().get(0).getPageSize());
+        assertEquals(0L, pageable.getAllValues().get(1).getOffset());
+        assertEquals(500, pageable.getAllValues().get(1).getPageSize());
+    }
+
+    /**
+     * Both queries have to read one look-back window, or the total would not describe the page it is
+     * reported with.
+     */
+    @Test
+    void recoveredCountAndPageAreTakenOverTheSameWindow() {
+        when(repository.findRecoveredSummaries(eq(Constants.SUCCESS), any(Date.class), anyList(),
+                any(Pageable.class))).thenReturn(List.of());
+
+        service.listRecovered(30, null, null, null, null);
+
+        ArgumentCaptor<Date> countSince = ArgumentCaptor.forClass(Date.class);
+        ArgumentCaptor<Date> pageSince = ArgumentCaptor.forClass(Date.class);
+        verify(repository).countRecoveredSummaries(anyString(), countSince.capture(), anyList());
+        verify(repository).findRecoveredSummaries(anyString(), pageSince.capture(), anyList(), any(Pageable.class));
+        assertEquals(countSince.getValue(), pageSince.getValue());
     }
 }

@@ -111,22 +111,55 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     @Override
     public ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
                                                      Integer limit) {
-        int days = clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS);
-        int size = clamp(limit, DEFAULT_LIST_LIMIT, 1, MAX_LIST_LIMIT);
-        List<String> types = SUPPORTED_TYPES.stream()
-                .filter(supported -> Objects.isNull(type) || supported.equalsIgnoreCase(type)).toList();
+        List<String> types = typesFor(type);
         if (types.isEmpty()) {
             return new ResponseListDTO<>(List.of(), 0L);
         }
-        // Built by the shared util so this endpoint skips exactly like every other list endpoint, and so the
-        // SQL and in-memory paths below take their offset from one place.
-        Pageable pageable = Pagination.setPagination(clamp(skip, DEFAULT_SKIP, 0, MAX_SKIP), size);
+        Pageable pageable = pageableFor(skip, limit);
         // Both queries must see one window, or a row crossing the stuck threshold mid-call would be counted
         // but not listed.
         Date stuckBefore = stuckBefore();
-        Date since = since(days);
+        Date since = since(clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS));
         return Objects.isNull(category) ? pageInSql(types, stuckBefore, since, pageable)
                 : pageByCategory(types, stuckBefore, since, category, pageable);
+    }
+
+    @Override
+    public ResponseListDTO<FailedSyncDTO> listRecovered(Integer sinceDays, String type, String category, Integer skip,
+                                                        Integer limit) {
+        List<String> types = typesFor(type);
+        if (types.isEmpty()) {
+            return new ResponseListDTO<>(List.of(), 0L);
+        }
+        Pageable pageable = pageableFor(skip, limit);
+        Date since = since(clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS));
+        if (Objects.isNull(category)) {
+            // One window for both, as in listFailed: the count must describe the page it is reported with.
+            long total = offlineSyncRepository.countRecoveredSummaries(Constants.SUCCESS, since, types);
+            return new ResponseListDTO<>(toDtos(offlineSyncRepository.findRecoveredSummaries(Constants.SUCCESS,
+                    since, types, pageable)), total);
+        }
+        // Same bounded scan as the Failed listing, for the same reason: the classifier runs in Java, so the
+        // rows have to be read before they can be filtered. The scan takes the newest rows first here.
+        return sliceByCategory(offlineSyncRepository.findRecoveredSummaries(Constants.SUCCESS, since, types,
+                PageRequest.of(0, MAX_CATEGORY_SCAN)), category, pageable);
+    }
+
+    /**
+     * The supported types the filter leaves, empty when {@code type} names none of them.
+     */
+    private List<String> typesFor(String type) {
+        return SUPPORTED_TYPES.stream()
+                .filter(supported -> Objects.isNull(type) || supported.equalsIgnoreCase(type)).toList();
+    }
+
+    /**
+     * Built by the shared util so these endpoints skip exactly like every other list endpoint, and so the
+     * SQL and in-memory paths take their offset from one place.
+     */
+    private Pageable pageableFor(Integer skip, Integer limit) {
+        return Pagination.setPagination(clamp(skip, DEFAULT_SKIP, 0, MAX_SKIP),
+                clamp(limit, DEFAULT_LIST_LIMIT, 1, MAX_LIST_LIMIT));
     }
 
     /**
@@ -149,8 +182,16 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      */
     private ResponseListDTO<FailedSyncDTO> pageByCategory(List<String> types, Date stuckBefore, Date since,
                                                           String category, Pageable pageable) {
-        List<FailedSyncProjection> scanned = offlineSyncRepository.findFailedSummaries(Constants.FAILED,
-                Constants.IN_PROGRESS, stuckBefore, since, types, PageRequest.of(0, MAX_CATEGORY_SCAN));
+        return sliceByCategory(offlineSyncRepository.findFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS,
+                stuckBefore, since, types, PageRequest.of(0, MAX_CATEGORY_SCAN)), category, pageable);
+    }
+
+    /**
+     * Keeps the scanned rows of one category and cuts the requested page out of them, so a category-filtered
+     * listing pages and counts the same way whichever query produced the scan.
+     */
+    private ResponseListDTO<FailedSyncDTO> sliceByCategory(List<FailedSyncProjection> scanned, String category,
+                                                           Pageable pageable) {
         List<FailedSyncProjection> matches = scanned.stream()
                 .filter(row -> categoryOf(row).equalsIgnoreCase(category)).toList();
         int from = (int) Math.min(pageable.getOffset(), matches.size());
@@ -224,7 +265,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                         + row.getType());
             }
             if (offlineSyncRepository.claimForRetry(id, Constants.FAILED, Constants.IN_PROGRESS,
-                    stuckBefore()) == 0) {
+                    stuckBefore(), actorId()) == 0) {
                 return skipped(id, "Already claimed by another retry");
             }
             return replayClaimedRow(row, id, message);
@@ -452,14 +493,20 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                 : FailedSyncClassifier.classify(row.getErrorMessage()).name();
     }
 
+    /**
+     * A row that already reached Success is never retryable, whatever error it still carries from before:
+     * it is done, and a replay of a succeeded Household would create a duplicate.
+     */
     private FailedSyncDTO toDto(FailedSyncProjection row, Long parentId, UserSummaryProjection user) {
         String categoryName = categoryOf(row);
-        boolean replayable = !PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId);
+        boolean replayable = !Constants.SUCCESS.equals(row.getStatus())
+                && (!PARENT_TYPES.containsKey(row.getType()) || Objects.nonNull(parentId));
         return new FailedSyncDTO(row.getId(), row.getType(), row.getStatus(), row.getRetryAttempts(),
                 row.getManualRetryCount(), row.getTxnId(),
                 row.getRequestId(), row.getAppVersion(), row.getDeviceId(), row.getCreatedBy(),
                 Objects.isNull(user) ? null : user.getUsername(), rolesOf(user), truncate(row.getErrorMessage()), categoryName,
-                replayable && Category.TRANSIENT.name().equals(categoryName), parentId, row.getUpdatedAt());
+                replayable && Category.TRANSIENT.name().equals(categoryName), parentId, row.getUpdatedAt(),
+                row.getUpdatedBy(), row.getUpdatedByUsername());
     }
 
     private List<String> rolesOf(UserSummaryProjection user) {
@@ -490,5 +537,13 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private String actor() {
         return Objects.nonNull(UserContextHolder.getUserDto())
                 ? String.valueOf(UserContextHolder.getUserDto().getUsername()) : "system";
+    }
+
+    /**
+     * Id of the user who triggered this retry, written to {@code updated_by}. Null only when the call has no
+     * user context; the controller rejects that before it reaches here.
+     */
+    private Long actorId() {
+        return Objects.nonNull(UserContextHolder.getUserDto()) ? UserContextHolder.getUserDto().getId() : null;
     }
 }

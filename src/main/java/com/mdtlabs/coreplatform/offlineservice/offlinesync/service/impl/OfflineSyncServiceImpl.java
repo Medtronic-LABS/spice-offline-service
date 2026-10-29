@@ -1653,7 +1653,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSync.setReferenceId(householdMember.getReferenceId());
         offlineSync.setTxnId(normalizeTxnId(householdMember.getTxnId()));
         offlineSync.setCreatedBy(householdOfflineSync.getCreatedBy());
-        offlineSync.setUpdatedBy(householdOfflineSync.getCreatedBy());
+        // A row already claimed by a manual retry carries the retrying user's id in updatedBy. Leave it,
+        // so a household replay does not replace that id with the original syncing user.
+        if (offlineSync.getManualRetryCount() == 0) {
+            offlineSync.setUpdatedBy(householdOfflineSync.getCreatedBy());
+        }
     }
 
     /**

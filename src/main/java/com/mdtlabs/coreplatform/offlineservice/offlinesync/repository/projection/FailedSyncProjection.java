@@ -30,4 +30,16 @@ public interface FailedSyncProjection {
     String getErrorMessage();
 
     Date getUpdatedAt();
+
+    /**
+     * Id of the user the row's last write is attributed to, which for a row that has been retried by hand is
+     * the user who triggered that retry. Selected by both listings.
+     */
+    Long getUpdatedBy();
+
+    /**
+     * Username of {@link #getUpdatedBy()}, from the listing's left join to {@code user.id}. Null when there
+     * is no such id or that user no longer exists.
+     */
+    String getUpdatedByUsername();
 }

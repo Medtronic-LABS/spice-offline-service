@@ -65,4 +65,26 @@ class FailedSyncControllerTest {
         UserContextHolder.setUserDto(user(false, false, "REPORT_ADMIN"));
         assertDoesNotThrow(() -> controller.list(null, null, null, null, null));
     }
+
+    @Test
+    void recoveredListingIsGatedLikeTheFailedListing() {
+        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null));
+        UserContextHolder.setUserDto(user(false, false, "ROLE_SK"));
+        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null));
+        UserContextHolder.setUserDto(user(true, true));
+        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null));
+        UserContextHolder.setUserDto(user(true, false));
+        assertDoesNotThrow(() -> controller.listRecovered(null, null, null, null, null));
+        UserContextHolder.setUserDto(user(false, false, "REPORT_ADMIN"));
+        assertDoesNotThrow(() -> controller.listRecovered(7, "Household", "TRANSIENT", 0, 50));
+    }
+
+    @Test
+    void recoveredListingPassesItsFiltersStraightThrough() {
+        UserContextHolder.setUserDto(user(true, false));
+
+        controller.listRecovered(30, "Assessment", "BLANK", 100, 50);
+
+        Mockito.verify(service).listRecovered(30, "Assessment", "BLANK", 100, 50);
+    }
 }

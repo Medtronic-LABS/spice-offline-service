@@ -50,7 +50,8 @@ public class FailedSyncController {
     }
 
     /**
-     * Lists one page of Failed rows (no request_data), with the number of rows matching the filters.
+     * Lists one page of Failed rows (no request_data), with the number of rows matching the filters. Each
+     * row carries {@code updatedByUsername}, joined from {@code updated_by}.
      *
      * @param skip  rows to skip, default 0, a multiple of {@code limit}
      * @param limit rows per page, default 100, max 500
@@ -63,6 +64,26 @@ public class FailedSyncController {
                                                @RequestParam(required = false) Integer limit) {
         requireAdmin();
         return failedSyncService.listFailed(sinceDays, type, category, skip, limit);
+    }
+
+    /**
+     * Lists one page of rows that only reached Success because somebody retried them by hand
+     * (manual_retry_count > 0), so an admin can confirm a retry worked. Takes the same filters as
+     * {@link #list}, and returns the same fields; here {@code updatedByUsername} always names the user who
+     * triggered that retry. No row here is retryable.
+     *
+     * @param sinceDays look-back window in days on updated_at, i.e. when the row succeeded
+     * @param skip      rows to skip, default 0, a multiple of {@code limit}
+     * @param limit     rows per page, default 100, max 500
+     */
+    @GetMapping("/recovered")
+    public ResponseListDTO<FailedSyncDTO> listRecovered(@RequestParam(required = false) Integer sinceDays,
+                                                        @RequestParam(required = false) String type,
+                                                        @RequestParam(required = false) String category,
+                                                        @RequestParam(required = false) Integer skip,
+                                                        @RequestParam(required = false) Integer limit) {
+        requireAdmin();
+        return failedSyncService.listRecovered(sinceDays, type, category, skip, limit);
     }
 
     /**

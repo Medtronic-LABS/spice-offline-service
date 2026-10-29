@@ -14,7 +14,9 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryResult;
 public interface FailedSyncService {
 
     /**
-     * Lists one page of Failed rows that have no FHIR id yet. request_data is never returned.
+     * Lists one page of Failed rows that have no FHIR id yet. request_data is never returned. Each row
+     * carries {@code updatedByUsername}, the username behind {@code updated_by} - on a row that has already
+     * been retried by hand, the person who triggered that retry.
      * <p>
      * {@code category} is derived in Java from the stored error, so it cannot be filtered in SQL. A
      * category-filtered call therefore scans a bounded window of the look-back period rather than paging
@@ -33,6 +35,35 @@ public interface FailedSyncService {
      */
     ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
                                               Integer limit);
+
+    /**
+     * Lists one page of rows that reached Success only because somebody retried them by hand, most recently
+     * recovered first. request_data is never returned, and no row here is retryable.
+     * <p>
+     * Selected by {@code status = Success and manualRetryCount > 0}: the count is written only by a manual
+     * claim and is never reset, so it survives to Success. A row that succeeded on its own, or through an
+     * automatic re-queue, is not listed. Here {@code updatedByUsername} always names the person who
+     * triggered the manual retry the row then completed. Paging, the category filter and its bounded scan
+     * behave exactly as in {@link #listFailed}.
+     * </p>
+     * <p>
+     * {@code category} is classified from the error the row still carries from before it succeeded, read at
+     * list time. Nothing clears {@code error_message} on success, but an automatic re-queue between the
+     * manual retry and the success can overwrite it, so the category is the last failure recorded rather
+     * than necessarily the one the admin retried. A row that was stuck rather than Failed usually carries no
+     * error at all and so reads as BLANK.
+     * </p>
+     *
+     * @param sinceDays look-back window in days on updated_at, i.e. when the row succeeded (default 7, max 90)
+     * @param type      Household, Assessment or HouseholdMember, null for all three
+     * @param category  TRANSIENT, BLANK, DETERMINISTIC or UNKNOWN, null for all. STUCK never matches here,
+     *                  because it only describes an InProgress row
+     * @param skip      rows to skip (default 0), a multiple of {@code limit}
+     * @param limit     rows per page (default 100, max 500)
+     * @return the requested page, with the number of rows that match the filters
+     */
+    ResponseListDTO<FailedSyncDTO> listRecovered(Integer sinceDays, String type, String category, Integer skip,
+                                                 Integer limit);
 
     /**
      * Re-queues Failed rows, either the given ids or every row a plain retry would pick up.

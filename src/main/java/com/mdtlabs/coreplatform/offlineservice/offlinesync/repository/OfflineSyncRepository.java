@@ -44,21 +44,66 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + "WHERE os.is_deleted = false ORDER BY os.id DESC LIMIT 1";
 
     /**
-     * Shared by the Failed listing and its count, so a page and its total can never be taken over
-     * different sets of rows.
+     * The projection every {@code FailedSyncProjection} query selects, so the Failed listing and the
+     * recovered listing always carry the same columns - {@code updatedBy} and {@code updatedByUsername}
+     * included, which both listings now report. Never includes request_data.
      */
-    public static final String FAILED_SUMMARY_SOURCE = "from OfflineSync o where (o.status = :failed "
-            + "or (o.status = :inProgress and o.updatedAt < :stuckBefore)) and o.isDeleted = false "
-            + "and o.fhirId is null and o.updatedAt >= :since and o.type in (:types)";
-
-    public static final String FAILED_SUMMARIES = "select o.id as id, o.type as type, o.status as status, "
+    public static final String SYNC_SUMMARY_SELECT = "select o.id as id, o.type as type, o.status as status, "
             + "o.retryAttempts as retryAttempts, o.manualRetryCount as manualRetryCount, "
             + "o.txnId as txnId, o.requestId as requestId, "
             + "o.appVersion as appVersion, o.deviceId as deviceId, o.createdBy as createdBy, "
-            + "o.errorMessage as errorMessage, o.updatedAt as updatedAt "
-            + FAILED_SUMMARY_SOURCE + " order by o.id";
+            + "o.errorMessage as errorMessage, o.updatedAt as updatedAt, "
+            + "o.updatedBy as updatedBy, u.username as updatedByUsername ";
+
+    /**
+     * The source both listings select from. The left join resolves {@code updated_by} to a username and is
+     * on the user's primary key, so it can never multiply rows; a row whose user no longer exists keeps a
+     * null username instead of dropping out. The counts deliberately use the joinless sources below.
+     */
+    public static final String SYNC_SUMMARY_SOURCE = "from OfflineSync o left join User u on u.id = o.updatedBy "
+            + "where ";
+
+    /**
+     * Shared by the Failed listing and its count, so a page and its total can never be taken over
+     * different sets of rows.
+     */
+    public static final String FAILED_SUMMARY_PREDICATE = "(o.status = :failed "
+            + "or (o.status = :inProgress and o.updatedAt < :stuckBefore)) and o.isDeleted = false "
+            + "and o.fhirId is null and o.updatedAt >= :since and o.type in (:types)";
+
+    public static final String FAILED_SUMMARY_SOURCE = "from OfflineSync o where " + FAILED_SUMMARY_PREDICATE;
+
+    public static final String FAILED_SUMMARIES = SYNC_SUMMARY_SELECT + SYNC_SUMMARY_SOURCE
+            + FAILED_SUMMARY_PREDICATE + " order by o.id";
 
     public static final String COUNT_FAILED_SUMMARIES = "select count(o) " + FAILED_SUMMARY_SOURCE;
+
+    /**
+     * Rows that only reached Success because somebody retried them by hand, shared by the recovered listing
+     * and its count so a page and its total can never be taken over different sets of rows.
+     * <p>
+     * {@code manualRetryCount > 0} is the whole discriminator: it is written only by
+     * {@link #claimForRetry}, is never reset, and so survives into Success. A row that succeeded on its own,
+     * or through an automatic re-queue, sits at 0 and is excluded. {@code fhirId} is deliberately not tested
+     * - Success is the authoritative outcome, and a type whose success path stores no FHIR id would
+     * otherwise drop out of the listing.
+     * </p>
+     */
+    public static final String RECOVERED_SUMMARY_PREDICATE = "o.status = :success "
+            + "and o.manualRetryCount > 0 and o.isDeleted = false and o.updatedAt >= :since "
+            + "and o.type in (:types)";
+
+    public static final String RECOVERED_SUMMARY_SOURCE = "from OfflineSync o where " + RECOVERED_SUMMARY_PREDICATE;
+
+    /**
+     * Most recently recovered first: an admin opens this to confirm the retry they just ran worked. The
+     * username on each row comes from {@link #SYNC_SUMMARY_SOURCE}: {@link #claimForRetry} writes the id of
+     * the person who queued the retry, and the job that later marks the row Success keeps that id.
+     */
+    public static final String RECOVERED_SUMMARIES = SYNC_SUMMARY_SELECT + SYNC_SUMMARY_SOURCE
+            + RECOVERED_SUMMARY_PREDICATE + " order by o.updatedAt desc, o.id desc";
+
+    public static final String COUNT_RECOVERED_SUMMARIES = "select count(o) " + RECOVERED_SUMMARY_SOURCE;
 
     public static final String GET_NEXT_OFFLINE_SYNC_STATUS = "SELECT os.id AS id, os.status AS status, "
             + "os.updated_at AS updatedAt FROM public.offline_sync os "
@@ -323,6 +368,36 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
                               @Param("types") List<String> types);
 
     /**
+     * Rows that reached Success only after a manual retry, most recently recovered first, without
+     * request_data.
+     *
+     * @param success  the success status value
+     * @param since    only rows updated on or after this time
+     * @param types    row types to include (never empty)
+     * @param pageable which page to read, and how many rows it holds
+     * @return recovered rows
+     */
+    @Query(RECOVERED_SUMMARIES)
+    List<FailedSyncProjection> findRecoveredSummaries(@Param("success") String success,
+                                                      @Param("since") Date since,
+                                                      @Param("types") List<String> types, Pageable pageable);
+
+    /**
+     * How many rows {@link #findRecoveredSummaries} would return were it not paged. Takes the same
+     * arguments, and the caller must pass the same {@code since} instant it passed there, or the total will
+     * not describe the page.
+     *
+     * @param success the success status value
+     * @param since   only rows updated on or after this time
+     * @param types   row types to include (never empty)
+     * @return the matching row count
+     */
+    @Query(COUNT_RECOVERED_SUMMARIES)
+    long countRecoveredSummaries(@Param("success") String success,
+                                 @Param("since") Date since,
+                                 @Param("types") List<String> types);
+
+    /**
      * Parent rows of the given type, one per request_id (the lowest id).
      *
      * @param parentType the parent row type, e.g. MemberAssessmentFollowUpMap or HouseholdMemberMap
@@ -342,17 +417,24 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
      * Resets {@code retryAttempts} - the automatic budget - so the replay gets a full set of auto re-queues
      * and the in-process HAPI index-lag backoff, and bumps {@code manualRetryCount}, which is never reset and
      * so survives to {@code Success} as the record that a human had to step in.
+     * <p>
+     * Also writes {@code updated_by} to the id of the person who triggered the retry. The replay itself runs
+     * later, on the job user, and {@code BaseEntity} keeps a non-null {@code updatedBy} in that case, so the
+     * id set here is still the id on the row once it reaches Success.
+     * </p>
      *
+     * @param updatedBy id of the user who triggered the retry
      * @return 1 when this caller now owns the retry, 0 when the row was no longer Failed
      */
     @Modifying
     @Transactional
     @Query("update OfflineSync o set o.status = :to, o.retryAttempts = 0, "
-            + "o.manualRetryCount = o.manualRetryCount + 1, o.updatedAt = CURRENT_TIMESTAMP "
+            + "o.manualRetryCount = o.manualRetryCount + 1, o.updatedAt = CURRENT_TIMESTAMP, "
+            + "o.updatedBy = :updatedBy "
             + "where o.id = :id and o.fhirId is null and o.isDeleted = false and (o.status = :failed "
             + "or (o.status = :to and o.updatedAt < :stuckBefore))")
     int claimForRetry(@Param("id") Long id, @Param("failed") String failed, @Param("to") String to,
-                      @Param("stuckBefore") Date stuckBefore);
+                      @Param("stuckBefore") Date stuckBefore, @Param("updatedBy") Long updatedBy);
 
     /**
      * Stamps a txnId on a row that has none, in both the txn_id column and request_data, so a replay is matched

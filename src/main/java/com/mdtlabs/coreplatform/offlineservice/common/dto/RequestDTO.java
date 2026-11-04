@@ -49,6 +49,18 @@ public class RequestDTO {
 
     private String deviceId;
 
+    /**
+     * Resync token the device is applying, sent on every fetch until its scoped download succeeds.
+     * Not used for serving; recorded in offline_sync_log.request_data so support can tell which
+     * devices have applied a reset (UHIS-3301).
+     */
+    private String resyncToken;
+
+    /**
+     * Scope of {@link #resyncToken}: HOUSEHOLDS, MEMBERS or ASSESSMENT_HISTORY.
+     */
+    private String resyncScope;
+
     private String signature;
 
     private ProvenanceDTO provenance;

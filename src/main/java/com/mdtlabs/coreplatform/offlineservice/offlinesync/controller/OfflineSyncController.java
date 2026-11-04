@@ -16,7 +16,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
+import com.mdtlabs.coreplatform.commonservice.common.exception.ForbiddenException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResyncDetailsDTO;
+import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.OfflineSyncLogDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HealthFacilityDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberReferenceDataDTO;
@@ -149,6 +152,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/fetch-synced-data")
     public void fetchSyncedData(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException, ExecutionException, InterruptedException {
+        rejectIfResyncFrozen();
         OfflineSyncResponseDTO data = offlineSyncService.fetchSyncedData(request);
         response.setHeader(Constants.CONTENT_ENCODING_HEADER, Constants.GZIP);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
@@ -204,6 +208,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/households")
     public void fetchSyncedHouseholds(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        rejectIfResyncFrozen();
         writeSyncSlice(response, offlineSyncService.fetchSyncedHouseholds(request));
     }
 
@@ -215,6 +220,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/members")
     public void fetchSyncedMembers(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        rejectIfResyncFrozen();
         writeSyncSlice(response, offlineSyncService.fetchSyncedMembers(request));
     }
 
@@ -226,6 +232,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/pregnancy-info")
     public void fetchSyncedPregnancyInfo(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        rejectIfResyncFrozen();
         writeSyncSlice(response, offlineSyncService.fetchSyncedPregnancyInfo(request));
     }
 
@@ -238,6 +245,7 @@ public class OfflineSyncController {
      */
     @PostMapping("/follow-ups")
     public void fetchSyncedFollowUps(HttpServletResponse response, @RequestBody RequestDTO request) throws IOException {
+        rejectIfResyncFrozen();
         writeSyncSlice(response, offlineSyncService.fetchSyncedFollowUps(request));
     }
 
@@ -256,6 +264,7 @@ public class OfflineSyncController {
     @PostMapping("/member-assessment-history")
     public void getMemberAssessmentHistory(HttpServletResponse response, @RequestBody RequestDTO request)
             throws IOException {
+        rejectIfResyncFrozen();
         writeSyncSlice(response, offlineSyncService.getMemberAssessmentHistory(request));
     }
 
@@ -268,6 +277,18 @@ public class OfflineSyncController {
     @PostMapping("/get-hh-data-by-referenceIds")
     public List<HouseholdMemberReferenceDataDTO> getHhDataByReferenceIds(@RequestBody ReferenceIdsRequestDTO request) {
         return offlineSyncService.getHhDataByReferenceIds(request.getReferenceIds());
+    }
+
+    /**
+     * Drops the pre-generated first-sync slices of the given users. Called by user-service when a
+     * remote resync is triggered, or a frozen one released (UHIS-3301).
+     *
+     * @param usernames the users whose slices to drop
+     * @return number of slice rows invalidated
+     */
+    @PostMapping("/pre-sync/invalidate")
+    public Integer invalidatePreSyncFiles(@RequestBody(required = false) List<String> usernames) {
+        return offlineSyncService.invalidatePreSyncFiles(usernames);
     }
 
     /**
@@ -559,6 +580,22 @@ public class OfflineSyncController {
         } else {
             List<Long> ids = offlineSyncService.getOrganizationIdsBasedOnUserId(userId);
             return ids != null ? ids : new ArrayList<>();
+        }
+    }
+
+    /**
+     * Rejects a fetch while the caller's data is being corrected (UHIS-3301). Reads the frozen flag
+     * from the request user context, i.e. the login-time USER_DATA claim, so no database call is made.
+     * That snapshot is current because freezing and releasing both revoke the user's sessions.
+     * Uploads (/create) and status polling (/status) are deliberately not blocked.
+     */
+    private void rejectIfResyncFrozen() {
+        UserContextDTO user = UserContextHolder.getUserDto();
+        ResyncDetailsDTO resyncDetails = Objects.nonNull(user) ? user.getResyncDetails() : null;
+        if (Objects.nonNull(resyncDetails) && resyncDetails.isFrozen()) {
+            Logger.logInfo(StringUtil.concatString("Offline sync fetch rejected: resync frozen for userId=",
+                    String.valueOf(user.getId())));
+            throw new ForbiddenException(Constants.RESYNC_FROZEN_ERROR_CODE);
         }
     }
 }

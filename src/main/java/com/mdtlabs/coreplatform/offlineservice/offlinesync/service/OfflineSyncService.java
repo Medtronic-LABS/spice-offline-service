@@ -229,4 +229,13 @@ public interface OfflineSyncService {
      * @return list of OfflineSyncSummaryDTO
      */
     List<OfflineSyncSummaryDTO> getOfflineSyncSummary(Date startDate, Date endDate, List<Integer> spiceUserIds, String status);
+
+    /**
+     * Soft-deletes the pre-generated first-sync slices of the given users, so their next full fetch
+     * is assembled live. Called by user-service when a remote resync is triggered or released.
+     *
+     * @param usernames the users whose slices to drop; null or empty is a no-op
+     * @return number of slice rows invalidated
+     */
+    int invalidatePreSyncFiles(List<String> usernames);
 }

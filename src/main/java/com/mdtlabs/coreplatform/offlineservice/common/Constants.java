@@ -91,6 +91,9 @@ public class Constants {
     public static final String STORAGE_PROVIDER_LOCAL = "local";
     public static final String SIGNATURE_FILE = "signatureFile";
     public static final String CREATE_METHOD = "Offline sync create";
+    /** Error code for a fetch rejected because the user's remote resync is frozen (UHIS-3301). */
+    public static final int RESYNC_FROZEN_ERROR_CODE = 1011;
+
     public static final String FETCH_METHOD = "Offline sync fetch";
     public static final String STATUS_METHOD = "Offline sync status";
     public static final String FETCH_HOUSEHOLDS_METHOD = "Offline sync fetch - households";

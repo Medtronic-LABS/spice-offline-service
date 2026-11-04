@@ -615,6 +615,84 @@ class OfflineSyncPreSyncTest {
     // missing, its owner's scope changed, or the rebuild interval elapsed. The client's follow-up
     // delta sync closes the freshness gap, so the run does no FHIR work for an up-to-date user.
 
+    // ---- UHIS-3301: remote resync slice invalidation ------------------------------------------
+
+    @Test
+    void invalidatePreSyncFilesIsNoOpForNullOrEmptyList() {
+        assertEquals(0, offlineSyncService.invalidatePreSyncFiles(null));
+        assertEquals(0, offlineSyncService.invalidatePreSyncFiles(List.of()));
+
+        verifyNoInteractions(preSyncFileRepository);
+    }
+
+    @Test
+    void invalidatePreSyncFilesSoftDeletesOnlyTheGivenUsersAsCaller() {
+        givenLoggedInUser();
+        List<String> usernames = List.of(USERNAME, "other@example.org", USERNAME);
+        when(preSyncFileRepository.softDeleteByUsernames(any(), any())).thenReturn(4);
+
+        assertEquals(4, offlineSyncService.invalidatePreSyncFiles(usernames));
+
+        verify(preSyncFileRepository).softDeleteByUsernames(List.of(USERNAME, "other@example.org"), USER_ID);
+    }
+
+    /**
+     * A soft-deleted slice is invisible to the IsDeletedFalse lookup, so a first sync is assembled
+     * live and the store revives the existing (deleted) row rather than inserting a duplicate that
+     * would break the (username, collection) unique index.
+     */
+    @Test
+    void firstSyncAfterInvalidationIsAssembledLiveAndRevivesTheDeletedRow() {
+        PreSyncFile deleted = storedFile(Date.from(Instant.now().minus(6, ChronoUnit.HOURS)));
+        deleted.setId(77L);
+        deleted.setDeleted(true);
+        when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
+                .thenReturn(Optional.empty());
+        when(preSyncFileRepository.findByUsernameAndCollection(USERNAME, COLLECTION)).thenReturn(Optional.of(deleted));
+        givenDownstreamReturnsData("ep-1");
+
+        assertEquals(PreSyncOutcome.REBUILT, offlineSyncService.refreshPreSyncFile(candidate()));
+
+        ArgumentCaptor<PreSyncFile> captor = ArgumentCaptor.forClass(PreSyncFile.class);
+        verify(preSyncFileRepository, atLeastOnce()).save(captor.capture());
+        PreSyncFile revived = captor.getAllValues().stream()
+                .filter(file -> COLLECTION.equals(file.getCollection())).reduce((first, last) -> last).orElseThrow();
+        assertEquals(77L, revived.getId());
+        assertFalse(revived.isDeleted());
+        assertEquals(Constants.SUCCESS, revived.getStatus());
+        assertNotNull(revived.getLastFullRebuildAt());
+    }
+
+    @Test
+    void deletedSliceIsNotServedToAFirstSync() {
+        when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
+                .thenReturn(Optional.empty());
+        givenDownstreamReturnsData("ep-1");
+
+        SyncResponsePayload payload = whenFetchingFirstSync();
+
+        assertFalse(payload.isAlreadyGzipped());
+        verify(helperService, never()).getFileFromS3(anyString());
+    }
+
+    @Test
+    void fetchLogRecordsResyncTokenAndScopeInRequestData() {
+        when(preSyncFileRepository.findByUsernameAndCollectionAndIsDeletedFalse(eq(USERNAME), anyString()))
+                .thenReturn(Optional.empty());
+        givenDownstreamReturnsData("ep-1");
+        RequestDTO request = firstSyncRequest();
+        request.setResyncToken("1f0c8a2e-0000-4000-8000-000000000001");
+        request.setResyncScope("MEMBERS");
+
+        fetch(request);
+
+        ArgumentCaptor<OfflineSyncLog> captor = ArgumentCaptor.forClass(OfflineSyncLog.class);
+        verify(offlineSyncLogRepository, atLeastOnce()).save(captor.capture());
+        java.util.Map<String, Object> requestData = captor.getAllValues().getFirst().getRequestData();
+        assertEquals("1f0c8a2e-0000-4000-8000-000000000001", requestData.get("resyncToken"));
+        assertEquals("MEMBERS", requestData.get("resyncScope"));
+    }
+
     private void givenLazyStrategy() {
         ReflectionTestUtils.setField(offlineSyncService, "preSyncRefreshStrategy", "LAZY");
     }

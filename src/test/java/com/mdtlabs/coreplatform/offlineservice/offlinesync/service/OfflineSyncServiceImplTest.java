@@ -108,6 +108,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
@@ -282,7 +283,7 @@ class OfflineSyncServiceImplTest {
 
         verify(offlineSyncRepository, never()).saveAll(any());
         verify(offlineSyncRepository, never()).findExistingTxnIds(any());
-        verify(producerService, never()).sendBulkMessage(any(), any());
+        verify(producerService, never()).sendBulkMessage(any(), any(), anyBoolean());
         verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
     }
 
@@ -304,7 +305,7 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(offlineSyncRepository.findExistingTxnIds(any())).thenReturn(List.of(duplicateTxnId));
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         offlineSyncService.createOfflineSync(request);
 
@@ -317,7 +318,7 @@ class OfflineSyncServiceImplTest {
         assertEquals(1, savedHouseholds.size());
         assertEquals(siblingTxnId, savedHouseholds.get(Constants.ZERO).getTxnId());
         assertEquals("ref-sibling", savedHouseholds.get(Constants.ZERO).getReferenceId());
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -333,7 +334,7 @@ class OfflineSyncServiceImplTest {
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         offlineSyncService.createOfflineSync(request);
 
@@ -344,7 +345,7 @@ class OfflineSyncServiceImplTest {
         assertTrue(saved.stream().allMatch(os -> os.getTxnId() == null));
         assertEquals("ref-legacy", saved.get(Constants.ZERO).getReferenceId());
         verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -363,7 +364,7 @@ class OfflineSyncServiceImplTest {
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         offlineSyncService.createOfflineSync(request);
 
@@ -377,7 +378,49 @@ class OfflineSyncServiceImplTest {
         assertTrue(savedHouseholds.stream().allMatch(os -> sharedReferenceId.equals(os.getReferenceId())));
         assertEquals(Set.of("txn-create", "txn-edit"),
                 savedHouseholds.stream().map(OfflineSync::getTxnId).collect(java.util.stream.Collectors.toSet()));
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    /**
+     * UHIS-3069: the queue is chosen from the deviceId the request arrived with. One request
+     * carries one deviceId, so the whole batch goes to one lane.
+     */
+    @Test
+    void createOfflineSyncPublishesAMigrationDeviceOnTheMigrationLane() throws JsonProcessingException {
+        String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
+        when(producerService.isMigrationDevice(migrationDevice)).thenReturn(true);
+
+        assertTrue(createAndCaptureLane(migrationDevice));
+        verify(producerService, atLeastOnce()).isMigrationDevice(migrationDevice);
+    }
+
+    @Test
+    void createOfflineSyncPublishesAFieldDeviceOnTheFieldLane() throws JsonProcessingException {
+        String fieldDevice = "9f31c4aa-1111-4d2b-9c77-0bb4f2d2a501";
+        when(producerService.isMigrationDevice(fieldDevice)).thenReturn(false);
+
+        assertFalse(createAndCaptureLane(fieldDevice));
+    }
+
+    /** Runs createOfflineSync for one household sent from {@code deviceId}; returns the lane used. */
+    private boolean createAndCaptureLane(String deviceId) throws JsonProcessingException {
+        stubCreateOfflineSyncDedup();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.DEVICE_ID, deviceId);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("ref-lane", "txn-lane")));
+
+        OfflineSyncLog offlineSyncLog = new OfflineSyncLog();
+        offlineSyncLog.setStatus(Constants.IN_PROGRESS);
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(offlineSyncLog);
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
+
+        offlineSyncService.createOfflineSync(request);
+
+        ArgumentCaptor<Boolean> migration = ArgumentCaptor.forClass(Boolean.class);
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), migration.capture());
+        return migration.getValue();
     }
 
     /** Builds a household create-payload map; omit txnId when null (legacy client shape). */
@@ -409,7 +452,7 @@ class OfflineSyncServiceImplTest {
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
         return mockOfflineSyncLog;
     }
 
@@ -463,7 +506,7 @@ class OfflineSyncServiceImplTest {
         assertTrue(failedMembers.get(0).getErrorMessage().startsWith("Household rejected: Duplicate txnId"));
 
         verify(offlineSyncRepository, never()).saveAndFlush(any());
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -618,7 +661,7 @@ class OfflineSyncServiceImplTest {
         List<OfflineSync> ledgers = capturedSaveAllRows(Constants.HOUSEHOLD_MEMBER);
         assertEquals(1, ledgers.size());
         assertEquals("txn-m-ok", ledgers.get(0).getTxnId());
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -645,7 +688,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(memberOfflineSync.getRequestData());
         when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -686,7 +729,7 @@ class OfflineSyncServiceImplTest {
 
         //then
         offlineSyncService.createOfflineSync(request);
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
         verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
     }
 
@@ -711,7 +754,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -740,7 +783,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(HouseholdMemberDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -788,7 +831,7 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
         when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -838,12 +881,12 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdData);
         when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
         verify(offlineSyncLogRepository, times(2)).save(any(OfflineSyncLog.class));
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -874,11 +917,11 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedHouseholdMemberData);
         when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -911,11 +954,11 @@ class OfflineSyncServiceImplTest {
         when(offlineSyncRepository.saveAll(any())).thenReturn(offlineSyncList);
         when(objectMapper.writeValueAsString(offlineSync.getRequestData())).thenReturn(serializedAssessmentData);
         when(objectMapper.writeValueAsString(any(List.class))).thenReturn("[{\"payload\":\"{}\",\"headers\":{}}]");
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
-        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
     }
 
     @Test
@@ -939,7 +982,7 @@ class OfflineSyncServiceImplTest {
         when(objectMapper.convertValue(any(HouseholdDTO.class), any(TypeReference.class))).thenReturn(offlineSync.getRequestData());
         when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> invocation.getArgument(0));
         when(objectMapper.writeValueAsString(any())).thenReturn(serializedHouseholdData);
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.createOfflineSync(request);
@@ -1407,7 +1450,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         assertTrue(offlineSync.getErrorMessage().contains(member.getReferenceId()));
         assertEquals(0, offlineSync.getRetryAttempts());
         verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
-        verify(producerService, never()).sendMessage(any(), any(), any(), any());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
     }
 
     /**
@@ -1595,7 +1638,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         when(offlineSyncRepository.saveAll(assessmentOfflineSyncList)).thenReturn(assessmentOfflineSyncList);
         when(objectMapper.writeValueAsString(assessmentOfflineSync.getRequestData())).thenReturn(serializedAssessmentData);
         when(helperService.getHashString(assessmentOfflineSync.getRequestData().toString())).thenReturn(TestConstants.HASH_STRING);
-        doNothing().when(producerService).sendBulkMessage(any(), any());
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
 
         //then
         offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
@@ -2118,7 +2161,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         //then
         offlineSyncService.processRequestQueue(serializedAssessmentData, messageHeaders);
         verify(offlineSyncRepository, atLeastOnce()).save(any());
-        verify(producerService, never()).sendMessage(any(), any(), any(), any());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
     }
 
     /**
@@ -2247,11 +2290,11 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         when(objectMapper.convertValue(any(RequestDTO.class), any(TypeReference.class))).thenReturn(requestObj);
         when(offlineSyncRepository.save(any())).thenReturn(offlineSync);
         when(objectMapper.writeValueAsString(request)).thenReturn(serializedRequestData);
-        doNothing().when(producerService).sendMessage(any(), any(), any(), any());
+        doNothing().when(producerService).sendMessage(any(), any(), any(), any(), anyBoolean());
 
         //then
         offlineSyncService.generateResponse(request);
-        verify(producerService, atLeastOnce()).sendMessage(any(), any(), any(), any());
+        verify(producerService, atLeastOnce()).sendMessage(any(), any(), any(), any(), anyBoolean());
     }
 
     @Test

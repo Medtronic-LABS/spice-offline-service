@@ -67,11 +67,12 @@ spring:
         disable-thread-pool: true
     compatibility-verifier:
       enabled: false
-    # Consumer binding name is derived from the RabbitMQConsumerService bean name (lower camel case),
-    # so the binding keys below must be "rabbitMQConsumerService-in-0". Since the Spring Cloud 2025.0.0
-    # upgrade a mismatched key is silently ignored and the consumer binds to an anonymous queue (UHIS-2569).
+    # Each consumer binding name is derived from its bean name (lower camel case), so the keys below
+    # must be "rabbitMQConsumerService-in-0" and "rabbitMQMigrationConsumerService-in-0". Since the
+    # Spring Cloud 2025.0.0 upgrade a mismatched key is silently ignored and that consumer binds to
+    # an anonymous queue instead (UHIS-2569); RabbitMQConsumerServiceTest guards both.
     function:
-      definition: rabbitMQConsumerService
+      definition: rabbitMQConsumerService;rabbitMQMigrationConsumerService
     stream:
       bindings:
         RabbitMQProducerService-out-0:
@@ -84,6 +85,36 @@ spring:
           group: ${RABBIT_MQ_GROUP}
           consumer:
             concurrency: ${RABBIT_MQ_CONSUMER_CONCURRENCY:5}
+        # Data-migration lane (UHIS-3069). Migration batches saturated the database and pushed
+        # field uploads behind a long backlog while both shared one queue and one dial. Every
+        # value below falls back to the field setting, so an environment that has not configured
+        # the migration queue keeps exactly the previous single-lane behaviour.
+        RabbitMQMigrationProducerService-out-0:
+          destination: ${RABBIT_MQ_MIGRATION_EXCHANGE_NAME:${RABBIT_MQ_EXCHANGE_NAME}}
+          producer:
+            required-groups: ${RABBIT_MQ_MIGRATION_GROUP:${RABBIT_MQ_GROUP}}
+        rabbitMQMigrationConsumerService-in-0:
+          destination: ${RABBIT_MQ_MIGRATION_EXCHANGE_NAME:${RABBIT_MQ_EXCHANGE_NAME}}
+          content-type: application/json
+          group: ${RABBIT_MQ_MIGRATION_GROUP:${RABBIT_MQ_GROUP}}
+          consumer:
+            concurrency: ${RABBIT_MQ_MIGRATION_CONCURRENCY:2}
+            # Off unless an environment opts in; this is what makes the whole lane opt-in.
+            # The destination and group above fall back to the field queue when unset, so a
+            # consumer started without them would add its threads to the FIELD queue - 7 instead
+            # of 5 - quietly raising the database load this ticket exists to lower. Defaulting to
+            # false keeps an environment that has not configured the lane exactly as it is today.
+            # Once the lane is configured this is also the pause lever: turned off, the durable
+            # migration queue keeps accumulating and nothing is lost until it is turned back on.
+            auto-startup: ${MIGRATION_CONSUMER_ENABLED:false}
+    # NOTE (found while implementing UHIS-3069; pre-existing, deliberately left alone): the Rabbit
+    # binder reads binder-specific settings from "spring.cloud.stream.rabbit.bindings.*". This block
+    # sits at "spring.cloud.rabbit.bindings.*", so RABBIT_MQ_MAX_CONCURRENCY is not bound to
+    # anything and the field consumer runs at "concurrency" with no dynamic scaling. Moving it would
+    # switch dynamic scale-up to 10 on in production, which belongs in its own ticket rather than
+    # riding along with the queue split. The migration lane deliberately sets no max-concurrency, so
+    # its thread count is exactly RABBIT_MQ_MIGRATION_CONCURRENCY - and stays the only thing the
+    # UHIS-3239 field-priority gate adjusts at runtime.
     rabbit:
       bindings:
         rabbitMQConsumerService-in-0:
@@ -154,6 +185,15 @@ app:
   is-rabbitmq-sqs-enabled: ${IS_RABBITMQ_SQS_ENABLED}
   mq-producer-channnel: ${RABBIT_PRODUCER_CHANNEL}
   mq-consumer-channnel: ${RABBIT_CONSUMER_CHANNEL}
+  mq-migration-producer-channnel: ${RABBIT_MIGRATION_PRODUCER_CHANNEL:RabbitMQMigrationProducerService-out-0}
+  # deviceId(s) the data-migration runner sends (UHIS-3069), comma-separated. The runner logs in as
+  # each individual Shasthya Kormi, so the authenticated user cannot distinguish it from a real
+  # device - the request's deviceId is the only marker. Left empty on purpose: the id belongs to a
+  # migration run, not to the build, so each environment sets its own and nothing is routed off the
+  # field queue until one does. A run with a new id needs this updated, otherwise its traffic
+  # quietly falls back to the field queue; ProducerService logs the effective value at startup so a
+  # stale or empty list is visible in the logs.
+  migration-device-ids: ${MIGRATION_DEVICE_IDS:}
   mq-trace-enabled: ${MQ_TRACE_ENABLED:false}   # [MQ-TRACE] producer/consumer round-trip logs; off by default, set MQ_TRACE_ENABLED=true in test env
   auth-token-time-limit-in-minutes: ${AUTH_TOKEN_TIME_LIMIT_IN_MINUTES:240}
   feignCircuitBreaker:

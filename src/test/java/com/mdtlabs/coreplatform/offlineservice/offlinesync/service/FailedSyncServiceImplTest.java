@@ -1,8 +1,10 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -90,6 +92,50 @@ class FailedSyncServiceImplTest {
         return p;
     }
 
+    private static final String MIGRATION_DEVICE = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
+    private static final String FIELD_DEVICE = "9f31c4aa-1111-4d2b-9c77-0bb4f2d2a501";
+
+    /**
+     * UHIS-3069: a replay runs as whichever admin clicked retry on the Failed Sync screen, so the
+     * queue is decided from the row's own deviceId rather than from the caller.
+     */
+    @Test
+    void migrationRowIsReplayedOnTheMigrationQueue() {
+        when(producerService.isMigrationDevice(MIGRATION_DEVICE)).thenReturn(true);
+
+        assertTrue(retryAndCaptureLane(MIGRATION_DEVICE));
+    }
+
+    @Test
+    void fieldRowIsReplayedOnTheFieldQueue() {
+        when(producerService.isMigrationDevice(FIELD_DEVICE)).thenReturn(false);
+
+        assertFalse(retryAndCaptureLane(FIELD_DEVICE));
+    }
+
+    /** A row with no deviceId at all stays on the field queue, which is the pre-UHIS-3069 behaviour. */
+    @Test
+    void rowWithoutDeviceIdIsReplayedOnTheFieldQueue() {
+        assertFalse(retryAndCaptureLane(null));
+    }
+
+    /** Replays row 1 carrying {@code deviceId} and returns the lane the producer was asked for. */
+    private boolean retryAndCaptureLane(String deviceId) {
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        row.setDeviceId(deviceId);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS),
+                any(Date.class), nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        ArgumentCaptor<Boolean> migration = ArgumentCaptor.forClass(Boolean.class);
+        verify(producerService).sendMessage(anyString(), anyString(), any(), eq("queue"), migration.capture());
+        return migration.getValue();
+    }
+
     @Test
     void householdIsQueuedWithItsOwnIdAsTraceId() {
         when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
@@ -100,7 +146,7 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
-        verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), eq("queue"));
+        verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         assertEquals("1", attrs.getValue().get(Constants.FIELD_TRACE_ID));
     }
 
@@ -144,7 +190,7 @@ class FailedSyncServiceImplTest {
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
-        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"));
+        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         assertEquals("99", attrs.getValue().get(Constants.FIELD_TRACE_ID));
         assertTrue(body.getValue().contains("householdMemberId") && body.getValue().contains("m-1"));
     }
@@ -179,7 +225,7 @@ class FailedSyncServiceImplTest {
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
-        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"));
+        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         // Queued under the parent's id, because the consumer has no case for HouseholdMember.
         assertEquals("99", attrs.getValue().get(Constants.FIELD_TRACE_ID));
         // The parent envelope is preserved and carries only this one member. The payload is a JSON string
@@ -222,7 +268,7 @@ class FailedSyncServiceImplTest {
         ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
         verify(repository).assignTxnId(eq(52L), txn.capture(), eq(Constants.IN_PROGRESS));
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(producerService).sendMessage(body.capture(), anyString(), any(), eq("queue"));
+        verify(producerService).sendMessage(body.capture(), anyString(), any(), eq("queue"), anyBoolean());
         // The same txnId that was stamped on the row is carried in the replayed member.
         assertTrue(body.getValue().contains(txn.getValue()));
     }
@@ -248,7 +294,7 @@ class FailedSyncServiceImplTest {
         verify(repository).assignTxnId(eq(60L), txn.capture(), eq(Constants.IN_PROGRESS));
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
-        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"));
+        verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         assertEquals("98", attrs.getValue().get(Constants.FIELD_TRACE_ID));
         assertTrue(body.getValue().contains(txn.getValue()));
     }
@@ -291,7 +337,7 @@ class FailedSyncServiceImplTest {
         ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
         verify(repository).assignTxnId(eq(70L), txn.capture(), eq(Constants.IN_PROGRESS));
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
-        verify(producerService).sendMessage(body.capture(), anyString(), any(), eq("queue"));
+        verify(producerService).sendMessage(body.capture(), anyString(), any(), eq("queue"), anyBoolean());
         // The borrowed txnId must not be replayed: it would overwrite the accepted item's row.
         assertTrue(!body.getValue().contains("borrowed-txn"));
         assertTrue(body.getValue().contains(txn.getValue()));
@@ -318,7 +364,7 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(repository).releaseClaim(71L, Constants.IN_PROGRESS, Constants.FAILED);
-        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
     @Test
@@ -372,7 +418,7 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(repository).releaseClaim(53L, Constants.IN_PROGRESS, Constants.FAILED);
-        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
     @Test
@@ -468,7 +514,7 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
-        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
     @Test
@@ -490,7 +536,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(6L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
-        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
     @Test
@@ -498,7 +544,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(7L)).thenReturn(row(7L, Constants.HOUSEHOLD, null));
         when(repository.claimForRetry(eq(7L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
         doThrow(new IllegalStateException("broker down")).when(producerService)
-                .sendMessage(anyString(), anyString(), any(), anyString());
+                .sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
 
         List<FailedSyncRetryResult> results = service.retry(
                 new FailedSyncRetryRequest(List.of(7L), false, false, false, null, null));

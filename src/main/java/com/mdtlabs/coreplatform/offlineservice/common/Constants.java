@@ -22,6 +22,10 @@ public class Constants {
     public static final int SIXTEENTH = 16;
     public static final int TWELVE = 12;
     public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
+    /** Lane labels, for trace logs only. */
+    public static final String LANE_FIELD = "field";
+    public static final String LANE_MIGRATION = "migration";
+    public static final String COMMA = ",";
     public static final String SUCCESS = "Success";
     public static final long THREE = 3;
     public static final String FAILED = "Failed";

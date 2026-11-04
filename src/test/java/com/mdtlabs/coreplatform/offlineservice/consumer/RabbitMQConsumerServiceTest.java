@@ -1,10 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.consumer;
 
-import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
-import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
-import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
@@ -16,24 +12,15 @@ import org.springframework.beans.factory.config.YamlPropertiesFactoryBean;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.support.MessageBuilder;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.util.ClassUtils;
 
 import java.beans.Introspector;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
 import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeastOnce;
-import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * <p>
@@ -48,84 +35,48 @@ class RabbitMQConsumerServiceTest {
     RabbitMQConsumerService rabbitMQConsumerService;
 
     @Mock
-    private OfflineSyncService offlineSyncService;
-
-    @Mock
-    private ObjectMapper objectMapper;
-
-    private Message<String> buildMessage() throws Exception {
-        String serializedData = TestDataProvider.serializeData(new HashMap<>());
-        ConsumerData consumerData = new ConsumerData();
-        consumerData.setPayload(serializedData);
-        Map<String, Object> headers = new HashMap<>();
-        headers.put(com.mdtlabs.coreplatform.offlineservice.common.Constants.FIELD_TRACE_ID, TestConstants.ONE);
-        consumerData.setHeaders(headers);
-        when(objectMapper.readValue(anyString(), any(com.fasterxml.jackson.core.type.TypeReference.class)))
-                .thenReturn(List.of(consumerData));
-        return MessageBuilder.withPayload(serializedData).build();
-    }
+    private OfflineSyncMessageHandler messageHandler;
 
     @Test
-    void acceptProcessesMessageWhenTraceDisabled() throws Exception {
-        ReflectionTestUtils.setField(rabbitMQConsumerService, "mqTraceEnabled", false);
-        Message<String> message = buildMessage();
+    void acceptDelegatesToHandlerOnTheFieldLane() {
+        Message<String> message = MessageBuilder.withPayload("payload").build();
 
         rabbitMQConsumerService.accept(message);
 
-        verify(offlineSyncService, atLeastOnce()).processRequestQueue(anyString(), any());
-    }
-
-    @Test
-    void acceptProcessesMessageWhenTraceEnabled() throws Exception {
-        ReflectionTestUtils.setField(rabbitMQConsumerService, "mqTraceEnabled", true);
-        ReflectionTestUtils.setField(rabbitMQConsumerService, "instanceId", TestConstants.CLIENT);
-        Message<String> message = buildMessage();
-
-        rabbitMQConsumerService.accept(message);
-
-        verify(offlineSyncService, atLeastOnce()).processRequestQueue(anyString(), any());
-    }
-
-    @Test
-    void acceptLogsErrorWhenProcessingThrows() throws Exception {
-        ReflectionTestUtils.setField(rabbitMQConsumerService, "mqTraceEnabled", true);
-        Message<String> message = buildMessage();
-        doThrow(new RuntimeException(TestConstants.EXCEPTION))
-                .when(offlineSyncService).processRequestQueue(anyString(), any());
-
-        rabbitMQConsumerService.accept(message);
-
-        verify(offlineSyncService, atLeastOnce()).processRequestQueue(anyString(), any());
-    }
-
-    @Test
-    void acceptLogsErrorWhenPayloadDeserializationThrows() throws Exception {
-        when(objectMapper.readValue(anyString(), any(com.fasterxml.jackson.core.type.TypeReference.class)))
-                .thenThrow(new RuntimeException(TestConstants.EXCEPTION));
-        Message<String> message = MessageBuilder.withPayload("bad-payload").build();
-
-        rabbitMQConsumerService.accept(message);
-
-        verify(offlineSyncService, never()).processRequestQueue(anyString(), any());
+        verify(messageHandler).handle(message, Constants.LANE_FIELD);
     }
 
     /**
-     * Guards UHIS-2569: the consumer binding in application.yml must be keyed by the bean name,
-     * otherwise its destination/group are ignored and the consumer never reads the sync queue.
+     * Guards UHIS-2569: each consumer binding in application.yml must be keyed by its bean name,
+     * otherwise its destination/group are ignored and the consumer binds to an anonymous queue
+     * instead of the sync queue. Covers both lanes added by UHIS-3069.
      */
     @Test
     void consumerBindingConfigMatchesBeanName() {
-        String beanName = Introspector.decapitalize(ClassUtils.getShortName(RabbitMQConsumerService.class));
-        String bindingName = beanName + "-in-0";
         YamlPropertiesFactoryBean yaml = new YamlPropertiesFactoryBean();
         yaml.setResources(new ClassPathResource("application.yml"));
         Properties properties = yaml.getObject();
-
         assertNotNull(properties);
-        assertEquals(beanName, properties.getProperty("spring.cloud.function.definition"));
-        assertEquals("${RABBIT_MQ_EXCHANGE_NAME}",
-                properties.getProperty("spring.cloud.stream.bindings." + bindingName + ".destination"));
-        assertEquals("${RABBIT_MQ_GROUP}",
-                properties.getProperty("spring.cloud.stream.bindings." + bindingName + ".group"));
+
+        String fieldBean = Introspector.decapitalize(ClassUtils.getShortName(RabbitMQConsumerService.class));
+        String migrationBean =
+                Introspector.decapitalize(ClassUtils.getShortName(RabbitMQMigrationConsumerService.class));
+        String definition = properties.getProperty("spring.cloud.function.definition");
+
+        assertTrue(definition.contains(fieldBean), "function definition must declare " + fieldBean);
+        assertTrue(definition.contains(migrationBean), "function definition must declare " + migrationBean);
+
+        assertEquals("${RABBIT_MQ_EXCHANGE_NAME}", properties.getProperty(
+                "spring.cloud.stream.bindings." + fieldBean + "-in-0.destination"));
+        assertEquals("${RABBIT_MQ_GROUP}", properties.getProperty(
+                "spring.cloud.stream.bindings." + fieldBean + "-in-0.group"));
+
+        // A declared group is what makes the binding a durable, named queue rather than an
+        // anonymous auto-delete one. Migration falls back to the field values, so an environment
+        // that has not configured the migration queue keeps the previous single-lane behaviour.
+        assertEquals("${RABBIT_MQ_MIGRATION_EXCHANGE_NAME:${RABBIT_MQ_EXCHANGE_NAME}}", properties.getProperty(
+                "spring.cloud.stream.bindings." + migrationBean + "-in-0.destination"));
+        assertEquals("${RABBIT_MQ_MIGRATION_GROUP:${RABBIT_MQ_GROUP}}", properties.getProperty(
+                "spring.cloud.stream.bindings." + migrationBean + "-in-0.group"));
     }
 }

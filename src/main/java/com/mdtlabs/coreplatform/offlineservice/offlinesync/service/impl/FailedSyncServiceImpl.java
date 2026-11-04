@@ -291,7 +291,8 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                             "Could not assign a txnId, row left " + row.getStatus());
                 }
             }
-            return publish(id, toSend, row.getStatus());
+            return publish(id, toSend, row.getStatus(),
+                    producerService.isMigrationDevice(row.getDeviceId()));
         } catch (Exception e) {
             offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "replay failed for ", String.valueOf(id), ": ",
@@ -301,11 +302,17 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         }
     }
 
-    private FailedSyncRetryResult publish(Long id, ConsumerData message, String originalStatus) {
+    /**
+     * @param migration true when the row being replayed is data-migration traffic, so it goes back
+     *                  to the migration queue rather than the field queue (UHIS-3069). Decided from
+     *                  the row's own deviceId, not from the caller: a replay runs as whichever
+     *                  admin triggered it from the Failed Sync screen.
+     */
+    private FailedSyncRetryResult publish(Long id, ConsumerData message, String originalStatus, boolean migration) {
         try {
             String body = objectMapper.writeValueAsString(List.of(message));
             producerService.sendMessage(body, Instant.now().toString(), new HashMap<>(message.getHeaders()),
-                    requestQueueURL);
+                    requestQueueURL, migration);
             Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "queued ", String.valueOf(id), " by ", actor()));
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.QUEUED,
                     "Queued as " + message.getHeaders().get(Constants.FIELD_TRACE_ID));

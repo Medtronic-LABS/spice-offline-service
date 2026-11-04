@@ -366,7 +366,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         " traceIds=", String.valueOf(offlineSyncs.stream().map(OfflineSync::getId).toList())));
             }
             if (!offlineSyncs.isEmpty()) {
-                processMessageEntries(constructMessageEntries(offlineSyncs));
+                // One sync request carries one deviceId, so the whole batch belongs to one lane
+                // (UHIS-3069).
+                processMessageEntries(constructMessageEntries(offlineSyncs),
+                        producerService.isMigrationDevice((String) request.get(Constants.DEVICE_ID)));
             }
             Map<String, Object> responseMap = new LinkedHashMap<>();
             responseMap.put(Constants.MESSAGE, Constants.OFFLINE_CREATE_MESSAGE);
@@ -1129,18 +1132,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * Process message entries to push the data to queue.
      *
      * @param messageEntries - List of message entries
+     * @param migration      - true to publish on the data-migration lane (UHIS-3069)
      */
-    private void processMessageEntries(List<Message<String>> messageEntries) {
+    private void processMessageEntries(List<Message<String>> messageEntries, boolean migration) {
         if (mqTraceEnabled) {
             Logger.logInfo(StringUtil.concatString("[MQ-TRACE] processMessageEntries totalMessages=",
                     String.valueOf(messageEntries.size()), " mode=",
-                    (Constants.TEN < messageEntries.size() ? "batched" : "bulk")));
+                    (Constants.TEN < messageEntries.size() ? "batched" : "bulk"),
+                    " lane=", migration ? Constants.LANE_MIGRATION : Constants.LANE_FIELD));
         }
         if (Constants.TEN < messageEntries.size()) {
-            processBatchRequest(messageEntries);
+            processBatchRequest(messageEntries, migration);
         } else {
             Logger.logInfo("Sending Bulk message");
-            producerService.sendBulkMessage(messageEntries, requestQueueURL);
+            producerService.sendBulkMessage(messageEntries, requestQueueURL, migration);
         }
     }
 
@@ -1148,8 +1153,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * Process batch request for push the data to queue.
      *
      * @param messageEntries - List of message entries
+     * @param migration      - true to publish on the data-migration lane (UHIS-3069)
      */
-    private void processBatchRequest(List<Message<String>> messageEntries) {
+    private void processBatchRequest(List<Message<String>> messageEntries, boolean migration) {
         int batchSize = Constants.TEN;
         for (int i = Constants.ZERO; i < messageEntries.size(); i += batchSize) {
             int end = Math.min(i + batchSize, messageEntries.size());
@@ -1158,7 +1164,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         String.valueOf(i), ",", String.valueOf(end), ") of ",
                         String.valueOf(messageEntries.size())));
             }
-            producerService.sendBulkMessage(messageEntries.subList(i, end), requestQueueURL);
+            producerService.sendBulkMessage(messageEntries.subList(i, end), requestQueueURL, migration);
         }
     }
 
@@ -1167,8 +1173,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      *
      * @param data          - Content of the message
      * @param headers       - Queue headers
+     * @param offlineSync   - the row being retried; its deviceId decides which queue the retry goes
+     *                        back to (UHIS-3069)
      */
-    private void constructAndSendRetryQueue(String data, MessageHeaders headers) {
+    private void constructAndSendRetryQueue(String data, MessageHeaders headers, OfflineSync offlineSync) {
         Logger.logInfo("Push message to retry queue");
         Map<String, Object> messageAttributes = new HashMap<>();
         messageAttributes.put(Constants.FIELD_TRACE_ID, String.valueOf(headers.get(Constants.FIELD_TRACE_ID)));
@@ -1178,8 +1186,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         consumerData.setHeaders(messageAttributes);
         try {
             String messageBody = objectMapper.writeValueAsString(List.of(consumerData));
+            // Read from the row the consumer already loaded, so a retry goes back to the queue the
+            // message came from. This thread runs as JOB_USER and has no request to read (UHIS-3069).
             producerService.sendMessage(messageBody, Instant.now().toString(),
-                    messageAttributes, requestQueueURL);
+                    messageAttributes, requestQueueURL,
+                    producerService.isMigrationDevice(offlineSync.getDeviceId()));
         } catch (JsonProcessingException e) {
             Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
             throw new ServicesException(1004);
@@ -1434,7 +1445,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 int retryAttempts = offlineSync.getRetryAttempts() + Constants.ONE;
                 offlineSync.setRetryAttempts(retryAttempts);
                 offlineSyncRepository.save(offlineSync);
-                constructAndSendRetryQueue(data, headers);
+                constructAndSendRetryQueue(data, headers, offlineSync);
             }
         } finally {
             // getAccessToken() may have populated this on the consumer thread for this message's
@@ -2089,8 +2100,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             String messageBody = objectMapper.writeValueAsString(request);
             Map<String, Object> messageAttributes = new HashMap<>();
             messageAttributes.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
+            // Response envelope, not sync work: always the field lane (UHIS-3069).
             producerService.sendMessage(messageBody, Instant.now().toString(),
-                    messageAttributes, responseQueueURL);
+                    messageAttributes, responseQueueURL, false);
         } catch (JsonProcessingException e) {
             Logger.logInfo(e.getMessage());
             throw new ServicesException(1004);

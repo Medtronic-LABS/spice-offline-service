@@ -42,8 +42,10 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserReposi
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.ParentRowProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.UserSummaryProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.FailedSyncProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.FailedSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
+import com.mdtlabs.coreplatform.offlineservice.reliability.RabbitMqReliabilityProperties;
 
 @ExtendWith(MockitoExtension.class)
 class FailedSyncServiceImplTest {
@@ -64,6 +66,14 @@ class FailedSyncServiceImplTest {
         service = new FailedSyncServiceImpl(repository, userRepository, producerService, new ObjectMapper());
         ReflectionTestUtils.setField(service, "requestQueueURL", "queue");
         ReflectionTestUtils.setField(service, "stuckMinutes", 60);
+        // UHIS-3190 on; the feature-off tests below switch it off.
+        service.setReliability(reliability(true));
+    }
+
+    private static RabbitMqReliabilityProperties reliability(boolean enabled) {
+        RabbitMqReliabilityProperties properties = new RabbitMqReliabilityProperties();
+        properties.setEnabled(enabled);
+        return properties;
     }
 
     private OfflineSync row(Long id, String type, String error) {
@@ -979,5 +989,99 @@ class FailedSyncServiceImplTest {
         verify(repository).countRecoveredSummaries(anyString(), countSince.capture(), anyList());
         verify(repository).findRecoveredSummaries(anyString(), pageSince.capture(), anyList(), any(Pageable.class));
         assertEquals(countSince.getValue(), pageSince.getValue());
+    }
+
+    /**
+     * UHIS-3190 + UHIS-3069: with the outbox present a replay is not published here, so the row's own
+     * deviceId must reach the outbox for it to pick the migration or field binding.
+     */
+    @Test
+    void outboxReplayPassesTheRowsOwnDeviceIdSoAMigrationRowReturnsToTheMigrationQueue() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), eq(MIGRATION_DEVICE))).thenReturn(true);
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        row.setDeviceId(MIGRATION_DEVICE);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), eq(MIGRATION_DEVICE));
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void outboxReplayOfAFieldRowCarriesTheFieldDeviceId() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), eq(FIELD_DEVICE))).thenReturn(true);
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        row.setDeviceId(FIELD_DEVICE);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), eq(FIELD_DEVICE));
+    }
+
+    @Test
+    void retryUsesTheOutboxWhenItIsPresent() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any())).thenReturn(true);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
+        verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
+    }
+
+    /** UHIS-3190 off: even with the outbox bean around, a replay is published directly on the row's lane. */
+    @Test
+    void featureOffReplayPublishesDirectlyOnTheMigrationLaneAndNeverTouchesTheOutbox() {
+        service.setReliability(reliability(false));
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(producerService.isMigrationDevice(MIGRATION_DEVICE)).thenReturn(true);
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        row.setDeviceId(MIGRATION_DEVICE);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        org.mockito.Mockito.verifyNoInteractions(outbox);
+        verify(producerService).sendMessage(anyString(), anyString(), any(), eq("queue"), eq(true));
+    }
+
+    @Test
+    void featureOffReplayOfAFieldRowPublishesDirectlyOnTheFieldLane() {
+        service.setReliability(reliability(false));
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        row.setDeviceId(FIELD_DEVICE);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        org.mockito.Mockito.verifyNoInteractions(outbox);
+        verify(producerService).sendMessage(anyString(), anyString(), any(), eq("queue"), eq(false));
     }
 }

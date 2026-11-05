@@ -107,6 +107,33 @@ spring:
             # Once the lane is configured this is also the pause lever: turned off, the durable
             # migration queue keeps accumulating and nothing is lost until it is turned back on.
             auto-startup: ${MIGRATION_CONSUMER_ENABLED:false}
+      # Binder-specific settings, at the path the Rabbit binder reads (UHIS-3190).
+      rabbit:
+        bindings:
+          # use-confirm-header makes the binder wire the amqp_publishConfirmCorrelation header
+          # explicitly. StreamBridge.send does not block on the broker; ProducerService.sendConfirmed
+          # waits on that header's CorrelationData future. Set on BOTH producer bindings so the field
+          # and migration lanes are configured identically. Measured on binder 4.3.0 against a real
+          # broker: confirms also complete with this set to false, so it is not what makes them work
+          # today; it is kept true so the correlation does not depend on an implementation detail of
+          # the binder version. Do not also set confirm-ack-channel.
+          RabbitMQProducerService-out-0:
+            producer:
+              use-confirm-header: true
+          RabbitMQMigrationProducerService-out-0:
+            producer:
+              use-confirm-header: true
+          # Consumer recovery after a broker restart. These equal the binder defaults; they are set
+          # explicitly, for the migration consumer as well as the field consumer, so the two lanes
+          # cannot drift apart.
+          rabbitMQConsumerService-in-0:
+            consumer:
+              missing-queues-fatal: false
+              recovery-interval: ${RABBIT_MQ_RECOVERY_INTERVAL:5000}
+          rabbitMQMigrationConsumerService-in-0:
+            consumer:
+              missing-queues-fatal: false
+              recovery-interval: ${RABBIT_MQ_RECOVERY_INTERVAL:5000}
     # NOTE (found while implementing UHIS-3069; pre-existing, deliberately left alone): the Rabbit
     # binder reads binder-specific settings from "spring.cloud.stream.rabbit.bindings.*". This block
     # sits at "spring.cloud.rabbit.bindings.*", so RABBIT_MQ_MAX_CONCURRENCY is not bound to
@@ -115,6 +142,10 @@ spring:
     # riding along with the queue split. The migration lane deliberately sets no max-concurrency, so
     # its thread count is exactly RABBIT_MQ_MIGRATION_CONCURRENCY - and stays the only thing the
     # UHIS-3239 field-priority gate adjusts at runtime.
+    #
+    # Only max-concurrency stays here. Everything UHIS-3190 depends on is under
+    # "spring.cloud.stream.rabbit.bindings.*" above, because a setting at this path is silently
+    # ignored (OfflineSyncConfigTest guards the placement).
     rabbit:
       bindings:
         rabbitMQConsumerService-in-0:
@@ -125,6 +156,14 @@ spring:
     port: ${RABBIT_MQ_PORT}                           # RabbitMQ port
     username: ${RABBIT_MQ_USERNAME}                   # RabbitMQ username
     password: ${RABBIT_MQ_PASSWORD}                   # RabbitMQ password
+    publisher-confirm-type: correlated
+    publisher-returns: true
+    connection-timeout: ${RABBIT_MQ_CONNECTION_TIMEOUT:5000}
+    template:
+      mandatory: true
+    listener:
+      simple:
+        missing-queues-fatal: false
 
 
 feign:
@@ -141,6 +180,17 @@ springdoc:
     enabled: ${SWAGGER_ENABLED:false}
   api-docs:
     enabled: ${SWAGGER_ENABLED:false}
+
+uhis:
+  rabbitmq:
+    reliability:
+      # The one switch for everything UHIS-3190 added: the transactional outbox and its publisher, publisher
+      # confirms and retry, the consumer retry/claim policy, the stuck-InProgress sweeper, outbox cleanup and
+      # the outbox metrics. false (default) = the original direct publish; nothing of the above runs.
+      # It does not touch the UHIS-3069 migration lane, which is configured by MIGRATION_* and RABBIT_MQ_MIGRATION_*.
+      # Read once at startup, so changing it needs a restart. Read the rollout notes in
+      # docs/UHIS-3190_ENVIRONMENT_VARIABLES.md before switching an environment that has PENDING outbox rows.
+      enabled: ${UHIS_3190_RABBITMQ_FEATURE_ENABLED:false}
 
 app:
   url: http://localhost
@@ -223,6 +273,64 @@ app:
     admin-roles: ${FAILED_SYNC_ADMIN_ROLES:SUPER_ADMIN}
     # An InProgress row not updated for this many minutes is listed as stuck and can be retried
     stuck-minutes: ${FAILED_SYNC_STUCK_MINUTES:60}
+  # Transactional outbox for RabbitMQ. The request thread only writes the outbox; a scheduler publishes it.
+  outbox:
+    consumer-claim-enabled: ${OFFLINE_OUTBOX_CONSUMER_CLAIM_ENABLED:true}
+    # How long a consumer owns an InProgress row. A crashed consumer leaves processing_started_at
+    # set; another delivery may take the row only after this lease. It stays below the sweeper
+    # stuck-minutes (10) so a recovery publish is not rejected as still leased. One downstream
+    # call is capped by app.readTimeOut (5 minutes); the renewal keeps the lease alive when a
+    # message makes several calls. The app refuses to start if the lease is not shorter than the
+    # sweeper threshold, or if the renewal interval is not shorter than the lease.
+    processing:
+      lease-minutes: ${OFFLINE_SYNC_PROCESSING_LEASE_MINUTES:8}
+      renew-seconds: ${OFFLINE_SYNC_PROCESSING_RENEW_SECONDS:60}
+    # First wait after a publish failure or a consumer processing retry. Each later attempt doubles
+    # until max-backoff-ms. A new request, an admin retry, and a sweeper recovery stay due immediately.
+    initial-backoff-ms: ${OFFLINE_OUTBOX_INITIAL_BACKOFF_MS:1000}
+    max-backoff-ms: ${OFFLINE_OUTBOX_MAX_BACKOFF_MS:60000}
+    # Automatic consumer re-queues per row before it is marked Failed; each re-queue waits the
+    # backoff above. A row runs at most this + 1 times. 0 turns the automatic retry off.
+    consumer-max-retries: ${OFFLINE_CONSUMER_MAX_RETRIES:3}
+    max-nack-attempts: ${OFFLINE_OUTBOX_MAX_NACK_ATTEMPTS:8}
+    # How long sendConfirmed waits for the correlated publisher confirm.
+    confirm-timeout-ms: ${OFFLINE_OUTBOX_CONFIRM_TIMEOUT_MS:5000}
+    publisher:
+      delay-ms: ${OFFLINE_OUTBOX_PUBLISH_DELAY_MS:1000}
+      # Rows claimed per round trip. The claim itself caps this at 100. One run keeps claiming
+      # until the due rows are gone or max-batches is reached, so a migration burst is not
+      # limited to one batch per ShedLock interval.
+      batch-size: ${OFFLINE_OUTBOX_BATCH_SIZE:100}
+      max-batches: ${OFFLINE_OUTBOX_PUBLISH_MAX_BATCHES:50}
+      lease-seconds: ${OFFLINE_OUTBOX_LEASE_SECONDS:30}
+      lock-at-least: ${OFFLINE_OUTBOX_LOCK_AT_LEAST:PT1S}
+      lock-at-most: ${OFFLINE_OUTBOX_LOCK_AT_MOST:PT2M}
+    sweeper:
+      delay-ms: ${OFFLINE_SWEEPER_DELAY_MS:60000}
+      stuck-minutes: ${OFFLINE_SWEEPER_STUCK_MINUTES:10}
+      # Same rule for migration rows (UHIS-3069), applied in a separate pass. A migration batch can
+      # wait behind the small migration consumer far longer than a field upload ever does, and a
+      # re-queue adds messages to the queue that is already backlogged. Only used when
+      # MIGRATION_DEVICE_IDS is set. Keep it above the migration backlog you expect to drain.
+      migration-stuck-minutes: ${OFFLINE_SWEEPER_MIGRATION_STUCK_MINUTES:60}
+      batch-size: ${OFFLINE_SWEEPER_BATCH_SIZE:50}
+      max-recoveries: ${OFFLINE_SWEEPER_MAX_RECOVERIES:5}
+      lock-at-least: ${OFFLINE_SWEEPER_LOCK_AT_LEAST:PT5S}
+      lock-at-most: ${OFFLINE_SWEEPER_LOCK_AT_MOST:PT5M}
+    # PUBLISHED rows are deleted after this many days. message_body is already cleared at publish;
+    # the row itself is what the sweeper counts toward the recovery cap, so the cap holds for this
+    # window. FAILED rows are kept.
+    retention:
+      published-days: ${OFFLINE_OUTBOX_PUBLISHED_RETENTION_DAYS:7}
+      delay-ms: ${OFFLINE_OUTBOX_PURGE_DELAY_MS:3600000}
+      batch-size: ${OFFLINE_OUTBOX_PURGE_BATCH_SIZE:1000}
+      max-batches: ${OFFLINE_OUTBOX_PURGE_MAX_BATCHES:20}
+      lock-at-least: ${OFFLINE_OUTBOX_PURGE_LOCK_AT_LEAST:PT30S}
+      lock-at-most: ${OFFLINE_OUTBOX_PURGE_LOCK_AT_MOST:PT5M}
+    # Gauges are refreshed on this interval. A Prometheus scrape reads the last snapshot.
+    metrics:
+      refresh-ms: ${OFFLINE_OUTBOX_METRICS_REFRESH_MS:15000}
+      stuck-minutes: ${OFFLINE_OUTBOX_METRICS_STUCK_MINUTES:15}
   pre-sync:
     # When false (default), first sync always uses live API assembly (never reads/writes the bucket).
     # Flip to true once object storage is validated. Pair with PRE_SYNC_SCHEDULING_ENABLED for the nightly job.
@@ -286,7 +394,11 @@ management:
   endpoints:
     web:
       exposure:
-        include: "info,health"
+        # health and info stay on port 8093. Nginx and the OPEN_URI rows serve them without a
+        # token; a separate management port would move those probes. metrics is not exposed.
+        # prometheus is for an in-cluster scrape. It is not an open URI, and nginx returns 404
+        # for /offline-service/actuator/prometheus and /offline-service/actuator/metrics.
+        include: "health,info,prometheus"
   info:
     env:
       enabled: true

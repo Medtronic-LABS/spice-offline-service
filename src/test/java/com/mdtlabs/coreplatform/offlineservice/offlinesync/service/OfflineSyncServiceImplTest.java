@@ -55,8 +55,11 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserReposi
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncSummaryProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.claim.OfflineSyncProcessingClaim;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
+import com.mdtlabs.coreplatform.offlineservice.reliability.RabbitMqReliabilityProperties;
 import feign.FeignException;
 import feign.Request;
 import org.apache.commons.lang3.StringUtils;
@@ -105,21 +108,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -173,6 +182,17 @@ class OfflineSyncServiceImplTest {
     @Mock
     private ExecutorService offlineSyncFetchExecutor;
 
+    @Mock
+    private OfflineSyncProcessingClaim processingClaim;
+
+    @Test
+    void setProcessingClaimIsAutowiredSoTheConsumerClaimIsNeverNull() throws NoSuchMethodException {
+        assertNotNull(OfflineSyncServiceImpl.class
+                .getMethod("setProcessingClaim", OfflineSyncProcessingClaim.class)
+                .getAnnotation(org.springframework.beans.factory.annotation.Autowired.class));
+        assertSame(processingClaim, ReflectionTestUtils.getField(offlineSyncService, "processingClaim"));
+    }
+
     /**
      * fetchSyncedData's downstream fan-out submits work to the injected executor; run it
      * synchronously on the calling (test) thread so async assertions stay deterministic. Restore
@@ -183,6 +203,9 @@ class OfflineSyncServiceImplTest {
      */
     @BeforeEach
     void stubFetchExecutor() {
+        offlineSyncService.setProcessingClaim(processingClaim);
+        // The UHIS-3190 behaviour is what most tests below assert; the feature-off tests switch it off.
+        offlineSyncService.setReliability(reliability(true));
         doAnswer(invocation -> {
             Runnable task = invocation.getArgument(0);
             String callingThreadAssertion = InternalAssertionContextHolder.get();
@@ -4032,6 +4055,520 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         assertEquals(TestConstants.NAME, result.get(0).getAssessmentType());
         assertEquals(Constants.SUCCESS, result.get(0).getStatus());
         assertEquals(4L, result.get(0).getCount());
+    }
+
+    @Test
+    void createOfflineSyncEnqueuesOutboxAndDoesNotPublishOnTheRequestThread() {
+        stubCreateOfflineSyncDedup();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        when(outbox.saveAllAndEnqueue(any())).thenAnswer(invocation -> {
+            List<OfflineSync> rows = invocation.getArgument(0);
+            long id = 10L;
+            for (OfflineSync row : rows) {
+                row.setId(id++);
+            }
+            return rows;
+        });
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("hh-outbox", "txn-outbox")));
+
+        offlineSyncService.createOfflineSync(request);
+
+        verify(outbox, atLeastOnce()).saveAllAndEnqueue(any());
+        verify(producerService, never()).sendBulkMessage(any(), any(), anyBoolean());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+    }
+
+    /**
+     * UHIS-3190 + UHIS-3069. With the outbox present the request thread publishes nothing, so the lane
+     * cannot be decided at publish time: the persisted row must carry the request's deviceId for the
+     * outbox to resolve the producer binding from.
+     */
+    @Test
+    void createOfflineSyncPersistsTheRequestDeviceIdOnEveryRowItHandsToTheOutbox() {
+        String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
+        stubCreateOfflineSyncDedup();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        when(outbox.saveAllAndEnqueue(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.DEVICE_ID, migrationDevice);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("hh-lane-outbox", "txn-lane-outbox")));
+
+        offlineSyncService.createOfflineSync(request);
+
+        ArgumentCaptor<List<OfflineSync>> rows = ArgumentCaptor.forClass(List.class);
+        verify(outbox, atLeastOnce()).saveAllAndEnqueue(rows.capture());
+        List<OfflineSync> handedOver = rows.getAllValues().stream().flatMap(List::stream).toList();
+        org.junit.jupiter.api.Assertions.assertFalse(handedOver.isEmpty());
+        handedOver.forEach(row -> assertEquals(migrationDevice, row.getDeviceId()));
+        verify(producerService, never()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void consumerRetryOfAMigrationRowIsEnqueuedWithItsDeviceIdAndNotPublishedDirectly()
+            throws JsonProcessingException {
+        String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setDeviceId(migrationDevice);
+        row.setRetryAttempts(1);
+        stubClaimedHousehold(row, household, created);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        when(objectMapper.writeValueAsString(any())).thenReturn("[{\"payload\":\"{}\"}]");
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        verify(outbox).enqueueConsumerRetry(eq(row.getId()), anyString(), eq(String.valueOf(row.getId())),
+                isNull(), eq(migrationDevice), eq(2));
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void processRequestQueueSkipsDuplicateWhenAlreadySuccess() {
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.HOUSEHOLD, Constants.SUCCESS);
+        row.setId(5L);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(5L)).thenReturn(row);
+
+        offlineSyncService.processRequestQueue("{}", TestDataProvider.getMessageHeader(5L));
+
+        verify(offlineSyncRepository, never()).save(any());
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+    }
+
+
+    private static RabbitMqReliabilityProperties reliability(boolean enabled) {
+        RabbitMqReliabilityProperties properties = new RabbitMqReliabilityProperties();
+        properties.setEnabled(enabled);
+        return properties;
+    }
+
+    /** Everything stubClaimedHousehold stubs except the processing claim, which must stay untouched when off. */
+    private void stubHouseholdProcessingWithoutClaim(OfflineSync row, HouseholdDTO request, HouseholdDTO response)
+            throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String payload = TestDataProvider.serializeData(request);
+        String bearerToken = StringUtil.concatString(TestConstants.ACCESS_TOKEN);
+        ResponseEntity<HouseholdDTO> body = new ResponseEntity<>(response, HttpStatus.OK);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(row.getId())).thenReturn(row);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(TestConstants.ACCESS_TOKEN);
+        when(objectMapper.readValue(payload, HouseholdDTO.class)).thenReturn(request);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, request)).thenReturn(body);
+        when(spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, request)).thenReturn(body);
+    }
+
+    /** UHIS-3190 off: a request is saved and published exactly as before the ticket, with no outbox row. */
+    @Test
+    void featureOffCreateOfflineSyncPublishesDirectlyOnTheRowsLaneAndWritesNoOutboxRow()
+            throws JsonProcessingException {
+        String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
+        offlineSyncService.setReliability(reliability(false));
+        stubCreateOfflineSyncDedup();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
+        when(producerService.isMigrationDevice(migrationDevice)).thenReturn(true);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.DEVICE_ID, migrationDevice);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("hh-off", "txn-off")));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        offlineSyncService.createOfflineSync(request);
+
+        verifyNoInteractions(outbox);
+        verify(offlineSyncRepository, atLeastOnce()).saveAll(any());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), eq(true));
+    }
+
+    @Test
+    void featureOffFieldRequestPublishesDirectlyOnTheFieldLane() throws JsonProcessingException {
+        offlineSyncService.setReliability(reliability(false));
+        stubCreateOfflineSyncDedup();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.DEVICE_ID, "field-device");
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("hh-off-field", "txn-off-field")));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        offlineSyncService.createOfflineSync(request);
+
+        verifyNoInteractions(outbox);
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), eq(false));
+    }
+
+    /**
+     * UHIS-3190 off: a consumer failure re-queues directly on the row's own lane, without the outbox, without
+     * a processing claim, and with the original fixed limit of three re-queues.
+     */
+    @Test
+    void featureOffConsumerFailureRequeuesDirectlyOnTheRowsLaneAndIgnoresTheClaimAndTheConfiguredLimit()
+            throws JsonProcessingException {
+        String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
+        offlineSyncService.setReliability(reliability(false));
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        ReflectionTestUtils.setField(offlineSyncService, "consumerMaxRetries", 1);
+        when(producerService.isMigrationDevice(migrationDevice)).thenReturn(true);
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setDeviceId(migrationDevice);
+        row.setRetryAttempts(1);
+        stubHouseholdProcessingWithoutClaim(row, household, created);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        when(objectMapper.writeValueAsString(any())).thenReturn("[{\"payload\":\"{}\"}]");
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.IN_PROGRESS, row.getStatus());
+        assertEquals(2, row.getRetryAttempts());
+        verifyNoInteractions(outbox);
+        verifyNoInteractions(processingClaim);
+        verify(producerService).sendMessage(any(), any(), any(), any(), eq(true));
+    }
+
+    @Test
+    void featureOffRowOutOfRetriesIsMarkedFailedAtTheOriginalLimitOfThree() throws JsonProcessingException {
+        offlineSyncService.setReliability(reliability(false));
+        ReflectionTestUtils.setField(offlineSyncService, "consumerMaxRetries", 9);
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setRetryAttempts(Constants.DEFAULT_CONSUMER_MAX_RETRIES);
+        stubHouseholdProcessingWithoutClaim(row, household, created);
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.FAILED, row.getStatus());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+    }
+
+    /** UHIS-3190 off: a redelivery of a finished row is processed as it was before the ticket, not skipped. */
+    @Test
+    void featureOffRedeliveryOfAFinishedRowIsNotSkipped() throws JsonProcessingException {
+        offlineSyncService.setReliability(reliability(false));
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setStatus(Constants.SUCCESS);
+        stubHouseholdProcessingWithoutClaim(row, household, created);
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        verify(spiceServiceApiInterface, atLeastOnce()).createHouseHold(any(), any(), any());
+        verifyNoInteractions(processingClaim);
+    }
+
+    @Test
+    void householdMemberFailureKeepsTheRowRetryableAndKeepsTheFhirId() throws JsonProcessingException {
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        stubClaimedHousehold(row, household, created);
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.IN_PROGRESS, row.getStatus());
+        assertEquals(TestConstants.FHIR_ID, row.getFhirId());
+        assertEquals(1, row.getRetryAttempts());
+        verify(offlineSyncRepository, never()).save(argThat(saved -> Constants.SUCCESS.equals(saved.getStatus())
+                && row.getId().equals(saved.getId())));
+        verify(producerService).sendMessage(any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void consumerRetryIsEnqueuedWithTheAttemptBackoff() throws JsonProcessingException {
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setRetryAttempts(1);
+        stubClaimedHousehold(row, household, created);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        when(objectMapper.writeValueAsString(any())).thenReturn("[{\"payload\":\"{}\"}]");
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.IN_PROGRESS, row.getStatus());
+        assertEquals(2, row.getRetryAttempts());
+        verify(outbox).enqueueConsumerRetry(eq(row.getId()), anyString(), eq(String.valueOf(row.getId())),
+                isNull(), any(), eq(2));
+        verify(outbox, never()).enqueueExisting(any(), any(), any(), any(), any());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void consumerRetryLimitIsTheConfiguredValueNotAFixedThree() throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerMaxRetries", 1);
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setRetryAttempts(1);
+        stubClaimedHousehold(row, household, created);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.FAILED, row.getStatus());
+        assertEquals(1, row.getRetryAttempts());
+        verify(outbox, never()).enqueueConsumerRetry(any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void consumerRetryLimitDefaultsToThreeWhenNothingConfiguresIt() throws JsonProcessingException {
+        assertEquals(Constants.DEFAULT_CONSUMER_MAX_RETRIES, ReflectionTestUtils.getField(offlineSyncService,
+                "consumerMaxRetries"));
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setRetryAttempts(Constants.DEFAULT_CONSUMER_MAX_RETRIES);
+        stubClaimedHousehold(row, household, created);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.FAILED, row.getStatus());
+        verify(outbox, never()).enqueueConsumerRetry(any(), any(), any(), any(), any(), anyInt());
+    }
+
+    @Test
+    void retryOfAPartialHouseholdUpdatesTheExistingHouseholdAndThenSucceeds() throws JsonProcessingException {
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        HouseholdDTO updated = TestDataProvider.getHouseholdData();
+        updated.setId(TestConstants.FHIR_ID);
+        updated.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setFhirId(TestConstants.FHIR_ID);
+        stubClaimedHousehold(row, household, updated);
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        assertEquals(Constants.SUCCESS, row.getStatus());
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface).updateHouseHold(anyString(), eq(Constants.CLIENT),
+                argThat(sent -> TestConstants.FHIR_ID.equals(sent.getId())));
+        verify(offlineSyncRepository, atLeastOnce()).save(argThat(saved ->
+                Constants.IN_PROGRESS.equals(saved.getStatus()) && TestConstants.FHIR_ID.equals(saved.getFhirId())));
+    }
+
+    @Test
+    void memberLinkFailureRetriesWithoutCreatingAnotherHousehold() throws JsonProcessingException {
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setAssignHousehold(Boolean.TRUE);
+        household.getHouseholdMembers().get(Constants.ZERO).setTxnId("member-txn");
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setAssignHousehold(Boolean.TRUE);
+        OfflineSync row = householdRow(household);
+        OfflineSync[] memberLedger = new OfflineSync[1];
+        stubClaimedHousehold(row, household, created);
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("member-txn"))
+                .thenAnswer(invocation -> memberLedger[0]);
+        when(offlineSyncRepository.save(any(OfflineSync.class))).thenAnswer(invocation -> {
+            OfflineSync saved = invocation.getArgument(0);
+            if (Constants.HOUSEHOLD_MEMBER.equals(saved.getType())) {
+                memberLedger[0] = saved;
+            }
+            return saved;
+        });
+        doThrow(new RuntimeException("link failed")).doNothing()
+                .when(spiceServiceApiInterface).updateMemberLink(anyString(), eq(Constants.CLIENT), any());
+        MessageHeaders headers = TestDataProvider.getMessageHeader(row.getId());
+        String payload = TestDataProvider.serializeData(household);
+
+        offlineSyncService.processRequestQueue(payload, headers);
+
+        assertEquals(Constants.IN_PROGRESS, row.getStatus());
+        assertEquals(TestConstants.FHIR_ID, row.getFhirId());
+        assertEquals(Constants.SUCCESS, memberLedger[0].getStatus());
+
+        offlineSyncService.processRequestQueue(payload, headers);
+
+        assertEquals(Constants.SUCCESS, row.getStatus());
+        verify(spiceServiceApiInterface, times(1)).createHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface, times(1)).updateHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface, times(2)).updateMemberLink(anyString(), eq(Constants.CLIENT), any());
+        verify(spiceServiceApiInterface, never()).createHouseHoldMember(any(), any(), any());
+    }
+
+    @Test
+    void completedHouseholdDeliveryDoesNotRunHouseholdProcessing() {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.HOUSEHOLD, Constants.SUCCESS);
+        row.setId(8L);
+        row.setFhirId(TestConstants.FHIR_ID);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(8L)).thenReturn(row);
+
+        offlineSyncService.processRequestQueue("{}", TestDataProvider.getMessageHeader(8L));
+
+        verify(processingClaim, never()).claim(anyLong());
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface, never()).updateHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface, never()).updateMemberLink(any(), any(), any());
+    }
+
+    @Test
+    void retryableRowWithAFhirIdIsNotProcessedByASecondConsumer() {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        row.setId(9L);
+        row.setFhirId(TestConstants.FHIR_ID);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(9L)).thenReturn(row);
+        when(processingClaim.claim(9L)).thenReturn(OfflineSyncProcessingClaim.Outcome.rejected());
+
+        offlineSyncService.processRequestQueue("{}", TestDataProvider.getMessageHeader(9L));
+
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface, never()).updateHouseHold(any(), any(), any());
+        verify(processingClaim, never()).track(any());
+    }
+
+    @Test
+    void redeliveryAfterHouseholdCreationResumesTheStoredFhirId() throws JsonProcessingException {
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        stubClaimedHousehold(row, household, created);
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("crash after household creation"))
+                .thenReturn(new ResponseEntity<>("ok", HttpStatus.OK));
+        MessageHeaders headers = TestDataProvider.getMessageHeader(row.getId());
+        String payload = TestDataProvider.serializeData(household);
+
+        offlineSyncService.processRequestQueue(payload, headers);
+        assertEquals(Constants.IN_PROGRESS, row.getStatus());
+        assertEquals(TestConstants.FHIR_ID, row.getFhirId());
+
+        offlineSyncService.processRequestQueue(payload, headers);
+
+        assertEquals(Constants.SUCCESS, row.getStatus());
+        verify(spiceServiceApiInterface, times(1)).createHouseHold(any(), any(), any());
+        verify(spiceServiceApiInterface).updateHouseHold(anyString(), eq(Constants.CLIENT),
+                argThat(sent -> TestConstants.FHIR_ID.equals(sent.getId())));
+    }
+
+    private OfflineSync householdRow(HouseholdDTO household) {
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(household), null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        row.setRetryAttempts(0);
+        return row;
+    }
+
+    private void stubClaimedHousehold(OfflineSync row, HouseholdDTO request, HouseholdDTO response)
+            throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String payload = TestDataProvider.serializeData(request);
+        String bearerToken = StringUtil.concatString(TestConstants.ACCESS_TOKEN);
+        ResponseEntity<HouseholdDTO> body = new ResponseEntity<>(response, HttpStatus.OK);
+        when(processingClaim.claim(row.getId())).thenReturn(
+                new OfflineSyncProcessingClaim.Outcome(row.getId(), new Date(), null));
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(row.getId())).thenReturn(row);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(TestConstants.ACCESS_TOKEN);
+        when(objectMapper.readValue(payload, HouseholdDTO.class)).thenReturn(request);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, request)).thenReturn(body);
+        when(spiceServiceApiInterface.updateHouseHold(bearerToken, Constants.CLIENT, request)).thenReturn(body);
+    }
+
+    @Test
+    void processRequestQueueSkipsDuplicateWhileAnotherConsumerHoldsTheClaim() {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        row.setId(6L);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(6L)).thenReturn(row);
+        when(processingClaim.claim(6L)).thenReturn(OfflineSyncProcessingClaim.Outcome.rejected());
+
+        offlineSyncService.processRequestQueue("{}", TestDataProvider.getMessageHeader(6L));
+
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+        verify(processingClaim, never()).track(any());
+    }
+
+    @Test
+    void processRequestQueueDoesNotRetryWhenTheProcessingLeaseWasLost() {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                "NotAQueueType", Constants.IN_PROGRESS);
+        row.setId(6L);
+        row.setRetryAttempts(0);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(6L)).thenReturn(row);
+        when(processingClaim.claim(6L)).thenReturn(new OfflineSyncProcessingClaim.Outcome(6L, new Date(), null));
+        when(offlineSyncRepository.save(any(OfflineSync.class)))
+                .thenThrow(new OfflineSyncProcessingClaim.StaleProcessingClaimException(6L));
+
+        offlineSyncService.processRequestQueue("{}", TestDataProvider.getMessageHeader(6L));
+
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+        verify(processingClaim).release(6L);
+        verify(processingClaim).stopTracking();
     }
 
 }

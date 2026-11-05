@@ -25,9 +25,13 @@ public class Constants {
     /** Lane labels, for trace logs only. */
     public static final String LANE_FIELD = "field";
     public static final String LANE_MIGRATION = "migration";
+    /** Bind value for the sweeper's lane IN-list when no migration device is configured; the query ignores it. */
+    public static final String NO_MIGRATION_DEVICE_PLACEHOLDER = "-";
     public static final String COMMA = ",";
     public static final String SUCCESS = "Success";
     public static final long THREE = 3;
+    /** Automatic consumer re-queues allowed per sync row before it is marked Failed (UHIS-3190). */
+    public static final int DEFAULT_CONSUMER_MAX_RETRIES = 3;
     public static final String FAILED = "Failed";
     public static final String FILE_EXTENSION_JSON = ".json";
     public static final String FILE_EXTENSION_JSON_GZ = ".json.gz";
@@ -137,10 +141,56 @@ public class Constants {
     public static final String REFERRAL_FACILITY_TYPE = "referralFacilityType";
     public static final String REFERRED_SITE_ID = "referredSiteId";
 
+    /** Outbox row is waiting for a confirmed RabbitMQ publish. */
+    public static final String OUTBOX_PENDING = "PENDING";
+    /** Outbox row was accepted by RabbitMQ. */
+    public static final String OUTBOX_PUBLISHED = "PUBLISHED";
+    /** Outbox row will not be retried (poison or unroutable after the configured cap). */
+    public static final String OUTBOX_FAILED = "FAILED";
+    /**
+     * Stored when the sweeper stops recovering a row and no earlier publish error was recorded.
+     * A non-blank {@code offline_sync.error_message} is left as it is.
+     */
+    public static final String OFFLINE_SYNC_RECOVERY_EXHAUSTED = "Offline sync recovery attempts exhausted";
+    public static final String TABLE_OFFLINE_SYNC_OUTBOX = "offline_sync_outbox";
+    public static final String COLUMN_PROCESSING_STARTED_AT = "processing_started_at";
+    public static final String LOG_OUTBOX_PREFIX = "[OUTBOX] ";
+    /** Startup lines for the UHIS-3190 feature flag; operators grep for the prefix. */
+    public static final String LOG_RELIABILITY_PREFIX = "[UHIS-3190] ";
+    public static final String LOG_RELIABILITY_ENABLED = "RabbitMQ reliability feature ENABLED";
+    public static final String LOG_RELIABILITY_DISABLED =
+            "RabbitMQ reliability feature DISABLED - using legacy publishing";
+    public static final String LOG_RELIABILITY_PENDING_WAITING =
+            " outbox rows are PENDING and will not be published while the feature is disabled."
+                    + " They are kept unchanged and resume when it is enabled again.";
+    public static final String LOG_RELIABILITY_PENDING_NONE = "No PENDING outbox rows are waiting.";
+    public static final String LOG_RELIABILITY_PENDING_UNKNOWN =
+            "PENDING outbox rows could not be counted (outbox table unavailable?): ";
+    public static final String EMPTY_RESPONSE_BODY = "Downstream service returned an empty response body";
+    public static final String MISSING_TRACE_ID = "traceID header is missing";
+    public static final String LOG_TRACE_ID = " traceId=";
+    public static final String LOG_OUTBOX_ID = " outboxId=";
+    public static final String LOG_SWEEPER_PREFIX = "[SWEEPER] ";
+    /** streamBridge.send returned without handing the message to the binder. */
+    public static final String PUBLISH_NOT_CONFIRMED = "RabbitMQ publish was not confirmed";
+    /** Publisher confirm future completed with ack=false. */
+    public static final String NEGATIVE_PUBLISHER_CONFIRM = "Negative publisher confirm";
+    /** Mandatory publish was returned because the broker could not route it. */
+    public static final String MESSAGE_RETURNED_BY_BROKER = "Message was returned by the broker";
+    /** The confirm future failed. */
+    public static final String FAILED_TO_GET_PUBLISHER_CONFIRM = "Failed to get publisher confirm";
+    /** The confirm future did not complete within the configured wait. */
+    public static final String TIMED_OUT_AWAITING_PUBLISHER_CONFIRM = "Timed out awaiting publisher confirm";
+    public static final String NO_MESSAGE_BROKER = "No message broker is enabled";
+    public static final String MALFORMED_OFFLINE_SYNC_MESSAGE = "malformed offline sync message";
+
     /** Log fragment used when appending a pre-sync collection name. */
     public static final String LOG_COLLECTION = " collection=";
     /** Log fragment used when appending a failure reason. */
     public static final String LOG_REASON = " reason=";
+    public static final String LOG_OFFLINE_SYNC_ID = " offlineSyncId=";
+    /** Log fragment used when appending an offline sync transaction id. */
+    public static final String LOG_TXN_ID = " txnId=";
     /** Log prefix for a failed pre-sync slice generation. */
     public static final String PRE_SYNC_GENERATION_FAILED_USER = "Pre-sync generation failed user=";
     /** Log prefix when selecting the offline object-storage backend. */

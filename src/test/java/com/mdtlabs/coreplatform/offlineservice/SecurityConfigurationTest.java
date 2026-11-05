@@ -90,7 +90,7 @@ class SecurityConfigurationTest {
 
 
     @BeforeEach
-    public void setup() {
+    void setup() {
         try {
             when(httpSecurity.addFilterBefore(any(Filter.class), any(Class.class))).thenReturn(httpSecurity);
             when(httpSecurity.exceptionHandling(any())).thenReturn(httpSecurity);

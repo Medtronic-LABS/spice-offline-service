@@ -1,0 +1,51 @@
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox;
+
+import com.mdtlabs.coreplatform.offlineservice.reliability.ConditionalOnRabbitMqReliability;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.stereotype.Component;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
+import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
+
+/**
+ * Builds the same consumer payload {@code OfflineSyncServiceImpl#constructMessageEntries} has always sent:
+ * a one-element JSON list of {@link ConsumerData}.
+ */
+@Component
+@ConditionalOnRabbitMqReliability
+public class OfflineSyncQueueMessageFactory {
+
+    private static final TypeReference<List<ConsumerData>> CONSUMER_LIST = new TypeReference<>() {
+    };
+
+    private final ObjectMapper objectMapper;
+
+    public OfflineSyncQueueMessageFactory(ObjectMapper objectMapper) {
+        this.objectMapper = objectMapper;
+    }
+
+    public String toMessageBody(OfflineSync offlineSync, String groupId) throws JsonProcessingException {
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
+        headers.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
+        ConsumerData consumerData = new ConsumerData();
+        consumerData.setPayload(objectMapper.writeValueAsString(offlineSync.getRequestData()));
+        consumerData.setHeaders(headers);
+        return objectMapper.writeValueAsString(List.of(consumerData));
+    }
+
+    public Map<String, Object> headersOf(String messageBody) throws JsonProcessingException {
+        List<ConsumerData> messages = objectMapper.readValue(messageBody, CONSUMER_LIST);
+        if (messages == null || messages.isEmpty() || messages.get(0).getHeaders() == null) {
+            throw new IllegalArgumentException(Constants.MALFORMED_OFFLINE_SYNC_MESSAGE);
+        }
+        return new HashMap<>(messages.get(0).getHeaders());
+    }
+}

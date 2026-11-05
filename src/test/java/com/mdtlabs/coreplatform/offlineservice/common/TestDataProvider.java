@@ -73,7 +73,6 @@ public class TestDataProvider {
         householdMemberDTO.setHouseholdId(TestConstants.ONE.toString());
         householdMemberDTO.setName(TestConstants.NAME);
         householdMemberDTO.setReferenceId(TestConstants.ONE.toString());
-       // householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         householdMemberDTO.setProvenance(getProvenance());
         householdMemberDTO.setDateOfBirth(getFixedDate());
@@ -699,7 +698,6 @@ public class TestDataProvider {
         householdMemberDTO.setHouseholdId(TestConstants.ONE.toString());
         householdMemberDTO.setName(TestConstants.NAME);
         householdMemberDTO.setReferenceId(TestConstants.ONE.toString());
-       // householdMemberDTO.setHouseholdHeadRelationship(TestConstants.NAME);
         householdMemberDTO.setPhoneNumber(TestConstants.PHONE_NUMBER);
         householdMemberDTO.setProvenance(getProvenance());
         householdMemberDTO.setDateOfBirth(getFixedDate());

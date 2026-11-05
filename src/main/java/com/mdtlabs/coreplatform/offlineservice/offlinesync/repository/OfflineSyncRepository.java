@@ -469,4 +469,90 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + "o.updatedAt = CURRENT_TIMESTAMP "
             + "where o.id = :id and o.status = :from")
     int releaseClaim(@Param("id") Long id, @Param("from") String from, @Param("to") String to);
+
+    /**
+     * Queueable InProgress rows with no recent write and no recent processing claim, and no pending outbox.
+     * The outbox count must already be at least one, so a row saved before the outbox existed is not
+     * selected and is not given its first entry here. A stored FHIR id is still selected: household
+     * creation can finish before member updates, and the consumer resumes that household. Does not
+     * include ledger-only types. Bounded by how many outbox rows already exist for the id.
+     * <p>
+     * {@code status} and {@code publish_status} are inlined from {@link Constants#IN_PROGRESS} and
+     * {@link Constants#OUTBOX_PENDING}. The matching indexes are partial on those literals, and a generic
+     * prepared plan cannot prove that a bind parameter equals the index predicate.
+     * <p>
+     * Lane (UHIS-3069): a row is migration traffic when its trimmed, lower-cased {@code device_id} is in
+     * {@code migrationDeviceIds} - the same rule as {@code ProducerService#isMigrationDevice}. The query
+     * returns only the rows whose lane equals {@code migrationLane}. {@code hasMigrationDevices} is false
+     * when no migration device is configured, which puts every row in the field lane; the list is then
+     * only a placeholder, because an empty IN list is not valid SQL.
+     */
+    @Query(value = "SELECT * FROM offline_sync o "
+            + "WHERE o.status = '" + Constants.IN_PROGRESS + "' AND o.is_deleted = false "
+            + "AND o.type IN (:types) "
+            + "AND (o.updated_at IS NULL OR o.updated_at < :cutoff) "
+            + "AND (o.processing_started_at IS NULL OR o.processing_started_at < :cutoff) "
+            + "AND (SELECT COUNT(*) FROM offline_sync_outbox x WHERE x.offline_sync_id = o.id) "
+            + "BETWEEN 1 AND (:maxRecoveries - 1) "
+            + "AND ((:hasMigrationDevices AND o.device_id IS NOT NULL "
+            + "AND LOWER(TRIM(o.device_id)) IN (:migrationDeviceIds)) = :migrationLane) "
+            + "AND NOT EXISTS (SELECT 1 FROM offline_sync_outbox x "
+            + "WHERE x.offline_sync_id = o.id AND x.publish_status = '" + Constants.OUTBOX_PENDING + "') "
+            + "ORDER BY o.id", nativeQuery = true)
+    List<OfflineSync> findStuckQueueable(@Param("types") List<String> types, @Param("cutoff") Date cutoff,
+                                         @Param("maxRecoveries") int maxRecoveries,
+                                         @Param("migrationLane") boolean migrationLane,
+                                         @Param("hasMigrationDevices") boolean hasMigrationDevices,
+                                         @Param("migrationDeviceIds") List<String> migrationDeviceIds,
+                                         Pageable pageable);
+
+    /**
+     * Same idle queueable rows as {@link #findStuckQueueable}, once the outbox count has reached the
+     * recovery cap. The sweeper marks these Failed instead of publishing another message.
+     * {@code status} and {@code publish_status} stay inlined so the partial indexes remain usable.
+     */
+    @Query(value = "SELECT * FROM offline_sync o "
+            + "WHERE o.status = '" + Constants.IN_PROGRESS + "' AND o.is_deleted = false "
+            + "AND o.type IN (:types) "
+            + "AND (o.updated_at IS NULL OR o.updated_at < :cutoff) "
+            + "AND (o.processing_started_at IS NULL OR o.processing_started_at < :cutoff) "
+            + "AND (SELECT COUNT(*) FROM offline_sync_outbox x WHERE x.offline_sync_id = o.id) >= :maxRecoveries "
+            + "AND ((:hasMigrationDevices AND o.device_id IS NOT NULL "
+            + "AND LOWER(TRIM(o.device_id)) IN (:migrationDeviceIds)) = :migrationLane) "
+            + "AND NOT EXISTS (SELECT 1 FROM offline_sync_outbox x "
+            + "WHERE x.offline_sync_id = o.id AND x.publish_status = '" + Constants.OUTBOX_PENDING + "') "
+            + "ORDER BY o.id", nativeQuery = true)
+    List<OfflineSync> findExhaustedQueueable(@Param("types") List<String> types, @Param("cutoff") Date cutoff,
+                                             @Param("maxRecoveries") int maxRecoveries,
+                                             @Param("migrationLane") boolean migrationLane,
+                                             @Param("hasMigrationDevices") boolean hasMigrationDevices,
+                                             @Param("migrationDeviceIds") List<String> migrationDeviceIds,
+                                             Pageable pageable);
+
+    /**
+     * Moves an InProgress row to Failed. A row that has already left InProgress, including Success, is
+     * left unchanged. {@code error} is the message to store; the caller keeps a useful existing message
+     * when the new one is blank.
+     *
+     * @return 1 when this call recorded the failure, 0 when the row was no longer InProgress
+     */
+    @Modifying(clearAutomatically = true, flushAutomatically = true)
+    @Transactional
+    @Query("update OfflineSync o set o.status = :failed, o.errorMessage = :error, "
+            + "o.updatedAt = CURRENT_TIMESTAMP "
+            + "where o.id = :id and o.status = :inProgress and o.isDeleted = false")
+    int failIfInProgress(@Param("id") Long id, @Param("inProgress") String inProgress,
+                         @Param("failed") String failed, @Param("error") String error);
+
+    /**
+     * InProgress rows the consumer never reads (ledgers and unknown types). Logged, not republished.
+     * {@code status} is inlined so {@code idx_offline_sync_stuck_in_progress} stays usable for a generic plan.
+     */
+    @Query(value = "SELECT o.id FROM offline_sync o "
+            + "WHERE o.status = '" + Constants.IN_PROGRESS + "' AND o.is_deleted = false AND o.fhir_id IS NULL "
+            + "AND o.type NOT IN (:types) "
+            + "AND (o.updated_at IS NULL OR o.updated_at < :cutoff) "
+            + "ORDER BY o.id", nativeQuery = true)
+    List<Number> findStuckNonQueueableIds(@Param("types") List<String> types, @Param("cutoff") Date cutoff,
+                                          Pageable pageable);
 }

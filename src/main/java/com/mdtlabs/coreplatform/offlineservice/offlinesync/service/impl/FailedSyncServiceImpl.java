@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl;
 
+import com.mdtlabs.coreplatform.offlineservice.reliability.RabbitMqReliabilityProperties;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -14,6 +15,7 @@ import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -40,6 +42,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.FailedSyncClassifier;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.FailedSyncClassifier.Category;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.FailedSyncService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxService;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
 /**
@@ -89,6 +92,10 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private final UserRepository userRepository;
     private final ProducerService producerService;
     private final ObjectMapper objectMapper;
+    private OfflineSyncOutboxService offlineSyncOutboxService;
+
+    /** UHIS-3190 flag. Off keeps the replay on the original direct publish. */
+    private RabbitMqReliabilityProperties reliability = new RabbitMqReliabilityProperties();
 
     /**
      * An InProgress row untouched for this long is treated as stuck. Retrying a row whose original message is
@@ -99,6 +106,22 @@ public class FailedSyncServiceImpl implements FailedSyncService {
 
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
+
+    /** Absent from the context while the UHIS-3190 feature is off. */
+    @Autowired(required = false)
+    public void setOfflineSyncOutboxService(OfflineSyncOutboxService offlineSyncOutboxService) {
+        this.offlineSyncOutboxService = offlineSyncOutboxService;
+    }
+
+    @Autowired
+    public void setReliability(RabbitMqReliabilityProperties reliability) {
+        this.reliability = reliability;
+    }
+
+    /** The outbox when the feature is on, otherwise null so the caller publishes directly. */
+    private OfflineSyncOutboxService outbox() {
+        return reliability.isEnabled() ? offlineSyncOutboxService : null;
+    }
 
     public FailedSyncServiceImpl(OfflineSyncRepository offlineSyncRepository, UserRepository userRepository,
                                  ProducerService producerService, ObjectMapper objectMapper) {
@@ -291,8 +314,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                             "Could not assign a txnId, row left " + row.getStatus());
                 }
             }
-            return publish(id, toSend, row.getStatus(),
-                    producerService.isMigrationDevice(row.getDeviceId()));
+            return publish(id, toSend, row.getStatus(), row.getTxnId(), row.getDeviceId());
         } catch (Exception e) {
             offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "replay failed for ", String.valueOf(id), ": ",
@@ -303,16 +325,26 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     /**
-     * @param migration true when the row being replayed is data-migration traffic, so it goes back
-     *                  to the migration queue rather than the field queue (UHIS-3069). Decided from
-     *                  the row's own deviceId, not from the caller: a replay runs as whichever
-     *                  admin triggered it from the Failed Sync screen.
+     * @param deviceId the replayed row's own deviceId. It decides whether the row goes back to the
+     *                 migration queue or the field queue (UHIS-3069), for the outbox and for the direct
+     *                 publish alike. Never taken from the caller: a replay runs as whichever admin
+     *                 triggered it from the Failed Sync screen.
      */
-    private FailedSyncRetryResult publish(Long id, ConsumerData message, String originalStatus, boolean migration) {
+    private FailedSyncRetryResult publish(Long id, ConsumerData message, String originalStatus, String txnId,
+                                          String deviceId) {
         try {
             String body = objectMapper.writeValueAsString(List.of(message));
+            OfflineSyncOutboxService outboxService = outbox();
+            if (outboxService != null) {
+                Object trace = message.getHeaders().get(Constants.FIELD_TRACE_ID);
+                outboxService.enqueueExisting(Long.valueOf(String.valueOf(trace)), body,
+                        String.valueOf(trace), txnId, deviceId);
+                Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "queued ", String.valueOf(id), " by ", actor()));
+                return new FailedSyncRetryResult(id, FailedSyncRetryResult.QUEUED,
+                        "Queued as " + message.getHeaders().get(Constants.FIELD_TRACE_ID));
+            }
             producerService.sendMessage(body, Instant.now().toString(), new HashMap<>(message.getHeaders()),
-                    requestQueueURL, migration);
+                    requestQueueURL, producerService.isMigrationDevice(deviceId));
             Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "queued ", String.valueOf(id), " by ", actor()));
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.QUEUED,
                     "Queued as " + message.getHeaders().get(Constants.FIELD_TRACE_ID));

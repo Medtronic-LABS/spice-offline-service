@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.common.model;
 
 import com.mdtlabs.coreplatform.commonservice.common.FieldConstants;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.commonservice.common.TableConstants;
 import com.mdtlabs.coreplatform.commonservice.common.audit.RestrictAudit;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
@@ -70,5 +71,14 @@ public class OfflineSync extends BaseEntity {
 
     @Column(name = FieldConstants.DEVICE_ID)
     private String deviceId;
+
+    /**
+     * Lease timestamp for the consumer that is handling this row. Null means nobody holds it.
+     * A timestamp older than the processing lease can be taken by another delivery. Cleared when
+     * this consumer still owns the row and it is still InProgress, so a retry can claim it.
+     * The sweeper ignores a timestamp newer than its stuck threshold.
+     */
+    @Column(name = Constants.COLUMN_PROCESSING_STARTED_AT)
+    private Date processingStartedAt;
 
 }

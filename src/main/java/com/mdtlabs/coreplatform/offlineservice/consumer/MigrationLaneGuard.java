@@ -71,8 +71,27 @@ public class MigrationLaneGuard {
 
     private final BindingsLifecycleController bindingsLifecycleController;
 
+    /**
+     * True only once the lane has been checked and found usable (UHIS-3239).
+     *
+     * <p>{@link FieldPriorityGate} adjusts the migration container at runtime, so it has to know
+     * the difference between a lane that is merely idle and one this guard deliberately stopped.
+     * Without that, the first time the gate decided field traffic was quiet it would start the very
+     * consumer the guard had just shut down, and the misconfiguration would come back silently.
+     * Volatile because the gate's scheduler thread reads what the startup thread writes.
+     */
+    private volatile boolean laneActive;
+
     public MigrationLaneGuard(BindingsLifecycleController bindingsLifecycleController) {
         this.bindingsLifecycleController = bindingsLifecycleController;
+    }
+
+    /**
+     * @return true when the migration consumer is enabled and has an exchange of its own, so it is
+     *         safe for the gate to start and stop it
+     */
+    public boolean isLaneActive() {
+        return laneActive;
     }
 
     /**
@@ -97,6 +116,7 @@ public class MigrationLaneGuard {
                             + " restart to enable the lane."));
             return;
         }
+        laneActive = true;
         Logger.logInfo(StringUtil.concatString("[UHIS-3069] Migration consumer started on ",
                 queueName(migrationExchange, migrationGroup), ", separate from the field queue ",
                 queueName(fieldExchange, fieldGroup), "."));

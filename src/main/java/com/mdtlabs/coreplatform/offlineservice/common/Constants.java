@@ -27,6 +27,8 @@ public class Constants {
     public static final String LANE_MIGRATION = "migration";
     /** Bind value for the sweeper's lane IN-list when no migration device is configured; the query ignores it. */
     public static final String NO_MIGRATION_DEVICE_PLACEHOLDER = "-";
+    /** Field-priority gate mode that stops the migration container outright (UHIS-3239). */
+    public static final String FIELD_PRIORITY_STRICT = "STRICT";
     public static final String COMMA = ",";
     public static final String SUCCESS = "Success";
     public static final long THREE = 3;

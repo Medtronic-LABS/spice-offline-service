@@ -331,6 +331,38 @@ app:
     metrics:
       refresh-ms: ${OFFLINE_OUTBOX_METRICS_REFRESH_MS:15000}
       stuck-minutes: ${OFFLINE_OUTBOX_METRICS_STUCK_MINUTES:15}
+  # Field-priority gate (UHIS-3239). UHIS-3069 gave migration its own queue so field uploads never
+  # wait in line behind it; the two still share one database. While field work is waiting this
+  # throttles the migration consumer back to the floor, and restores it when the field queue is
+  # quiet - replacing the manual "run migrations overnight" stopgap. Disabled, or with the
+  # migration lane unconfigured, behaviour is exactly UHIS-3069's.
+  field-priority:
+    enabled: ${FIELD_PRIORITY_ENABLED:true}
+    # THROTTLE drops migration to migration-floor; STRICT stops the container outright. THROTTLE is
+    # the default deliberately: migration always keeps at least one thread, so a long field-busy
+    # period cannot leave migration rows sitting untouched long enough for the UHIS-3190 sweeper to
+    # treat them as stuck and re-queue them.
+    mode: ${FIELD_PRIORITY_MODE:THROTTLE}
+    # Migration threads per pod while throttled. 0 is only valid in STRICT.
+    migration-floor: ${FIELD_PRIORITY_MIGRATION_FLOOR:1}
+    # Field backlog that starts throttling, and the lower one that ends it. Two values, not one, so
+    # a queue hovering around the threshold cannot flip the gate on every message.
+    high-watermark: ${FIELD_PRIORITY_HIGH_WATERMARK:20}
+    low-watermark: ${FIELD_PRIORITY_LOW_WATERMARK:5}
+    # Local field-thread usage that also starts throttling. Needed because the binder's prefetch is
+    # 1: every field thread can be busy on a slow record while the queue depth reads 0.
+    busy-percent: ${FIELD_PRIORITY_BUSY_PERCENT:100}
+    poll-ms: ${FIELD_PRIORITY_POLL_MS:5000}
+    min-state-seconds: ${FIELD_PRIORITY_MIN_STATE_SECONDS:30}
+    # Starvation guard, STRICT only: after this long with migration stopped, one thread is allowed
+    # back so a steady trickle of field work cannot stall a migration window indefinitely.
+    # NOTE: keep this below the sweeper's migration window (OFFLINE_SWEEPER_MIGRATION_STUCK_MINUTES,
+    # default 60) - a throttled migration backlog whose rows age past that window gets re-queued by
+    # the sweeper, inflating the very queue the gate is trying to quieten. The field window
+    # (OFFLINE_SWEEPER_STUCK_MINUTES, default 10) is not the one that applies here: UHIS-3190 sweeps
+    # the two lanes in separate passes, and a row's deviceId decides which window it is judged by.
+    # Tune this and the migration window together.
+    max-pause-minutes: ${FIELD_PRIORITY_MAX_PAUSE_MINUTES:15}
   pre-sync:
     # When false (default), first sync always uses live API assembly (never reads/writes the bucket).
     # Flip to true once object storage is validated. Pair with PRE_SYNC_SCHEDULING_ENABLED for the nightly job.

@@ -34,11 +34,15 @@ class ReliabilityFlagCoverageTest {
 
     /**
      * Beans with a scheduled or event-driven method that are NOT part of UHIS-3190 and must keep running
-     * with the flag off: the nightly pre-sync job, the UHIS-3069 migration-lane guard, the flag's own startup
-     * logger, and the message handler shared by both consumers.
+     * with the flag off: the nightly pre-sync job, the UHIS-3069 migration-lane guard, the UHIS-3239
+     * field-priority gate, the flag's own startup logger, and the message handler shared by both consumers.
+     *
+     * <p>The gate belongs here for the same reason as the lane guard: it sizes the migration consumer
+     * against field demand, which is a property of the queues and not of how a row reaches them. Gating it
+     * on the outbox flag would turn the reliability switch into a throughput switch as well.
      */
     private static final Set<String> INDEPENDENT_OF_UHIS_3190 = Set.of("PreSyncScheduler", "MigrationLaneGuard",
-            "RabbitMqReliabilityStartupLogger", "OfflineSyncMessageHandler");
+            "FieldPriorityGate", "RabbitMqReliabilityStartupLogger", "OfflineSyncMessageHandler");
 
     private static List<Class<?>> scanComponents() throws ClassNotFoundException {
         ClassPathScanningCandidateComponentProvider scanner = new ClassPathScanningCandidateComponentProvider(false);

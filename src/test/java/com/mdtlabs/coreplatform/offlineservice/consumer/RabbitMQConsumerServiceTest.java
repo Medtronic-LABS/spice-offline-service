@@ -19,7 +19,9 @@ import java.util.Properties;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -44,6 +46,47 @@ class RabbitMQConsumerServiceTest {
         rabbitMQConsumerService.accept(message);
 
         verify(messageHandler).handle(message, Constants.LANE_FIELD);
+    }
+
+    /**
+     * The gate reads this counter to tell whether field work is waiting (UHIS-3239). It has to be
+     * back at zero once the message is done, or the gate would stay throttled for good.
+     */
+    @Test
+    void inFlightCountIsReleasedAfterEachMessage() {
+        Message<String> message = MessageBuilder.withPayload("payload").build();
+        assertEquals(0, rabbitMQConsumerService.getInFlight());
+
+        rabbitMQConsumerService.accept(message);
+
+        assertEquals(0, rabbitMQConsumerService.getInFlight());
+    }
+
+    /**
+     * The handler swallows its own exceptions today, but the counter must survive one escaping -
+     * a leaked count would throttle migration permanently.
+     */
+    @Test
+    void inFlightCountIsReleasedWhenTheHandlerThrows() {
+        Message<String> message = MessageBuilder.withPayload("payload").build();
+        doThrow(new RuntimeException("boom")).when(messageHandler).handle(message, Constants.LANE_FIELD);
+
+        assertThrows(RuntimeException.class, () -> rabbitMQConsumerService.accept(message));
+
+        assertEquals(0, rabbitMQConsumerService.getInFlight());
+    }
+
+    /**
+     * The migration consumer shares the handler but keeps its own bean, so migration work is never
+     * counted as field load - otherwise it would throttle itself for being busy.
+     */
+    @Test
+    void migrationWorkIsNotCountedAsFieldLoad() {
+        RabbitMQMigrationConsumerService migrationConsumer = new RabbitMQMigrationConsumerService(messageHandler);
+
+        migrationConsumer.accept(MessageBuilder.withPayload("payload").build());
+
+        assertEquals(0, rabbitMQConsumerService.getInFlight());
     }
 
     /**

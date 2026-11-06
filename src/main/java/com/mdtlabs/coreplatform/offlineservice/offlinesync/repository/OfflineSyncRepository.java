@@ -136,7 +136,8 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + "AND (CAST(:type AS text) IS NULL OR type = :type) "
             + "AND (CAST(:assessmentType AS text) IS NULL OR type != 'Assessment' OR request_data ->> 'assessmentType' = :assessmentType) "
             + "AND (COALESCE(:spiceUserIds) IS NULL OR CAST(COALESCE(request_data -> 'provenance' ->> 'spiceUserId', "
-            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId') AS int) IN (:spiceUserIds))";
+            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId') AS int) IN (:spiceUserIds)) "
+            + "AND (CAST(:deviceId AS text) IS NULL OR device_id = :deviceId)";
 
     public static final String GET_HH_DATA_BY_REFERENCE_IDS = "WITH input_refs AS ("
             + " SELECT trim(ref_id) AS ref_id, ord"
@@ -321,13 +322,15 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
      * @param type           type to filter by (optional)
      * @param assessmentType assessment type to filter by, only applies when type is 'Assessment' (optional)
      * @param spiceUserIds   list of spice user IDs to filter by (optional)
+     * @param deviceId       device ID to filter by (optional)
      * @return count of matching records
      */
     @Query(value = GET_IN_PROGRESS_COUNT_FILTERED, nativeQuery = true)
     Long getInProgressCountFiltered(@Param("status") String status,
                                     @Param("type") String type,
                                     @Param("assessmentType") String assessmentType,
-                                    @Param("spiceUserIds") List<Integer> spiceUserIds);
+                                    @Param("spiceUserIds") List<Integer> spiceUserIds,
+                                    @Param("deviceId") String deviceId);
 
     /**
      * Failed rows, plus InProgress rows untouched since {@code stuckBefore}, that never produced a FHIR

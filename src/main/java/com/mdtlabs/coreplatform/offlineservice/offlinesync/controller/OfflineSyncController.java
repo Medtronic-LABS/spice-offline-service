@@ -360,6 +360,7 @@ public class OfflineSyncController {
      * @param type           type to filter by (optional)
      * @param assessmentType assessment type to filter by, only applies when type is 'Assessment' (optional)
      * @param status         status to filter by (optional)
+     * @param deviceId       device ID to filter by (optional)
      * @return count of matching records
      */
     @GetMapping("/count")
@@ -367,8 +368,9 @@ public class OfflineSyncController {
             @RequestParam(required = false) List<Integer> spiceUserIds,
             @RequestParam(required = false) String type,
             @RequestParam(required = false) String assessmentType,
-            @RequestParam(required = false) String status) {
-        return offlineSyncService.getStatusCountFiltered(status, type, assessmentType, spiceUserIds);
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String deviceId) {
+        return offlineSyncService.getStatusCountFiltered(status, type, assessmentType, spiceUserIds, deviceId);
     }
 
     /**

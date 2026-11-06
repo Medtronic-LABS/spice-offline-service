@@ -4208,8 +4208,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * {@inheritDoc}
      */
     @Override
-    public Long getStatusCountFiltered(String status, String type, String assessmentType, List<Integer> spiceUserIds) {
-        return offlineSyncRepository.getInProgressCountFiltered(status, type, assessmentType, spiceUserIds);
+    public Long getStatusCountFiltered(String status, String type, String assessmentType, List<Integer> spiceUserIds,
+                                       String deviceId) {
+        return offlineSyncRepository.getInProgressCountFiltered(status, type, assessmentType, spiceUserIds, deviceId);
     }
 
     /**

@@ -215,9 +215,11 @@ public interface OfflineSyncService {
      * @param type           type to filter by (optional)
      * @param assessmentType assessment type to filter by, only applies when type is 'Assessment' (optional)
      * @param spiceUserIds   list of spice user IDs to filter by (optional)
+     * @param deviceId       device ID to filter by (optional)
      * @return count of matching records
      */
-    Long getStatusCountFiltered(String status, String type, String assessmentType, List<Integer> spiceUserIds);
+    Long getStatusCountFiltered(String status, String type, String assessmentType, List<Integer> spiceUserIds,
+                                String deviceId);
 
     /**
      * Get aggregated summary of offline sync records grouped by spice user, type, assessment type, and status.

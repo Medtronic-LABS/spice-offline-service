@@ -4004,10 +4004,10 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     void getStatusCountFilteredDelegatesToRepository() {
         List<Integer> spiceUserIds = List.of(1, 2);
         when(offlineSyncRepository.getInProgressCountFiltered(Constants.SUCCESS, Constants.ASSESSMENT,
-                TestConstants.NAME, spiceUserIds)).thenReturn(7L);
+                TestConstants.NAME, spiceUserIds, "device-1")).thenReturn(7L);
 
         Long result = offlineSyncService.getStatusCountFiltered(Constants.SUCCESS, Constants.ASSESSMENT,
-                TestConstants.NAME, spiceUserIds);
+                TestConstants.NAME, spiceUserIds, "device-1");
 
         assertEquals(7L, result);
     }

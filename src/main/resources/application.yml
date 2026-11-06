@@ -244,6 +244,12 @@ app:
   # quietly falls back to the field queue; ProducerService logs the effective value at startup so a
   # stale or empty list is visible in the logs.
   migration-device-ids: ${MIGRATION_DEVICE_IDS:}
+  # Kill switch for the UHIS-3069 queue split (UHIS-3353). False publishes every request on the field
+  # lane whatever its deviceId - migrations still run, they just share the field queue again, as
+  # before UHIS-3069. MIGRATION_DEVICE_IDS stays as configured, so re-enabling is this flag alone.
+  # Backing out mid-run: set this false and restart, leave MIGRATION_CONSUMER_ENABLED=true until the
+  # migration queue reads 0, and only then turn the consumer off - otherwise those messages strand.
+  migration-routing-enabled: ${MIGRATION_ROUTING_ENABLED:true}
   mq-trace-enabled: ${MQ_TRACE_ENABLED:false}   # [MQ-TRACE] producer/consumer round-trip logs; off by default, set MQ_TRACE_ENABLED=true in test env
   auth-token-time-limit-in-minutes: ${AUTH_TOKEN_TIME_LIMIT_IN_MINUTES:240}
   feignCircuitBreaker:

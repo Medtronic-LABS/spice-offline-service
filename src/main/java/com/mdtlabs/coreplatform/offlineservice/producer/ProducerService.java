@@ -68,6 +68,28 @@ public class ProducerService {
     public String migrationDeviceIds;
 
     /**
+     * Kill switch for the UHIS-3069 queue split (UHIS-3353).
+     *
+     * <p>Set to false, every sync request is published on the field lane regardless of its deviceId,
+     * which is the pre-UHIS-3069 behaviour: migrations keep running, they just share the field queue
+     * again. It exists so the split can be backed out in production from configuration alone.
+     *
+     * <p>{@link #migrationDeviceIds} is deliberately left untouched when this is off - the runner
+     * still sends its deviceId and that value is mandatory data for a migration run, so clearing it
+     * is not a usable way to disable routing. Re-enabling is this one flag.
+     *
+     * <p>Read at startup, so a flip needs a ConfigMap change and a pod restart. Draining order on the
+     * way out is on UHIS-3353: stop routing first, let the migration queue empty, and only then turn
+     * {@code MIGRATION_CONSUMER_ENABLED} off, or the remaining messages are stranded.
+     *
+     * <p>Initialised to true so an instance built outside Spring - every unit test here - behaves the
+     * same as a deployed pod. A bare {@code boolean} field would default to false and quietly turn
+     * migration routing off in any test that did not know to set it.
+     */
+    @Value("${app.migration-routing-enabled:true}")
+    public boolean migrationRoutingEnabled = true;
+
+    /**
      * {@link #migrationDeviceIds} parsed once at startup by {@link #initMigrationRouting()}. Every
      * published record consults it, so it is not re-parsed per call.
      */
@@ -104,19 +126,40 @@ public class ProducerService {
     @PostConstruct
     void initMigrationRouting() {
         migrationDeviceIdSet = parseMigrationDeviceIds();
-        Logger.logInfo(migrationDeviceIdSet.isEmpty()
+        Logger.logInfo(describeMigrationRouting());
+    }
+
+    /**
+     * The one startup line that says which lane this pod will publish on. Every state is named, so a
+     * pod that is not routing migration traffic always says why - the flag being off and no ids being
+     * configured look identical from the queues alone.
+     */
+    String describeMigrationRouting() {
+        if (!migrationRoutingEnabled) {
+            return String.format("[UHIS-3353] Migration routing DISABLED by MIGRATION_ROUTING_ENABLED=false; "
+                            + "all sync traffic uses the field queue. Configured ids=%s retained.",
+                    migrationDeviceIdSet);
+        }
+        return migrationDeviceIdSet.isEmpty()
                 ? "[UHIS-3069] No migration device ids configured; all sync traffic uses the field queue."
                 : String.format("[UHIS-3069] Migration device ids=%s channel=%s",
-                        migrationDeviceIdSet, migrationProducerChannel));
+                        migrationDeviceIdSet, migrationProducerChannel);
     }
 
     /**
      * True when the request's deviceId identifies the data-migration runner.
      *
+     * <p>Always false while {@link #migrationRoutingEnabled} is off, whatever the configured ids are
+     * (UHIS-3353) - that is the single point the kill switch acts on, so every call site falls back
+     * to the field lane together.
+     *
      * @param deviceId - the top-level deviceId from the sync request, may be null
      * @return true when this deviceId is configured as a migration device
      */
     public boolean isMigrationDevice(String deviceId) {
+        if (!migrationRoutingEnabled) {
+            return false;
+        }
         if (Objects.isNull(deviceId) || deviceId.isBlank()) {
             return false;
         }

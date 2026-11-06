@@ -641,4 +641,117 @@ class ProducerServiceTest {
     private static CorrelationData correlation(Message<?> message) {
         return (CorrelationData) message.getHeaders().get(AmqpHeaders.PUBLISH_CONFIRM_CORRELATION);
     }
+
+    // UHIS-3353 - kill switch for the UHIS-3069 lane routing.
+
+    @Test
+    void migrationRoutingIsEnabledUnlessTurnedOff() {
+        assertTrue(new ProducerService(streamBridge, sqsTemplate).migrationRoutingEnabled);
+    }
+
+    /**
+     * The whole point of the switch: a configured migration deviceId stops being a migration
+     * deviceId, so every call site falls back to the field lane without any of them knowing.
+     */
+    @Test
+    void isMigrationDeviceIsFalseForEveryDeviceWhenRoutingIsDisabled() {
+        ReflectionTestUtils.setField(producerService, "migrationDeviceIds", MIGRATION_DEVICE);
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
+        producerService.initMigrationRouting();
+
+        assertFalse(producerService.isMigrationDevice(MIGRATION_DEVICE));
+        assertFalse(producerService.isMigrationDevice(MIGRATION_DEVICE.toUpperCase()));
+        assertFalse(producerService.isMigrationDevice(FIELD_DEVICE));
+    }
+
+    /**
+     * UHIS-3190 resolves a row's binding through {@code bindingFor}, which is the one path the outbox
+     * and the sweeper both use. The switch has to reach it, or a disabled lane would still be
+     * addressed by every row the outbox publishes.
+     */
+    @Test
+    void bindingForFallsBackToTheFieldLaneWhenRoutingIsDisabled() {
+        configureLanes();
+        assertEquals(MIGRATION_CHANNEL, producerService.bindingFor(MIGRATION_DEVICE));
+
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
+
+        assertEquals(FIELD_CHANNEL, producerService.bindingFor(MIGRATION_DEVICE));
+        assertEquals(FIELD_CHANNEL, producerService.bindingFor(FIELD_DEVICE));
+    }
+
+    /**
+     * The configured ids survive the flag being off - the runner still sends its deviceId and that
+     * value is mandatory data for a migration run, so turning routing back on has to be this one
+     * flag and nothing else.
+     */
+    @Test
+    void disablingRoutingLeavesTheConfiguredDeviceIdsIntact() {
+        ReflectionTestUtils.setField(producerService, "migrationDeviceIds", MIGRATION_DEVICE);
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
+        producerService.initMigrationRouting();
+        assertFalse(producerService.isMigrationDevice(MIGRATION_DEVICE));
+
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", true);
+
+        assertEquals(MIGRATION_DEVICE,
+                ReflectionTestUtils.getField(producerService, "migrationDeviceIds"));
+        assertTrue(producerService.isMigrationDevice(MIGRATION_DEVICE));
+    }
+
+    /**
+     * The sweeper asks for the configured ids to decide whether a migration pass is worth running
+     * (UHIS-3190). That list is the configuration, not the routing decision, so it stays populated
+     * with the switch off - the rows it finds are then re-published on the field lane like any other.
+     */
+    @Test
+    void theConfiguredIdsAreStillReportedToTheSweeperWhenRoutingIsDisabled() {
+        ReflectionTestUtils.setField(producerService, "migrationDeviceIds", MIGRATION_DEVICE);
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
+        producerService.initMigrationRouting();
+
+        assertEquals(List.of(MIGRATION_DEVICE), producerService.migrationDeviceIdList());
+    }
+
+    /**
+     * A pod that is not routing migration traffic has to say why. The flag being off and no ids
+     * being configured produce identical queue behaviour, so only the log tells them apart.
+     */
+    @Test
+    void startupLineNamesTheActiveRoutingMode() {
+        ReflectionTestUtils.setField(producerService, "migrationProducerChannel", MIGRATION_CHANNEL);
+        ReflectionTestUtils.setField(producerService, "migrationDeviceIds", MIGRATION_DEVICE);
+        producerService.initMigrationRouting();
+        String enabled = producerService.describeMigrationRouting();
+        assertTrue(enabled.contains(MIGRATION_DEVICE), enabled);
+        assertTrue(enabled.contains(MIGRATION_CHANNEL), enabled);
+
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
+        String disabled = producerService.describeMigrationRouting();
+        assertTrue(disabled.contains("MIGRATION_ROUTING_ENABLED=false"), disabled);
+        // The retained ids are part of the line, so the log also shows what re-enabling would restore.
+        assertTrue(disabled.contains(MIGRATION_DEVICE), disabled);
+
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", true);
+        ReflectionTestUtils.setField(producerService, "migrationDeviceIds", "");
+        producerService.initMigrationRouting();
+        assertTrue(producerService.describeMigrationRouting().contains("No migration device ids configured"));
+    }
+
+    /**
+     * End of the switch's reach: it decides the lane, it does not stop anything being published.
+     * A caller that has already resolved the lane still publishes on it.
+     */
+    @Test
+    void disablingRoutingDoesNotStopPublishing() throws JsonProcessingException {
+        configureLanes();
+        ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
+
+        producerService.sendMessage(TestDataProvider.serializeData(new HashMap<>()), TestConstants.GROUP_ID,
+                new HashMap<>(), TestConstants.QUEUE_URL,
+                producerService.isMigrationDevice(MIGRATION_DEVICE));
+
+        verify(streamBridge).send(eq(FIELD_CHANNEL), any(Message.class));
+        verify(streamBridge, never()).send(eq(MIGRATION_CHANNEL), any(Message.class));
+    }
 }

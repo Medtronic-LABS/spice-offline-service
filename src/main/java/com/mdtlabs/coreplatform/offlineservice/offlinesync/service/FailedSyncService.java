@@ -26,7 +26,7 @@ public interface FailedSyncService {
      *
      * @param sinceDays look-back window in days (default 7, max 90)
      * @param type      Household, Assessment or HouseholdMember, null for all three
-     * @param category  TRANSIENT, BLANK, DETERMINISTIC, UNKNOWN or STUCK, null for all
+     * @param category  TRANSIENT, BLANK, DETERMINISTIC, DUPLICATE, UNKNOWN or STUCK, null for all
      * @param skip      rows to skip (default 0). Resolved through
      *                  {@link com.mdtlabs.coreplatform.commonservice.common.util.Pagination}, as everywhere
      *                  else on the platform, so it moves in whole pages: pass a multiple of {@code limit}
@@ -56,7 +56,7 @@ public interface FailedSyncService {
      *
      * @param sinceDays look-back window in days on updated_at, i.e. when the row succeeded (default 7, max 90)
      * @param type      Household, Assessment or HouseholdMember, null for all three
-     * @param category  TRANSIENT, BLANK, DETERMINISTIC or UNKNOWN, null for all. STUCK never matches here,
+     * @param category  TRANSIENT, BLANK, DETERMINISTIC, DUPLICATE or UNKNOWN, null for all. STUCK never matches here,
      *                  because it only describes an InProgress row
      * @param skip      rows to skip (default 0), a multiple of {@code limit}
      * @param limit     rows per page (default 100, max 500)

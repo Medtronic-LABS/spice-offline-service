@@ -791,7 +791,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 Logger.logWarn(StringUtil.concatString("[DEDUP] Duplicate txnId within request requestId=",
                         tracker.requestId, Constants.LOG_TXN_ID, txnId, " record=", recordKey, " action=dropped-same-record"));
             } else {
-                String errorMessage = StringUtil.concatString("Duplicate txnId ", txnId,
+                String errorMessage = StringUtil.concatString(Constants.DUPLICATE_TXN_ID_ERROR, txnId,
                         " within request; already used by ", firstRecordKey);
                 Logger.logWarn(StringUtil.concatString("[DEDUP] Duplicate txnId within request requestId=",
                         tracker.requestId, Constants.LOG_TXN_ID, txnId, " record=", recordKey, " firstRecord=", firstRecordKey,

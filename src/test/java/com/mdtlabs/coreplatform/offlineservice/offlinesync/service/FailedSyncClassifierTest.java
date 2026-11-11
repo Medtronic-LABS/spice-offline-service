@@ -35,6 +35,20 @@ class FailedSyncClassifierTest {
     }
 
     @Test
+    void inRequestTxnIdRepeatsAreDuplicate() {
+        assertEquals(Category.DUPLICATE, FailedSyncClassifier.classify(
+                "Duplicate txnId 319b4434 within request; already used by Household referenceId=65"));
+        assertEquals(Category.DUPLICATE, FailedSyncClassifier.classify(
+                "Household rejected: Duplicate txnId 319b4434 within request; already used by Household referenceId=65"));
+    }
+
+    @Test
+    void duplicateWinsOverDeterministicAndTransient() {
+        assertEquals(Category.DUPLICATE,
+                FailedSyncClassifier.classify("Duplicate txnId HAPI-1094 Connection refused"));
+    }
+
+    @Test
     void anythingElseIsUnknown() {
         assertEquals(Category.UNKNOWN, FailedSyncClassifier.classify("something odd"));
     }

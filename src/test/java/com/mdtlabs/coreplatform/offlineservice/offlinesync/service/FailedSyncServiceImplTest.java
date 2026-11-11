@@ -326,8 +326,8 @@ class FailedSyncServiceImplTest {
     }
 
     @Test
-    void rejectedDuplicateRowWithNullColumnButBorrowedRequestDataTxnIdGetsItsOwn() {
-        OfflineSync rejected = row(70L, Constants.HOUSEHOLD_MEMBER, "Duplicate txnId borrowed within request");
+    void rowWithNullColumnButARequestDataTxnIdGetsItsOwn() {
+        OfflineSync rejected = row(70L, Constants.HOUSEHOLD_MEMBER, "Read timed out");
         rejected.setTxnId(null);
         rejected.setRequestData(Map.of(Constants.TXN_ID, "borrowed-txn", "name", "Amara"));
         OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
@@ -538,6 +538,22 @@ class FailedSyncServiceImplTest {
     }
 
     @Test
+    void duplicateIsSkippedEvenWithForceAndNeverClaimed() {
+        when(repository.findByIdAndIsDeletedFalse(8L)).thenReturn(row(8L, Constants.HOUSEHOLD,
+                "Duplicate txnId txn-1 within request; already used by Household referenceId=65"));
+        when(repository.findByIdAndIsDeletedFalse(9L)).thenReturn(row(9L, Constants.HOUSEHOLD_MEMBER,
+                "Household rejected: Duplicate txnId txn-1 within request; already used by Household referenceId=65"));
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(8L, 9L), true, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
+        assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
+        verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(Date.class), nullable(Long.class));
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
     void lostClaimIsSkippedAndNothingPublished() {
         when(repository.findByIdAndIsDeletedFalse(6L)).thenReturn(row(6L, Constants.HOUSEHOLD, null));
         when(repository.claimForRetry(eq(6L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(0);
@@ -581,9 +597,25 @@ class FailedSyncServiceImplTest {
     }
 
     @Test
+    void autoModeNeverPicksDuplicatesWhateverTheFlags() {
+        List<FailedSyncProjection> rows = List.of(
+                projection(14L, Constants.HOUSEHOLD, "Duplicate txnId t within request; already used by x"),
+                projection(15L, Constants.HOUSEHOLD_MEMBER, "Household rejected: Duplicate txnId t within request"));
+        when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
+                .thenReturn(rows);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(null, true, true, true, null, null));
+
+        assertTrue(results.isEmpty());
+        verify(repository, never()).findByIdAndIsDeletedFalse(any());
+    }
+
+    @Test
     void listMarksOnlyTransientReplayableRowsRetryable() {
         List<FailedSyncProjection> rows = List.of(projection(20L, Constants.HOUSEHOLD, "Connection refused"),
-                projection(21L, Constants.HOUSEHOLD, "HAPI-9 x"));
+                projection(21L, Constants.HOUSEHOLD, "HAPI-9 x"),
+                projection(22L, Constants.HOUSEHOLD, "Duplicate txnId t within request; already used by x"));
         when(repository.findFailedSummaries(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), any(Date.class), anyList(), any(Pageable.class)))
                 .thenReturn(rows);
 
@@ -592,6 +624,8 @@ class FailedSyncServiceImplTest {
         assertTrue(list.get(0).retryable());
         assertEquals(false, list.get(1).retryable());
         assertEquals("DETERMINISTIC", list.get(1).category());
+        assertEquals(false, list.get(2).retryable());
+        assertEquals("DUPLICATE", list.get(2).category());
     }
 
     @Test

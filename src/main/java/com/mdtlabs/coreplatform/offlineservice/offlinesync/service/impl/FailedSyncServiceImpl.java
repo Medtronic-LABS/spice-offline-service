@@ -256,7 +256,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
             case TRANSIENT -> true;
             case BLANK -> req.includeBlank();
             case DETERMINISTIC -> req.force();
-            case UNKNOWN -> false;
+            case DUPLICATE, UNKNOWN -> false;
         };
     }
 
@@ -275,6 +275,10 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                 return skipped(id, "Type " + row.getType() + " is not retryable here");
             }
             Category category = FailedSyncClassifier.classify(row.getErrorMessage());
+            // Not even force retries a duplicate: replaying it would create the record its txnId check rejected.
+            if (category == Category.DUPLICATE) {
+                return skipped(id, "Rejected as a duplicate txnId within its request; duplicates are never retried");
+            }
             if (category == Category.DETERMINISTIC && !force) {
                 return skipped(id, "Error looks deterministic, a retry will fail the same way; use force to override");
             }

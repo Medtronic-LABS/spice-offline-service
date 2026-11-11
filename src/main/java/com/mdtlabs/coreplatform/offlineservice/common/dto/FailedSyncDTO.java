@@ -24,7 +24,7 @@ import java.util.List;
  * @param createdByRoles    that user's role names
  * @param errorMessage   stored error, truncated. On a recovered row this is the last error recorded
  *                       before it succeeded - nothing clears it on success
- * @param category       TRANSIENT, BLANK, DETERMINISTIC, UNKNOWN, or STUCK for an InProgress row.
+ * @param category       TRANSIENT, BLANK, DETERMINISTIC, DUPLICATE, UNKNOWN, or STUCK for an InProgress row.
  *                       Classified from {@code errorMessage} at read time
  * @param retryable      true when a plain retry (no ids, no force) would pick it up; always false for a
  *                       row that already reached Success

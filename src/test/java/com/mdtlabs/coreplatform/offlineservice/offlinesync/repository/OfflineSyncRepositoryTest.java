@@ -45,6 +45,20 @@ class OfflineSyncRepositoryTest {
         assertFalse(OfflineSyncRepository.FAILED_SUMMARY_PREDICATE.contains("errorMessage"));
     }
 
+    @Test
+    void hhDataLookupIgnoresRequestDataIdAndRequiresFhirId() {
+        String sql = OfflineSyncRepository.GET_HH_DATA_BY_REFERENCE_IDS;
+        // UHIS-3190 stores the generated FHIR id in request_data.id, so that field must not gate the lookup.
+        assertFalse(sql.contains("request_data -> 'id'"));
+        assertFalse(sql.contains("CAST('null' AS jsonb)"));
+        // Member, household-input and household-member lookups each return fhir_id, so a newer row without
+        // one must not be picked over an older row that has it.
+        for (String alias : List.of("m", "h", "hh")) {
+            assertTrue(sql.contains(" AND " + alias + ".fhir_id IS NOT NULL"), alias);
+        }
+        assertTrue(sql.contains("is_deleted = false"));
+    }
+
     private static String query(String name, Class<?>... parameters) throws Exception {
         Method method = OfflineSyncRepository.class.getMethod(name, parameters);
         return method.getAnnotation(Query.class).value();

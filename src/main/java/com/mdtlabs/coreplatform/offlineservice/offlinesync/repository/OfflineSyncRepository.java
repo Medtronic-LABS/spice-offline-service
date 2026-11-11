@@ -130,13 +130,23 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
     public static final String GET_IN_PROGRESS_COUNT = "select count(*) from public.offline_sync "
             + "where status = :status and is_deleted = false";
 
+    /**
+     * Count behind {@code GET /offline-sync/count}. The user of a row is read from the first of: its own
+     * provenance (Household, HouseholdMember, FollowUps), encounter provenance (Assessment), then, for the
+     * batched map rows that carry no provenance of their own, the first element of {@code householdMembers}
+     * (HouseholdMemberMap), {@code assessments} or {@code followUps} (MemberAssessmentFollowUpMap).
+     * Those arrays are set to null once a map row is processed, so only unprocessed map rows are attributable.
+     */
     public static final String GET_IN_PROGRESS_COUNT_FILTERED = "SELECT count(*) FROM public.offline_sync "
             + "WHERE is_deleted = false "
             + "AND (CAST(:status AS text) IS NULL OR status = :status) "
             + "AND (CAST(:type AS text) IS NULL OR type = :type) "
             + "AND (CAST(:assessmentType AS text) IS NULL OR type != 'Assessment' OR request_data ->> 'assessmentType' = :assessmentType) "
             + "AND (COALESCE(:spiceUserIds) IS NULL OR CAST(COALESCE(request_data -> 'provenance' ->> 'spiceUserId', "
-            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId') AS int) IN (:spiceUserIds)) "
+            + "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId', "
+            + "request_data -> 'householdMembers' -> 0 -> 'provenance' ->> 'spiceUserId', "
+            + "request_data -> 'assessments' -> 0 -> 'encounter' -> 'provenance' ->> 'spiceUserId', "
+            + "request_data -> 'followUps' -> 0 -> 'provenance' ->> 'spiceUserId') AS int) IN (:spiceUserIds)) "
             + "AND (CAST(:deviceId AS text) IS NULL OR device_id = :deviceId)";
 
     public static final String GET_HH_DATA_BY_REFERENCE_IDS = "WITH input_refs AS ("

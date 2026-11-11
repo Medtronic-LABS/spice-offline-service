@@ -59,6 +59,27 @@ class OfflineSyncRepositoryTest {
         assertTrue(sql.contains("is_deleted = false"));
     }
 
+    @Test
+    void countFilteredResolvesUserFromMapRowsAfterExistingPaths() {
+        String sql = OfflineSyncRepository.GET_IN_PROGRESS_COUNT_FILTERED;
+        String top = "request_data -> 'provenance' ->> 'spiceUserId'";
+        String encounter = "request_data -> 'encounter' -> 'provenance' ->> 'spiceUserId'";
+        String members = "request_data -> 'householdMembers' -> 0 -> 'provenance' ->> 'spiceUserId'";
+        String assessments = "request_data -> 'assessments' -> 0 -> 'encounter' -> 'provenance' ->> 'spiceUserId'";
+        String followUps = "request_data -> 'followUps' -> 0 -> 'provenance' ->> 'spiceUserId'";
+        // COALESCE precedence: the two original paths first, then the map-row fallbacks.
+        assertTrue(sql.indexOf(top) < sql.indexOf(encounter));
+        assertTrue(sql.indexOf(encounter) < sql.indexOf(members));
+        assertTrue(sql.indexOf(members) < sql.indexOf(assessments));
+        assertTrue(sql.indexOf(assessments) < sql.indexOf(followUps));
+        // Every other filter is still present.
+        for (String predicate : List.of("is_deleted = false", "status = :status", "type = :type",
+                "request_data ->> 'assessmentType' = :assessmentType", "COALESCE(:spiceUserIds) IS NULL",
+                "IN (:spiceUserIds)", "device_id = :deviceId")) {
+            assertTrue(sql.contains(predicate), predicate);
+        }
+    }
+
     private static String query(String name, Class<?>... parameters) throws Exception {
         Method method = OfflineSyncRepository.class.getMethod(name, parameters);
         return method.getAnnotation(Query.class).value();

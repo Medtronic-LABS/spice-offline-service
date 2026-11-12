@@ -19,7 +19,7 @@ import net.javacrumbs.shedlock.spring.annotation.EnableSchedulerLock;
  */
 @EnableFeignClients
 @EnableScheduling
-@EnableSchedulerLock(defaultLockAtMostFor = "${app.shedlock.outbound.stop}")
+@EnableSchedulerLock(defaultLockAtMostFor = "${app.shedlock.default-at-most}")
 @SpringBootApplication
 @ComponentScan(Constants.PACKAGE_CORE_PLATFORM)
 public class OfflineServiceMain {

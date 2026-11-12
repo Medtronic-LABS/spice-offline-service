@@ -77,15 +77,24 @@ public class PreSyncScheduler {
     @Value("${app.pre-sync.inter-user-delay-ms:0}")
     private long interUserDelayMs;
 
+    /** Shown in the "started" log, so the lock times in force are one log query away after a deploy. */
+    @Value("${app.shedlock.presync.at-least}")
+    private String lockAtLeastFor;
+
+    @Value("${app.shedlock.presync.at-most}")
+    private String lockAtMostFor;
+
     public PreSyncScheduler(OfflineSyncService offlineSyncService, UserRepository userRepository) {
         this.offlineSyncService = offlineSyncService;
         this.userRepository = userRepository;
     }
 
-    @Scheduled(cron = "${scheduler.cron.pre-sync}")
+    @Scheduled(cron = "${scheduler.cron.pre-sync}", zone = "UTC")
     @SchedulerLock(name = "TaskScheduler_preSync",
-            lockAtLeastFor = "${app.shedlock.outbound.start}", lockAtMostFor = "${app.shedlock.outbound.stop}")
+            lockAtLeastFor = "${app.shedlock.presync.at-least}", lockAtMostFor = "${app.shedlock.presync.at-most}")
     public void generatePreSyncFiles() {
+        Logger.logInfo(StringUtil.concatString("Pre-sync generation run started (lockAtLeastFor=", lockAtLeastFor,
+                ", lockAtMostFor=", lockAtMostFor, ")"));
         long startedAt = System.currentTimeMillis();
         Map<PreSyncOutcome, Integer> tally = new EnumMap<>(PreSyncOutcome.class);
         Arrays.stream(PreSyncOutcome.values()).forEach(outcome -> tally.put(outcome, 0));

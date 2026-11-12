@@ -219,6 +219,14 @@ app:
     outbound:
       start: ${SHEDLOCK_OUTBOUND_START}
       stop: ${SHEDLOCK_OUTBOUND_STOP}
+    # The nightly pre-sync has its own lock times. It must not share the outbound ones: with a 24h minimum on a
+    # 24h cron, the lock expires at the instant the next run fires, and whether that run starts or is skipped
+    # comes down to milliseconds (UHIS-3086). at-most must be longer than the longest pre-sync run.
+    presync:
+      at-least: ${PRE_SYNC_LOCK_AT_LEAST_FOR:PT5M}
+      at-most: ${PRE_SYNC_LOCK_AT_MOST_FOR:PT6H}
+    # Safety net for any @SchedulerLock that does not set its own at-most time.
+    default-at-most: ${SHEDLOCK_DEFAULT_AT_MOST_FOR:PT6H}
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
   cql-service: ${CQL_SERVICE}

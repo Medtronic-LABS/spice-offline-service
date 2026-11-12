@@ -1,0 +1,151 @@
+package com.mdtlabs.coreplatform.offlineservice.offlinesync.archive;
+
+import java.sql.Array;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.hibernate.Session;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Repository;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+
+/**
+ * Runs the archive SQL. Each call is its own transaction, so a move commits batch by batch.
+ */
+@Repository
+@ConditionalOnProperty(name = "app.archive.enabled", havingValue = "true")
+public class JdbcArchiveStore implements ArchiveStore {
+
+    private static final String COLUMNS_SQL = "SELECT column_name FROM information_schema.columns "
+            + "WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position";
+
+    private static final String ENSURE_PARTITION_SQL =
+            "SELECT public.ensure_offline_archive_partition(CAST(? AS regclass), ?)";
+
+    private final TransactionTemplate transactions;
+
+    @PersistenceContext
+    private EntityManager entityManager;
+
+    public JdbcArchiveStore(PlatformTransactionManager transactionManager) {
+        this.transactions = new TransactionTemplate(transactionManager);
+    }
+
+    @Override
+    public List<String> columnsMissingInArchive(ArchiveTarget target) {
+        return inTransaction(connection -> {
+            List<String> missing = new ArrayList<>(columns(connection, target.table()));
+            missing.removeAll(columns(connection, target.archiveTable()));
+            return missing;
+        });
+    }
+
+    @Override
+    public List<Candidate> findCandidates(ArchiveTarget target, long afterId, Cutoffs cutoffs, int limit) {
+        return inTransaction(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(target.selectCandidatesSql())) {
+                statement.setLong(1, afterId);
+                int next = bindCutoffs(statement, 2, target, cutoffs);
+                statement.setInt(next, limit);
+                List<Candidate> candidates = new ArrayList<>();
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        candidates.add(new Candidate(rows.getLong(1), rows.getTimestamp(2).toInstant()));
+                    }
+                }
+                return candidates;
+            }
+        });
+    }
+
+    @Override
+    public void ensurePartition(ArchiveTarget target, java.time.Instant createdAt) {
+        inTransaction(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(ENSURE_PARTITION_SQL)) {
+                statement.setString(1, "public." + target.archiveTable());
+                statement.setTimestamp(2, Timestamp.from(createdAt));
+                statement.execute();
+                return null;
+            }
+        });
+    }
+
+    @Override
+    public int move(ArchiveTarget target, List<Long> ids, Cutoffs cutoffs) {
+        return inTransaction(connection -> {
+            List<String> columns = new ArrayList<>(columns(connection, target.table()));
+            try (PreparedStatement statement = connection.prepareStatement(target.moveSql(columns))) {
+                Array idArray = connection.createArrayOf("bigint", ids.toArray());
+                statement.setArray(1, idArray);
+                bindCutoffs(statement, 2, target, cutoffs);
+                return statement.executeUpdate();
+            }
+        });
+    }
+
+    @Override
+    public Map<String, Long> countEligible(ArchiveTarget target, Cutoffs cutoffs) {
+        return inTransaction(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(target.countEligibleSql())) {
+                bindCutoffs(statement, 1, target, cutoffs);
+                Map<String, Long> counts = new LinkedHashMap<>();
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        counts.put(rows.getString(1), rows.getLong(2));
+                    }
+                }
+                return counts;
+            }
+        });
+    }
+
+    private int bindCutoffs(PreparedStatement statement, int start, ArchiveTarget target, Cutoffs cutoffs)
+            throws SQLException {
+        int index = start;
+        for (ArchiveTarget.Cutoff cutoff : target.cutoffOrder()) {
+            statement.setTimestamp(index++, Timestamp.from(cutoffs.of(cutoff)));
+        }
+        return index;
+    }
+
+    private Set<String> columns(Connection connection, String table) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(COLUMNS_SQL)) {
+            statement.setString(1, table);
+            Set<String> names = new LinkedHashSet<>();
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    names.add(rows.getString(1));
+                }
+            }
+            return names;
+        }
+    }
+
+    private <T> T inTransaction(SqlWork<T> work) {
+        return transactions.execute(status -> entityManager.unwrap(Session.class).doReturningWork(connection -> {
+            try {
+                return work.apply(connection);
+            } catch (SQLException exception) {
+                throw new IllegalStateException("Archive statement failed: " + exception.getMessage(), exception);
+            }
+        }));
+    }
+
+    @FunctionalInterface
+    private interface SqlWork<T> {
+        T apply(Connection connection) throws SQLException;
+    }
+}

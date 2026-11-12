@@ -69,7 +69,7 @@ class ArchiveSettingsTest {
     @Test
     void retentionAndBatchDefaultsMatchTheTicket() {
         assertEquals("30", resolve("app.archive.success-days"));
-        assertEquals("60", resolve("app.archive.failed-days"));
+        assertEquals("90", resolve("app.archive.non-success-days"));
         assertEquals("5000", resolve("app.archive.batch-size"));
         assertEquals("100", resolve("app.archive.max-batches"));
         assertEquals("200", resolve("app.archive.pause-ms"));

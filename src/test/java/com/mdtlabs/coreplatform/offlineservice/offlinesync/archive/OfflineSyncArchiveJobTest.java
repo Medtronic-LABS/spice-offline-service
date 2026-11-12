@@ -83,7 +83,7 @@ class OfflineSyncArchiveJobTest {
     }
 
     private Cutoffs cutoffs() {
-        return new Cutoffs(NOW.minus(Duration.ofDays(30)), NOW.minus(Duration.ofDays(60)));
+        return new Cutoffs(NOW.minus(Duration.ofDays(30)), NOW.minus(Duration.ofDays(90)));
     }
 
     @Test

@@ -15,41 +15,44 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 public enum ArchiveTarget {
 
     /**
-     * Success rows not updated for the success window, Failed rows not updated for the failed window. A row
-     * only moves when every other live row of its request is also old enough to move, so a failed row that is
-     * waiting for a retry never loses its parent map row. Rows with a pending outbox message, soft-deleted rows
-     * and rows without a created_at (it is the partition key) are left alone.
+     * Success rows not updated for the success window, and rows in any other status (Failed, InProgress,
+     * Pending) not updated for the non-success window, which matches the Failed Sync screen's longest look-back.
+     * A row only moves when every other live row of its request is also old enough to move, so a failed row that
+     * is waiting for a retry never loses its parent map row. Rows with a pending outbox message, soft-deleted
+     * rows and rows without a created_at (it is the partition key) are left alone. IS DISTINCT FROM puts a NULL
+     * status in the non-success window instead of never moving it.
      */
     OFFLINE_SYNC("offline_sync", "offline_sync_archive", """
             o.is_deleted = false
               AND o.created_at IS NOT NULL
-              AND ((o.status = '%1$s' AND o.updated_at < ?) OR (o.status = '%2$s' AND o.updated_at < ?))
+              AND ((o.status = '%1$s' AND o.updated_at < ?) OR (o.status IS DISTINCT FROM '%1$s' AND o.updated_at < ?))
               AND NOT EXISTS (SELECT 1 FROM offline_sync_outbox b
-                              WHERE b.offline_sync_id = o.id AND b.publish_status = '%3$s')
+                              WHERE b.offline_sync_id = o.id AND b.publish_status = '%2$s')
               AND NOT EXISTS (SELECT 1 FROM offline_sync s
                               WHERE s.request_id = o.request_id AND s.id <> o.id AND s.is_deleted = false
                                 AND NOT ((s.status = '%1$s' AND s.updated_at < ?)
-                                      OR (s.status = '%2$s' AND s.updated_at < ?)))
-            """.formatted(Constants.SUCCESS, Constants.FAILED, Constants.OUTBOX_PENDING),
-            List.of(Cutoff.SUCCESS, Cutoff.FAILED, Cutoff.SUCCESS, Cutoff.FAILED)),
+                                      OR (s.status IS DISTINCT FROM '%1$s' AND s.updated_at < ?)))
+            """.formatted(Constants.SUCCESS, Constants.OUTBOX_PENDING),
+            List.of(Cutoff.SUCCESS, Cutoff.NON_SUCCESS, Cutoff.SUCCESS, Cutoff.NON_SUCCESS)),
 
     /**
-     * Success log rows older than the success window, Failed ones older than the failed window, except the
-     * newest "create" row of each user, which {@code fetchUserOfflineSyncDetails} reads to show the user's last
-     * sync, however old it is. The test is written with IS DISTINCT FROM so a row whose method_name is NULL (every
-     * row from before that column existed) is not skipped: NOT (NULL AND ...) would be NULL, not true.
+     * Success log rows older than the success window, rows in any other status older than the non-success
+     * window, except the newest "create" row of each user, which {@code fetchUserOfflineSyncDetails} reads to
+     * show the user's last sync, however old it is. The test is written with IS DISTINCT FROM so a row whose
+     * method_name is NULL (every row from before that column existed) is not skipped: NOT (NULL AND ...) would be
+     * NULL, not true.
      */
     OFFLINE_SYNC_LOG("offline_sync_log", "offline_sync_log_archive", """
             o.created_at IS NOT NULL
-              AND ((o.status = '%1$s' AND o.created_at < ?) OR (o.status = '%2$s' AND o.created_at < ?))
-              AND (o.method_name IS DISTINCT FROM '%3$s' OR o.created_by IS NULL
+              AND ((o.status = '%1$s' AND o.created_at < ?) OR (o.status IS DISTINCT FROM '%1$s' AND o.created_at < ?))
+              AND (o.method_name IS DISTINCT FROM '%2$s' OR o.created_by IS NULL
                    OR o.id <> (SELECT max(n.id) FROM offline_sync_log n
                                WHERE n.method_name = o.method_name AND n.created_by = o.created_by))
-            """.formatted(Constants.SUCCESS, Constants.FAILED, Constants.CREATE_METHOD),
-            List.of(Cutoff.SUCCESS, Cutoff.FAILED));
+            """.formatted(Constants.SUCCESS, Constants.CREATE_METHOD),
+            List.of(Cutoff.SUCCESS, Cutoff.NON_SUCCESS));
 
     /** Which cut-off time a {@code ?} marker in the rule takes. */
-    public enum Cutoff { SUCCESS, FAILED }
+    public enum Cutoff { SUCCESS, NON_SUCCESS }
 
     private final String table;
     private final String archiveTable;

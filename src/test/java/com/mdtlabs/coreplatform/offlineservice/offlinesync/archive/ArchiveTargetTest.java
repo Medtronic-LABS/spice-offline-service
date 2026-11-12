@@ -17,13 +17,12 @@ class ArchiveTargetTest {
     }
 
     @Test
-    void offlineSyncMovesOnlySuccessAndFailedRowsAndNeverTheOthers() {
+    void offlineSyncMovesSuccessOnTheSuccessWindowAndEveryOtherStatusOnTheNonSuccessWindow() {
         String rule = ArchiveTarget.OFFLINE_SYNC.eligible();
 
         assertTrue(rule.contains("o.status = 'Success' AND o.updated_at < ?"));
-        assertTrue(rule.contains("o.status = 'Failed' AND o.updated_at < ?"));
-        assertFalse(rule.contains("InProgress"));
-        assertFalse(rule.contains("'Pending'"));
+        assertTrue(rule.contains("o.status IS DISTINCT FROM 'Success' AND o.updated_at < ?"));
+        assertFalse(rule.contains("'Failed'"));
     }
 
     @Test
@@ -52,7 +51,7 @@ class ArchiveTargetTest {
         assertTrue(rule.contains("o.created_by IS NULL"));
         assertTrue(rule.contains("o.id <> (SELECT max(n.id) FROM offline_sync_log n"));
         assertTrue(rule.contains("o.status = 'Success' AND o.created_at < ?"));
-        assertTrue(rule.contains("o.status = 'Failed' AND o.created_at < ?"));
+        assertTrue(rule.contains("o.status IS DISTINCT FROM 'Success' AND o.created_at < ?"));
     }
 
     @Test
@@ -60,8 +59,8 @@ class ArchiveTargetTest {
         for (ArchiveTarget target : ArchiveTarget.values()) {
             assertEquals(count(target.eligible(), '?'), target.cutoffOrder().size(), target.name());
         }
-        assertEquals(List.of(ArchiveTarget.Cutoff.SUCCESS, ArchiveTarget.Cutoff.FAILED, ArchiveTarget.Cutoff.SUCCESS,
-                ArchiveTarget.Cutoff.FAILED), ArchiveTarget.OFFLINE_SYNC.cutoffOrder());
+        assertEquals(List.of(ArchiveTarget.Cutoff.SUCCESS, ArchiveTarget.Cutoff.NON_SUCCESS, ArchiveTarget.Cutoff.SUCCESS,
+                ArchiveTarget.Cutoff.NON_SUCCESS), ArchiveTarget.OFFLINE_SYNC.cutoffOrder());
     }
 
     @Test

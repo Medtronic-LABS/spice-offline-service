@@ -24,7 +24,8 @@ import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 
 /**
  * Daily job (22:00 UTC, which is 03:30 IST) that moves old rows of {@code offline_sync} and {@code offline_sync_log} into the monthly
- * partitioned archive tables (UHIS-3441): Success rows after 30 days, Failed rows after 60 days.
+ * partitioned archive tables (UHIS-3441): Success rows after 30 days, rows in any other status (Failed,
+ * InProgress, Pending) after 90 days, the Failed Sync screen's longest look-back.
  * <p>
  * It is off unless {@code app.archive.enabled=true}. A run does at most {@code max-batches} batches per table, so
  * the first run over a large history is spread over several nights. Each batch is one atomic statement, the
@@ -45,8 +46,8 @@ public class OfflineSyncArchiveJob {
     @Value("${app.archive.success-days:30}")
     private int successDays = 30;
 
-    @Value("${app.archive.failed-days:60}")
-    private int failedDays = 60;
+    @Value("${app.archive.non-success-days:90}")
+    private int nonSuccessDays = 90;
 
     @Value("${app.archive.batch-size:5000}")
     private int batchSize = 5000;
@@ -75,10 +76,10 @@ public class OfflineSyncArchiveJob {
             lockAtMostFor = "${app.shedlock.archive.at-most:PT3H}")
     public void archive() {
         Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "run started dryRun=", String.valueOf(dryRun),
-                " successDays=", String.valueOf(successDays), " failedDays=", String.valueOf(failedDays),
+                " successDays=", String.valueOf(successDays), " nonSuccessDays=", String.valueOf(nonSuccessDays),
                 " batchSize=", String.valueOf(batchSize), " maxBatches=", String.valueOf(maxBatches)));
         Cutoffs cutoffs = new Cutoffs(clock.instant().minus(Duration.ofDays(successDays)),
-                clock.instant().minus(Duration.ofDays(failedDays)));
+                clock.instant().minus(Duration.ofDays(nonSuccessDays)));
         for (ArchiveTarget target : ArchiveTarget.values()) {
             try {
                 archive(target, cutoffs);

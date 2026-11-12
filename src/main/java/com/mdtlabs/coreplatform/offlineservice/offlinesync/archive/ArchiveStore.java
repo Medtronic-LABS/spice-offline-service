@@ -12,13 +12,13 @@ public interface ArchiveStore {
     /**
      * The two times that decide which rows are old enough.
      *
-     * @param successBefore a Success row last updated before this may move
-     * @param failedBefore  a Failed row last updated before this may move
+     * @param successBefore    a Success row last updated before this may move
+     * @param nonSuccessBefore a row in any other status last updated before this may move
      */
-    record Cutoffs(Instant successBefore, Instant failedBefore) {
+    record Cutoffs(Instant successBefore, Instant nonSuccessBefore) {
 
         public Instant of(ArchiveTarget.Cutoff cutoff) {
-            return cutoff == ArchiveTarget.Cutoff.SUCCESS ? successBefore : failedBefore;
+            return cutoff == ArchiveTarget.Cutoff.SUCCESS ? successBefore : nonSuccessBefore;
         }
     }
 

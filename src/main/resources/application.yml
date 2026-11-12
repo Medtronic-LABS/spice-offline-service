@@ -226,13 +226,14 @@ app:
       at-least: ${ARCHIVE_LOCK_AT_LEAST_FOR:PT5M}
       at-most: ${ARCHIVE_LOCK_AT_MOST_FOR:PT3H}
   # Moves old rows of offline_sync and offline_sync_log to the monthly partitioned *_archive tables (UHIS-3441).
-  # Off by default. Success rows move after success-days, Failed rows after failed-days. A run does at most
-  # max-batches batches per table, so the first run over a large history is spread over several nights.
-  # dry-run only logs how many rows would move.
+  # Off by default. Success rows move after success-days, rows in any other status (Failed, InProgress, Pending)
+  # after non-success-days. Keep non-success-days at least the Failed Sync screen's 90-day look-back, or old
+  # failures drop off that screen. A run does at most max-batches batches per table, so the first run over a large
+  # history is spread over several nights. dry-run only logs how many rows would move.
   archive:
     enabled: ${ARCHIVE_ENABLED:false}
     success-days: ${ARCHIVE_SUCCESS_DAYS:30}
-    failed-days: ${ARCHIVE_FAILED_DAYS:60}
+    non-success-days: ${ARCHIVE_NON_SUCCESS_DAYS:90}
     batch-size: ${ARCHIVE_BATCH_SIZE:5000}
     max-batches: ${ARCHIVE_MAX_BATCHES:100}
     pause-ms: ${ARCHIVE_PAUSE_MS:200}

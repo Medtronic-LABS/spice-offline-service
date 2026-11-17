@@ -262,6 +262,17 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
     List<String> findExistingTxnIds(@Param("txnIds") List<String> txnIds);
 
     /**
+     * Return txn_ids from the given set that any row holds, deleted or not. {@code idx_offline_sync_txn_id_unique}
+     * also covers deleted rows, so this is exactly the set an insert would collide with. Used inside the single
+     * create-request ingest transaction, where a collision rolls back the whole request instead of one row.
+     *
+     * @param txnIds candidate txn ids about to be inserted
+     * @return txn ids already held by a row
+     */
+    @Query("select offlineSync.txnId from OfflineSync offlineSync where offlineSync.txnId in :txnIds")
+    List<String> findClaimedTxnIds(@Param("txnIds") List<String> txnIds);
+
+    /**
      * Get offline sync requests based on request.
      *
      * @param requestId - Request id.

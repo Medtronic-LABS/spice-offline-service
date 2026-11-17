@@ -372,7 +372,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private ConsumerData buildMessage(OfflineSync row) throws JsonProcessingException {
         String parentType = PARENT_TYPES.get(row.getType());
         if (Objects.isNull(parentType)) {
-            return consumerData(objectMapper.writeValueAsString(row.getRequestData()), row.getId());
+            return consumerData(objectMapper.writeValueAsString(row.getRequestData()), row.getId(), false);
         }
         Long parentId = findParents(parentType, List.of(row.getRequestId())).get(row.getRequestId());
         if (Objects.isNull(parentId)) {
@@ -387,7 +387,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         envelope.put(Constants.HOUSEHOLD_MEMBER_ID, memberIdOf(row.getRequestData()));
         envelope.put(Constants.FOLLOW_UPS, null);
         envelope.put(Constants.ASSESSMENTS, List.of(row.getRequestData()));
-        return consumerData(objectMapper.writeValueAsString(envelope), parentId);
+        return consumerData(objectMapper.writeValueAsString(envelope), parentId, true);
     }
 
     /**
@@ -412,7 +412,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         Map<String, Object> envelope = new LinkedHashMap<>(Objects.isNull(parent.getRequestData())
                 ? Map.of() : parent.getRequestData());
         envelope.put(Constants.HOUSEHOLD_MEMBERS, List.of(row.getRequestData()));
-        return consumerData(objectMapper.writeValueAsString(envelope), parentId);
+        return consumerData(objectMapper.writeValueAsString(envelope), parentId, true);
     }
 
     /**
@@ -477,10 +477,18 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         return encounter instanceof Map<?, ?> map ? ((Map<String, Object>) map).get(Constants.MEMBER_ID) : null;
     }
 
-    private ConsumerData consumerData(String payload, Long traceId) {
+    /**
+     * @param childReplay true for an Assessment / HouseholdMember replayed through its parent's envelope. The
+     *                    header lets the consumer process the child even when the parent already finished; it
+     *                    would otherwise drop the message as a duplicate delivery of a Success parent (I-1).
+     */
+    private ConsumerData consumerData(String payload, Long traceId, boolean childReplay) {
         Map<String, Object> headers = new HashMap<>();
         headers.put(Constants.FIELD_TRACE_ID, String.valueOf(traceId));
         headers.put(Constants.FIELD_MESSAGE_GROUP_ID, Instant.now().toString());
+        if (childReplay) {
+            headers.put(Constants.FIELD_CHILD_REPLAY, Boolean.TRUE.toString());
+        }
         ConsumerData data = new ConsumerData();
         data.setPayload(payload);
         data.setHeaders(headers);

@@ -16,6 +16,17 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 class OfflineSyncRepositoryTest {
 
     @Test
+    void claimedTxnIdQueryIncludesDeletedRowsLikeTheUniqueIndex() throws Exception {
+        // idx_offline_sync_txn_id_unique has no is_deleted predicate; filtering deleted rows out here would let
+        // the single ingest transaction collide on every attempt instead of dropping the claimed txnId.
+        String claimed = query("findClaimedTxnIds", List.class);
+        assertTrue(claimed.contains("offlineSync.txnId in :txnIds"));
+        assertFalse(claimed.contains("isDeleted"));
+        String existing = query("findExistingTxnIds", List.class);
+        assertTrue(existing.contains("offlineSync.isDeleted = false"));
+    }
+
+    @Test
     void stuckQueryIgnoresPendingOutboxAndBoundsRecoveries() throws Exception {
         String sql = query("findStuckQueueable", List.class, Date.class, int.class, boolean.class, boolean.class, List.class,
                 Pageable.class);

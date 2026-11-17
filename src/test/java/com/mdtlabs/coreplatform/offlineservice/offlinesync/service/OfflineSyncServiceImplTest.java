@@ -70,7 +70,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
+import org.mockito.AdditionalAnswers;
 import org.mockito.ArgumentMatchers;
+import org.mockito.InOrder;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
@@ -86,6 +88,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
@@ -123,6 +127,7 @@ import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.never;
@@ -4071,6 +4076,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
             return rows;
         });
         ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        // Always injected in the application: with the outbox the ingest runs as one transaction.
+        offlineSyncService.setTransactionManager(transactionManagerStub());
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
         request.put(Constants.HOUSEHOLDS, List.of(householdPayload("hh-outbox", "txn-outbox")));
@@ -4095,6 +4102,8 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
         when(outbox.saveAllAndEnqueue(any())).thenAnswer(invocation -> invocation.getArgument(0));
         ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        // Always injected in the application: with the outbox the ingest runs as one transaction.
+        offlineSyncService.setTransactionManager(transactionManagerStub());
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
         request.put(Constants.DEVICE_ID, migrationDevice);
@@ -4571,4 +4580,437 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         verify(processingClaim).stopTracking();
     }
 
+    // ---- UHIS-3483: consumer adopts the ledger row when its insert lost the txn_id race ----
+
+    private OfflineSync builtAssessment(String txnId, String marker) {
+        OfflineSync built = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                new HashMap<>(Map.of("marker", marker)), new Date(), Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        built.setId(null);
+        built.setTxnId(txnId);
+        built.setReferenceId("ref-" + marker);
+        return built;
+    }
+
+    private OfflineSync ledgerRow(Long id, String txnId, String status) {
+        OfflineSync ledger = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                new HashMap<>(Map.of("marker", "ledger")), null, Constants.ASSESSMENT, status);
+        ledger.setId(id);
+        ledger.setTxnId(txnId);
+        ledger.setReferenceId("ledger-ref");
+        return ledger;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<OfflineSync> adoptConflictingLedgerRows(List<OfflineSync> constructed, List<OfflineSync> saved) {
+        return ReflectionTestUtils.invokeMethod(offlineSyncService, "adoptConflictingLedgerRows",
+                constructed, saved, "1.9.0", "device-9");
+    }
+
+    @Test
+    void droppedTxnIdWithInProgressLedgerRowIsAdoptedAndRefreshed() {
+        OfflineSync built = builtAssessment("txn-race", "fresh");
+        OfflineSync ledger = ledgerRow(8877856L, "txn-race", Constants.IN_PROGRESS);
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-race")).thenReturn(ledger);
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(built), List.of());
+
+        assertEquals(1, adopted.size());
+        assertSame(ledger, adopted.getFirst());
+        assertEquals("fresh", ledger.getRequestData().get("marker"));
+        assertEquals("ref-fresh", ledger.getReferenceId());
+        assertEquals("1.9.0", ledger.getAppVersion());
+        assertEquals("device-9", ledger.getDeviceId());
+        assertEquals(Constants.IN_PROGRESS, ledger.getStatus());
+    }
+
+    @Test
+    void droppedTxnIdWithSuccessfulLedgerRowIsNotProcessedAgain() {
+        OfflineSync built = builtAssessment("txn-done", "fresh");
+        OfflineSync ledger = ledgerRow(11L, "txn-done", Constants.SUCCESS);
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-done")).thenReturn(ledger);
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(built), List.of());
+
+        assertTrue(adopted.isEmpty());
+        assertEquals("ledger", ledger.getRequestData().get("marker"));
+    }
+
+    @Test
+    void insertedRowsAreNeverLookedUpOrAdopted() {
+        OfflineSync inserted = builtAssessment("txn-new", "new");
+        inserted.setId(5L);
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(inserted), List.of(inserted));
+
+        assertTrue(adopted.isEmpty());
+        verify(offlineSyncRepository, never()).findByTxnIdAndIsDeletedFalse(anyString());
+    }
+
+    @Test
+    void rowsWithoutTxnIdAreIgnored() {
+        OfflineSync legacy = builtAssessment(null, "legacy");
+        OfflineSync blank = builtAssessment("  ", "blank");
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(legacy, blank), List.of());
+
+        assertTrue(adopted.isEmpty());
+        verify(offlineSyncRepository, never()).findByTxnIdAndIsDeletedFalse(anyString());
+    }
+
+    @Test
+    void missingLedgerRowAfterDroppedInsertIsSkippedWithoutFailing() {
+        OfflineSync built = builtAssessment("txn-gone", "fresh");
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-gone")).thenReturn(null);
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(built), List.of());
+
+        assertTrue(adopted.isEmpty());
+    }
+
+    @Test
+    void sameTxnIdTwiceInOneBatchIsAdoptedOnce() {
+        OfflineSync first = builtAssessment("txn-twice", "first");
+        OfflineSync second = builtAssessment("txn-twice", "second");
+        OfflineSync ledger = ledgerRow(21L, "txn-twice", Constants.IN_PROGRESS);
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-twice")).thenReturn(ledger);
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(first, second), List.of());
+
+        assertEquals(1, adopted.size());
+        verify(offlineSyncRepository, times(1)).findByTxnIdAndIsDeletedFalse("txn-twice");
+    }
+
+    @Test
+    void failedLedgerRowIsAdoptedLikeTheFirstLookupDoes() {
+        OfflineSync built = builtAssessment("txn-failed", "fresh");
+        OfflineSync ledger = ledgerRow(31L, "txn-failed", Constants.FAILED);
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-failed")).thenReturn(ledger);
+
+        List<OfflineSync> adopted = adoptConflictingLedgerRows(List.of(built), List.of());
+
+        assertEquals(1, adopted.size());
+        assertEquals("fresh", ledger.getRequestData().get("marker"));
+    }
+
+    // ---- UHIS 1.10 / UHIS-3483: flag-ON ingest is one transaction (queued rows + outbox + txnId ledgers) ----
+
+    private PlatformTransactionManager ingestTransactionManager;
+
+    private OfflineSyncOutboxService ingestOutbox;
+
+    private final List<Long> idsAtEnqueue = new ArrayList<>();
+
+    private static PlatformTransactionManager transactionManagerStub() {
+        PlatformTransactionManager transactionManager = mock(PlatformTransactionManager.class);
+        when(transactionManager.getTransaction(any())).thenAnswer(invocation -> new SimpleTransactionStatus());
+        return transactionManager;
+    }
+
+    private void enableAtomicIngest() {
+        stubCreateOfflineSyncDedup();
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenAnswer(AdditionalAnswers.returnsFirstArg());
+        ingestTransactionManager = transactionManagerStub();
+        ingestOutbox = mock(OfflineSyncOutboxService.class);
+        when(ingestOutbox.saveAllAndEnqueue(any())).thenAnswer(invocation -> {
+            List<OfflineSync> rows = invocation.getArgument(0);
+            long id = 500L;
+            for (OfflineSync row : rows) {
+                idsAtEnqueue.add(row.getId());
+                row.setId(id++);
+            }
+            return rows;
+        });
+        offlineSyncService.setOfflineSyncOutboxService(ingestOutbox);
+        offlineSyncService.setTransactionManager(ingestTransactionManager);
+    }
+
+    private static Map<String, Object> ingestAssessment(String txnId) {
+        Map<String, Object> encounter = new HashMap<>();
+        encounter.put(Constants.MEMBER_ID, "member-1");
+        encounter.put(Constants.PROVENANCE, new HashMap<>());
+        Map<String, Object> assessment = new HashMap<>();
+        assessment.put(Constants.TXN_ID, txnId);
+        assessment.put(Constants.REFERENCE_ID, "ref-" + txnId);
+        assessment.put(Constants.UPDATED_AT, 1L);
+        assessment.put(Constants.ENCOUNTER, encounter);
+        return assessment;
+    }
+
+    private static Map<String, Object> ingestRequest(String txnId) {
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.ASSESSMENTS, new ArrayList<>(List.of(ingestAssessment(txnId))));
+        request.put(Constants.FOLLOW_UPS, new ArrayList<>());
+        return request;
+    }
+
+    @Test
+    void flagOnIngestSavesMapOutboxAndLedgerInsideOneTransactionBeforeItCommits() {
+        enableAtomicIngest();
+
+        offlineSyncService.createOfflineSync(ingestRequest("txn-one"));
+
+        InOrder order = inOrder(ingestTransactionManager, ingestOutbox, offlineSyncRepository);
+        order.verify(ingestTransactionManager).getTransaction(any());
+        order.verify(ingestOutbox).saveAllAndEnqueue(any());
+        order.verify(offlineSyncRepository).saveAll(any());
+        order.verify(offlineSyncRepository).flush();
+        order.verify(ingestTransactionManager).commit(any());
+        verify(ingestTransactionManager, never()).rollback(any());
+        List<OfflineSync> ledgers = capturedSaveAllRows(Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        assertEquals(1, ledgers.size());
+        assertEquals("txn-one", ledgers.getFirst().getTxnId());
+        verify(producerService, never()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void ingestCollisionRollsBackTheWholeUnitAndTheRetryDropsTheClaimedTxnId() {
+        enableAtomicIngest();
+        when(offlineSyncRepository.findClaimedTxnIds(any())).thenReturn(List.of()).thenReturn(List.of("txn-race"));
+        when(offlineSyncRepository.saveAll(any()))
+                .thenThrow(new DataIntegrityViolationException("idx_offline_sync_txn_id_unique"));
+
+        offlineSyncService.createOfflineSync(ingestRequest("txn-race"));
+
+        verify(ingestTransactionManager, times(1)).rollback(any());
+        verify(ingestTransactionManager, times(1)).commit(any());
+        verify(ingestOutbox, times(2)).saveAllAndEnqueue(any());
+        // The retry persists the map row fresh: the rolled-back attempt's identity id was cleared.
+        assertEquals(java.util.Arrays.asList(null, null), idsAtEnqueue);
+        // The retry's pre-check sees the txnId the other request committed, so no ledger insert is attempted.
+        verify(offlineSyncRepository, times(1)).saveAll(any());
+    }
+
+    @Test
+    void ingestThatKeepsCollidingFailsTheRequestAfterTheBoundedAttemptsWithoutCommitting() {
+        enableAtomicIngest();
+        when(offlineSyncRepository.findClaimedTxnIds(any())).thenReturn(List.of());
+        when(offlineSyncRepository.saveAll(any()))
+                .thenThrow(new DataIntegrityViolationException("idx_offline_sync_txn_id_unique"));
+        Map<String, Object> request = ingestRequest("txn-hot");
+
+        assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
+
+        verify(ingestTransactionManager, times(Constants.INGEST_TRANSACTION_MAX_ATTEMPTS)).rollback(any());
+        verify(ingestTransactionManager, never()).commit(any());
+        verify(ingestOutbox, times(Constants.INGEST_TRANSACTION_MAX_ATTEMPTS)).saveAllAndEnqueue(any());
+    }
+
+    @Test
+    void claimedTxnIdIsDroppedBeforeInsertSoASoftDeletedHolderNeverCausesACollision() {
+        enableAtomicIngest();
+        when(offlineSyncRepository.findClaimedTxnIds(any())).thenReturn(List.of("txn-deleted"));
+
+        offlineSyncService.createOfflineSync(ingestRequest("txn-deleted"));
+
+        verify(offlineSyncRepository, never()).saveAll(any());
+        verify(ingestTransactionManager, times(1)).commit(any());
+        verify(ingestTransactionManager, never()).rollback(any());
+    }
+
+    @Test
+    void flagOffIngestKeepsItsSeparateSavesAndNeverOpensTheIngestTransaction() throws JsonProcessingException {
+        enableAtomicIngest();
+        offlineSyncService.setReliability(reliability(false));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        offlineSyncService.createOfflineSync(ingestRequest("txn-off"));
+
+        verifyNoInteractions(ingestTransactionManager, ingestOutbox);
+        verify(offlineSyncRepository, never()).findClaimedTxnIds(any());
+        assertEquals(1, capturedSaveAllRows(Constants.ASSESSMENT, Constants.IN_PROGRESS).size());
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    // ---- UHIS-3483: a child row is processed only under its own atomic processing claim ----
+
+    private static OfflineSync nestedRow(long id, String status) {
+        OfflineSync row = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                new HashMap<>(Map.of("marker", "child")), null, Constants.ASSESSMENT, status);
+        row.setId(id);
+        row.setTxnId("txn-" + id);
+        return row;
+    }
+
+    @Test
+    void childHeldByAnotherConsumerIsSkippedWithoutBeingSentToSpiceService() throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        OfflineSync row = nestedRow(42L, Constants.IN_PROGRESS);
+        when(processingClaim.claimNested(42L)).thenReturn(OfflineSyncProcessingClaim.Outcome.rejected());
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processNestedRow", row, Constants.ASSESSMENT, "error");
+
+        verify(objectMapper, never()).writeValueAsString(any());
+        verify(spiceServiceApiInterface, never()).createAssessment(any(), any(), any());
+        verify(processingClaim, never()).endNested(anyLong(), anyBoolean());
+    }
+
+    @Test
+    void claimedFailedChildIsMovedBackToInProgressAndItsLeaseIsReleasedWhenItIsNotFinished()
+            throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        OfflineSync row = nestedRow(43L, Constants.FAILED);
+        Date ownedAt = new Date();
+        when(processingClaim.claimNested(43L)).thenReturn(new OfflineSyncProcessingClaim.Outcome(43L, ownedAt, null));
+        when(objectMapper.writeValueAsString(row.getRequestData())).thenThrow(new JsonProcessingException("boom") {
+        });
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processNestedRow", row, Constants.ASSESSMENT, "error");
+
+        assertEquals(Constants.IN_PROGRESS, row.getStatus());
+        assertSame(ownedAt, row.getProcessingStartedAt());
+        verify(processingClaim).endNested(43L, true);
+    }
+
+    @Test
+    void childIsProcessedWithoutAClaimWhenClaimingIsOff() throws JsonProcessingException {
+        OfflineSync row = nestedRow(44L, Constants.IN_PROGRESS);
+        when(objectMapper.writeValueAsString(row.getRequestData())).thenThrow(new JsonProcessingException("boom") {
+        });
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "processNestedRow", row, Constants.ASSESSMENT, "error");
+
+        verify(objectMapper).writeValueAsString(row.getRequestData());
+        verify(processingClaim, never()).claimNested(anyLong());
+        verify(processingClaim, never()).endNested(anyLong(), anyBoolean());
+    }
+
+    // ---- I-1 / UHIS-3483: a Failed Sync retry of a child row is processed although its parent finished ----
+
+    private static final long PARENT_ID = 99L;
+
+    private static final long CHILD_ID = 100L;
+
+    private static MessageHeaders childReplayHeaders() {
+        Map<String, Object> headers = new HashMap<>();
+        headers.put(Constants.FIELD_TRACE_ID, PARENT_ID);
+        headers.put(Constants.FIELD_CHILD_REPLAY, Boolean.TRUE.toString());
+        return new MessageHeaders(headers);
+    }
+
+    private static OfflineSync parentMap(String status) {
+        OfflineSync parent = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP, status);
+        parent.setId(PARENT_ID);
+        parent.setRetryAttempts(0);
+        return parent;
+    }
+
+    private static AssessmentDTO strandedAssessment() {
+        AssessmentDTO assessment = TestDataProvider.getAssessmentData();
+        EncounterDetailsDTO encounter = TestDataProvider.getEncounterDetailsDTO();
+        encounter.setProvenance(TestDataProvider.getProvenance());
+        assessment.setEncounter(encounter);
+        assessment.setTxnId("txn-stranded");
+        return assessment;
+    }
+
+    private static MemberAssessmentFollowupMapDTO envelopeOf(List<AssessmentDTO> assessments) {
+        MemberAssessmentFollowupMapDTO envelope = new MemberAssessmentFollowupMapDTO();
+        envelope.setHouseholdMemberId(TestConstants.PATIENT_ID);
+        envelope.setAssessments(new ArrayList<>(assessments));
+        envelope.setFollowUps(null);
+        return envelope;
+    }
+
+    @Test
+    void childReplayOfASuccessParentProcessesTheStrandedChildAndLeavesTheParentUntouched()
+            throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
+        stubAccessTokenFromRedis();
+        OfflineSync parent = parentMap(Constants.SUCCESS);
+        OfflineSync child = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.ASSESSMENT, Constants.IN_PROGRESS);
+        child.setId(CHILD_ID);
+        child.setTxnId("txn-stranded");
+        child.setRetryAttempts(0);
+        AssessmentDTO assessment = strandedAssessment();
+        AssessmentDTO created = new AssessmentDTO();
+        created.setId("fhir-100");
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(parent);
+        when(objectMapper.readValue("envelope", MemberAssessmentFollowupMapDTO.class))
+                .thenReturn(envelopeOf(List.of(assessment)));
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-stranded")).thenReturn(child);
+        when(objectMapper.convertValue(any(AssessmentDTO.class), any(TypeReference.class))).thenReturn(new HashMap<>());
+        when(processingClaim.claimNested(CHILD_ID))
+                .thenReturn(new OfflineSyncProcessingClaim.Outcome(CHILD_ID, new Date(), null));
+        when(objectMapper.writeValueAsString(any())).thenReturn("child");
+        when(objectMapper.readValue("child", AssessmentDTO.class)).thenReturn(assessment);
+        when(spiceServiceApiInterface.createAssessment(any(), any(), any())).thenReturn(ResponseEntity.ok(created));
+
+        offlineSyncService.processRequestQueue("envelope", childReplayHeaders());
+
+        verify(spiceServiceApiInterface, times(1)).createAssessment(any(), any(), any());
+        assertEquals(Constants.SUCCESS, child.getStatus());
+        assertEquals("fhir-100", child.getFhirId());
+        verify(processingClaim).endNested(CHILD_ID, false);
+        // The parent is only the envelope's address: never claimed, saved or re-counted.
+        verify(processingClaim, never()).claim(anyLong());
+        verify(offlineSyncRepository, never()).save(argThat(row -> Long.valueOf(PARENT_ID).equals(row.getId())));
+        assertEquals(Constants.SUCCESS, parent.getStatus());
+        assertEquals(0, parent.getRetryAttempts());
+        verify(processingClaim).stopTracking();
+    }
+
+    @Test
+    void childReplayWhoseChildAlreadySucceededCreatesNothing() throws JsonProcessingException {
+        OfflineSync parent = parentMap(Constants.SUCCESS);
+        OfflineSync done = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.ASSESSMENT, Constants.SUCCESS);
+        done.setId(CHILD_ID);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(parent);
+        when(objectMapper.readValue("envelope", MemberAssessmentFollowupMapDTO.class))
+                .thenReturn(envelopeOf(List.of(strandedAssessment())));
+        when(offlineSyncRepository.findByTxnIdAndIsDeletedFalse("txn-stranded")).thenReturn(done);
+
+        offlineSyncService.processRequestQueue("envelope", childReplayHeaders());
+
+        verify(spiceServiceApiInterface, never()).createAssessment(any(), any(), any());
+        verify(offlineSyncRepository, never()).save(any());
+        verify(offlineSyncRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void failedChildReplayIsLoggedAndNeitherTouchesTheParentNorRequeues() throws JsonProcessingException {
+        OfflineSync parent = parentMap(Constants.SUCCESS);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(parent);
+        when(objectMapper.readValue("envelope", MemberAssessmentFollowupMapDTO.class))
+                .thenThrow(new JsonProcessingException("broken envelope") {
+                });
+
+        offlineSyncService.processRequestQueue("envelope", childReplayHeaders());
+
+        verify(offlineSyncRepository, never()).save(any());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+        assertEquals(0, parent.getRetryAttempts());
+        assertEquals(Constants.SUCCESS, parent.getStatus());
+    }
+
+    @Test
+    void childReplayHeaderOnAHouseholdRowKeepsTheDuplicateDeliveryGuard() {
+        OfflineSync household = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
+                Constants.HOUSEHOLD, Constants.SUCCESS);
+        household.setId(PARENT_ID);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(household);
+
+        offlineSyncService.processRequestQueue("{}", childReplayHeaders());
+
+        verify(offlineSyncRepository, never()).save(any());
+        verify(spiceServiceApiInterface, never()).createHouseHold(any(), any(), any());
+    }
+
+    @Test
+    void childReplayIsProcessedAsBeforeWhenTheFeatureIsOff() throws JsonProcessingException {
+        offlineSyncService.setReliability(reliability(false));
+        OfflineSync parent = parentMap(Constants.SUCCESS);
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(parent);
+        when(objectMapper.readValue("envelope", MemberAssessmentFollowupMapDTO.class))
+                .thenReturn(envelopeOf(List.of()));
+
+        offlineSyncService.processRequestQueue("envelope", childReplayHeaders());
+
+        // Original behaviour with the feature off: the envelope runs on the parent row, which is saved.
+        verify(offlineSyncRepository).save(parent);
+        verify(processingClaim, never()).claimNested(anyLong());
+    }
 }

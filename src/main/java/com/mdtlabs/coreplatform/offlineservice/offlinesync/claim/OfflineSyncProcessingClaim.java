@@ -62,11 +62,48 @@ public class OfflineSyncProcessingClaim {
             RETURNING target.processing_started_at, previous.processing_started_at
             """;
 
+    /**
+     * Claim for a child row (Assessment / HouseholdMember / FollowUp) a consumer expands from its queued row.
+     * Same single statement as {@link #CLAIM_SQL}, with one difference: a Failed child is claimable at once and
+     * moves back to InProgress, because reprocessing a non-Success child is what the consumer has always done
+     * and a Failed row is never mid-processing (the processor marks it Failed only when it gives up on it).
+     * An InProgress child is claimable only while no live lease is on it.
+     */
+    static final String CLAIM_NESTED_SQL = """
+            WITH previous AS (
+                SELECT id, processing_started_at
+                FROM offline_sync
+                WHERE id = ?
+                  AND is_deleted = false
+                  AND (status = ?
+                       OR (status = ?
+                           AND (processing_started_at IS NULL
+                                OR processing_started_at < clock_timestamp() - (? * interval '1 minute'))))
+                FOR UPDATE
+            )
+            UPDATE offline_sync AS target
+            SET status = ?,
+                processing_started_at = date_trunc('milliseconds', clock_timestamp())
+            FROM previous
+            WHERE target.id = previous.id
+            RETURNING target.processing_started_at, previous.processing_started_at
+            """;
+
     static final String RENEW_SQL = """
             UPDATE offline_sync
             SET processing_started_at = date_trunc('milliseconds', clock_timestamp())
             WHERE id = ?
               AND status = ?
+              AND is_deleted = false
+              AND processing_started_at = ?
+            RETURNING processing_started_at
+            """;
+
+    /** Renewal of a nested claim: ownership is the timestamp alone (see {@code ProcessingClaimState.LOCK_NESTED_SQL}). */
+    static final String RENEW_NESTED_SQL = """
+            UPDATE offline_sync
+            SET processing_started_at = date_trunc('milliseconds', clock_timestamp())
+            WHERE id = ?
               AND is_deleted = false
               AND processing_started_at = ?
             RETURNING processing_started_at
@@ -178,6 +215,46 @@ public class OfflineSyncProcessingClaim {
         claims.stop();
     }
 
+    /**
+     * Claims a child row for this thread, in addition to the queued row it is processing, and renews it like
+     * {@link #track(Outcome)} does. While held, the flush guard rejects a write from a consumer that lost it.
+     * A rejected outcome means another consumer holds a live lease on the row, or it is no longer processable.
+     */
+    public Outcome claimNested(long offlineSyncId) {
+        Outcome outcome = transactions.execute(status -> claimNestedInTransaction(offlineSyncId));
+        if (outcome == null || !outcome.acquired()) {
+            return Outcome.rejected();
+        }
+        ActiveClaim claim = claims.holdNested(offlineSyncId, outcome.ownedAt());
+        claim.renewal = scheduler().scheduleAtFixedRate(() -> renew(claim), renewSeconds, renewSeconds,
+                TimeUnit.SECONDS);
+        return outcome;
+    }
+
+    /**
+     * Ends this thread's nested claim. With {@code releaseLease} (the child is still InProgress) the lease is
+     * cleared when this thread still owns it, so the next delivery can claim the child at once; otherwise the
+     * child reached Success / Failed and the timestamp stays, as on a queued row.
+     *
+     * @return 1 when the lease was cleared, otherwise 0
+     */
+    public int endNested(long offlineSyncId, boolean releaseLease) {
+        ActiveClaim claim = claims.nested(offlineSyncId);
+        if (claim == null) {
+            return 0;
+        }
+        int cleared = 0;
+        synchronized (claim.monitor) {
+            claim.closed = true;
+            if (releaseLease && !claim.lost) {
+                Integer rows = transactions.execute(status -> clearInTransaction(offlineSyncId, claim.ownedAt));
+                cleared = rows == null ? 0 : rows;
+            }
+        }
+        claims.stopNested(offlineSyncId);
+        return cleared;
+    }
+
     private Outcome claimInTransaction(long offlineSyncId) {
         Session session = entityManager.unwrap(Session.class);
         return session.doReturningWork(connection -> {
@@ -193,6 +270,27 @@ public class OfflineSyncProcessingClaim {
                 }
             } catch (SQLException exception) {
                 throw new IllegalStateException("Could not claim offline sync " + offlineSyncId, exception);
+            }
+        });
+    }
+
+    private Outcome claimNestedInTransaction(long offlineSyncId) {
+        Session session = entityManager.unwrap(Session.class);
+        return session.doReturningWork(connection -> {
+            try (PreparedStatement statement = connection.prepareStatement(CLAIM_NESTED_SQL)) {
+                statement.setLong(1, offlineSyncId);
+                statement.setString(2, Constants.FAILED);
+                statement.setString(3, Constants.IN_PROGRESS);
+                statement.setInt(4, leaseMinutes);
+                statement.setString(5, Constants.IN_PROGRESS);
+                try (ResultSet rows = statement.executeQuery()) {
+                    if (!rows.next()) {
+                        return Outcome.rejected();
+                    }
+                    return new Outcome(offlineSyncId, rows.getTimestamp(1), rows.getTimestamp(2));
+                }
+            } catch (SQLException exception) {
+                throw new IllegalStateException("Could not claim nested offline sync " + offlineSyncId, exception);
             }
         });
     }
@@ -216,10 +314,15 @@ public class OfflineSyncProcessingClaim {
     private Date renewInTransaction(ActiveClaim claim) {
         Session session = entityManager.unwrap(Session.class);
         return session.doReturningWork(connection -> {
-            try (PreparedStatement statement = connection.prepareStatement(RENEW_SQL)) {
+            try (PreparedStatement statement = connection.prepareStatement(
+                    claim.nested ? RENEW_NESTED_SQL : RENEW_SQL)) {
                 statement.setLong(1, claim.offlineSyncId);
-                statement.setString(2, Constants.IN_PROGRESS);
-                statement.setTimestamp(3, asTimestamp(claim.ownedAt));
+                if (claim.nested) {
+                    statement.setTimestamp(2, asTimestamp(claim.ownedAt));
+                } else {
+                    statement.setString(2, Constants.IN_PROGRESS);
+                    statement.setTimestamp(3, asTimestamp(claim.ownedAt));
+                }
                 try (ResultSet rows = statement.executeQuery()) {
                     return rows.next() ? rows.getTimestamp(1) : null;
                 }

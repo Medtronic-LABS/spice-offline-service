@@ -22,6 +22,14 @@ public class Constants {
     public static final int SIXTEENTH = 16;
     public static final int TWELVE = 12;
     public static final String FIELD_MESSAGE_GROUP_ID = "MessageGroupId";
+    /**
+     * Header set by a Failed Sync retry that replays one Assessment / HouseholdMember row through an envelope
+     * addressed to its parent map row. The consumer processes the envelope's children without touching the
+     * parent row, whatever the parent's status.
+     */
+    public static final String FIELD_CHILD_REPLAY = "childReplay";
+    public static final String LOG_CHILD_REPLAY = "child replay through parent traceId=";
+    public static final String LOG_CHILD_REPLAY_FAILED = "child replay failed traceId=";
     /** Lane labels, for trace logs only. */
     public static final String LANE_FIELD = "field";
     public static final String LANE_MIGRATION = "migration";
@@ -78,6 +86,17 @@ public class Constants {
     public static final String REFERENCE_ID = "referenceId";
     public static final String TXN_ID = "txnId";
     public static final String DEDUP_SKIPPING_DUPLICATE_TXN_ID = "[DEDUP] Skipping duplicate txnId=";
+    /**
+     * Times one create request's ingest transaction (queued rows + outbox + txnId ledgers) is attempted when it
+     * collides with a concurrent request on the txn_id unique index; the last collision is rethrown.
+     */
+    public static final int INGEST_TRANSACTION_MAX_ATTEMPTS = 3;
+    public static final String LOG_NESTED_CLAIM_ACQUIRED = "nested processing claim acquired offlineSyncId=";
+    public static final String LOG_NESTED_CLAIM_SKIPPED =
+            "nested row is held by another consumer or no longer processable, skipped offlineSyncId=";
+    public static final String LOG_NESTED_CLAIM_PREVIOUS = " previousStartedAt=";
+    public static final String LOG_INGEST_TXN_ID_COLLISION =
+            "[DEDUP] Ingest transaction hit unique txn_id constraint; rolled back and retrying requestId=";
     public static final String UPDATED_AT = "updatedAt";
     public static final String VILLAGE_ID = "villageId";
     public static final String ORGANIZATION_ID = "organizationId";

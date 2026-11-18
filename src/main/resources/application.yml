@@ -173,6 +173,9 @@ feign:
 scheduler:
   cron:
     pre-sync: ${PRE_SYNC_CRON:0 0 2 * * *}
+    # Daily archive of old offline_sync / offline_sync_log rows (UHIS-3441). Read in UTC: 22:00 UTC is 03:30 IST,
+    # the night, and several hours before the 02:00 UTC pre-sync.
+    archive: ${ARCHIVE_CRON:0 0 22 * * *}
 
 springdoc:
   packagesToScan: com.mdtlabs.coreplatform.offlineservice
@@ -219,6 +222,22 @@ app:
     outbound:
       start: ${SHEDLOCK_OUTBOUND_START}
       stop: ${SHEDLOCK_OUTBOUND_STOP}
+    archive:
+      at-least: ${ARCHIVE_LOCK_AT_LEAST_FOR:PT5M}
+      at-most: ${ARCHIVE_LOCK_AT_MOST_FOR:PT3H}
+  # Moves old rows of offline_sync and offline_sync_log to the monthly partitioned *_archive tables (UHIS-3441).
+  # Off by default. Success rows move after success-days, rows in any other status (Failed, InProgress, Pending)
+  # after non-success-days. Keep non-success-days at least the Failed Sync screen's 90-day look-back, or old
+  # failures drop off that screen. A run does at most max-batches batches per table, so the first run over a large
+  # history is spread over several nights. dry-run only logs how many rows would move.
+  archive:
+    enabled: ${ARCHIVE_ENABLED:false}
+    success-days: ${ARCHIVE_SUCCESS_DAYS:30}
+    non-success-days: ${ARCHIVE_NON_SUCCESS_DAYS:90}
+    batch-size: ${ARCHIVE_BATCH_SIZE:5000}
+    max-batches: ${ARCHIVE_MAX_BATCHES:100}
+    pause-ms: ${ARCHIVE_PAUSE_MS:200}
+    dry-run: ${ARCHIVE_DRY_RUN:false}
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
   cql-service: ${CQL_SERVICE}

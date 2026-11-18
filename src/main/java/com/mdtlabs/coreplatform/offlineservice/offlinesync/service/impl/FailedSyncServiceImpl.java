@@ -7,10 +7,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -76,6 +78,18 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     private static final int ERROR_MAX_CHARS = 300;
     private static final List<String> SUPPORTED_TYPES = List.of(Constants.HOUSEHOLD, Constants.ASSESSMENT,
             Constants.HOUSEHOLD_MEMBER);
+    /** Times a replay is offered to the outbox while an earlier pending entry for the same parent blocks it. */
+    private static final int ENQUEUE_MAX_ATTEMPTS = 8;
+
+    /** How an attempt to put a replay in the outbox ended. */
+    private enum EnqueueOutcome {
+        /** The replay is in the outbox. */
+        QUEUED,
+        /** A pending entry for the parent still blocked it after the bounded wait. */
+        BLOCKED,
+        /** The thread was interrupted during the wait, so the replay was not offered again. */
+        INTERRUPTED
+    }
 
     /**
      * Child row type to the parent row type whose envelope the consumer replays it through. A type absent
@@ -103,6 +117,10 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      */
     @Value("${app.failed-sync.stuck-minutes:60}")
     private int stuckMinutes;
+
+    /** Wait between those attempts; the publisher runs every second, so 8 x 250 ms covers a normal tick. */
+    @Value("${app.failed-sync.enqueue-wait-ms:250}")
+    private long enqueueWaitMillis;
 
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
@@ -238,7 +256,10 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "retry requested by ", actor(), " ids=", ids.toString(),
                 " force=", String.valueOf(req.force())));
         List<FailedSyncRetryResult> results = new ArrayList<>();
-        ids.forEach(id -> results.add(retryOne(id, req.force())));
+        // Parents whose outbox slot stayed blocked during this call: their remaining siblings fail at once
+        // instead of each waiting out the same bounded wait, which would add up to minutes for a bulk retry.
+        Set<Long> blockedParents = new HashSet<>();
+        ids.forEach(id -> results.add(retryOne(id, req.force(), blockedParents)));
         return results;
     }
 
@@ -260,7 +281,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         };
     }
 
-    private FailedSyncRetryResult retryOne(Long id, boolean force) {
+    private FailedSyncRetryResult retryOne(Long id, boolean force, Set<Long> blockedParents) {
         try {
             OfflineSync row = offlineSyncRepository.findByIdAndIsDeletedFalse(id);
             if (Objects.isNull(row)) {
@@ -291,7 +312,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                     stuckBefore(), actorId()) == 0) {
                 return skipped(id, "Already claimed by another retry");
             }
-            return replayClaimedRow(row, id, message);
+            return replayClaimedRow(row, id, message, blockedParents);
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "retry failed for ", String.valueOf(id), ": ",
                     e.getMessage()));
@@ -303,20 +324,21 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      * Stamps a txnId when the row needs one, then publishes. Anything that goes wrong after the row was
      * claimed gives the claim back, so a failure here never leaves the row InProgress.
      */
-    private FailedSyncRetryResult replayClaimedRow(OfflineSync row, Long id, ConsumerData message) {
+    private FailedSyncRetryResult replayClaimedRow(OfflineSync row, Long id, ConsumerData message,
+                                                   Set<Long> blockedParents) {
         try {
             ConsumerData toSend = message;
             if (needsTxnId(row)) {
                 toSend = withAssignedTxnId(row, id);
                 if (Objects.isNull(toSend)) {
-                    offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
+                    giveClaimBack(id, row);
                     return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
                             "Could not assign a txnId, row left " + row.getStatus());
                 }
             }
-            return publish(id, toSend, row.getStatus(), row.getTxnId(), row.getDeviceId());
+            return publish(id, toSend, row, blockedParents);
         } catch (Exception e) {
-            offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus());
+            giveClaimBack(id, row);
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "replay failed for ", String.valueOf(id), ": ",
                     e.getMessage()));
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
@@ -325,20 +347,87 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     /**
-     * @param deviceId the replayed row's own deviceId. It decides whether the row goes back to the
-     *                 migration queue or the field queue (UHIS-3069), for the outbox and for the direct
-     *                 publish alike. Never taken from the caller: a replay runs as whichever admin
-     *                 triggered it from the Failed Sync screen.
+     * Gives a claimed row back to its original status and puts back the {@code updated_at} it had before the
+     * claim, so a stuck InProgress row is still stuck, and retryable, right after a failed attempt.
      */
-    private FailedSyncRetryResult publish(Long id, ConsumerData message, String originalStatus, String txnId,
-                                          String deviceId) {
+    private void giveClaimBack(Long id, OfflineSync row) {
+        offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, row.getStatus(),
+                Objects.requireNonNullElseGet(row.getUpdatedAt(), Date::new));
+    }
+
+    /**
+     * Enqueues the replay, waiting briefly while an earlier replay for the same parent is still pending.
+     * <p>
+     * The outbox allows one pending entry per offline_sync id and a replay of a child is addressed to its
+     * parent, so siblings retried back to back collide: {@code enqueueExisting} answers false and nothing is
+     * published. Ignoring that answer reported QUEUED for a message that was never sent and left the child
+     * InProgress (UHIS-3483). The earlier entry is normally published within the publisher's next tick, so a
+     * short bounded wait lets every sibling through; if it is still pending after that, the caller reports
+     * an error instead of a false QUEUED.
+     * </p>
+     * <p>
+     * The blocking entry is not necessarily a replay: it can be the parent's original create message that is
+     * still waiting to be published.
+     * </p>
+     *
+     * @return whether the replay was queued, still blocked after the wait, or the wait was interrupted
+     */
+    private EnqueueOutcome enqueueWhenFree(OfflineSyncOutboxService outboxService, Long parentId, String body,
+                                           String traceId, String txnId, String deviceId) {
+        int attempt = 1;
+        while (!outboxService.enqueueExisting(parentId, body, traceId, txnId, deviceId)) {
+            if (attempt == ENQUEUE_MAX_ATTEMPTS) {
+                return EnqueueOutcome.BLOCKED;
+            }
+            if (!waitBeforeNextEnqueue()) {
+                return EnqueueOutcome.INTERRUPTED;
+            }
+            attempt++;
+        }
+        return EnqueueOutcome.QUEUED;
+    }
+
+    /** @return false when the thread was interrupted, so the retry stops waiting */
+    private boolean waitBeforeNextEnqueue() {
+        if (enqueueWaitMillis <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(enqueueWaitMillis);
+            return true;
+        } catch (InterruptedException _) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
+    /**
+     * @param row the claimed row. Its own deviceId decides whether the replay goes back to the migration
+     *            queue or the field queue (UHIS-3069), for the outbox and for the direct publish alike; it is
+     *            never taken from the caller, because a replay runs as whichever admin triggered it from the
+     *            Failed Sync screen. Its status and updated_at are what a failed attempt gives back.
+     */
+    private FailedSyncRetryResult publish(Long id, ConsumerData message, OfflineSync row,
+                                          Set<Long> blockedParents) {
+        String originalStatus = row.getStatus();
+        String txnId = row.getTxnId();
+        String deviceId = row.getDeviceId();
         try {
             String body = objectMapper.writeValueAsString(List.of(message));
             OfflineSyncOutboxService outboxService = outbox();
             if (outboxService != null) {
                 Object trace = message.getHeaders().get(Constants.FIELD_TRACE_ID);
-                outboxService.enqueueExisting(Long.valueOf(String.valueOf(trace)), body,
-                        String.valueOf(trace), txnId, deviceId);
+                Long parentId = Long.valueOf(String.valueOf(trace));
+                if (blockedParents.contains(parentId)) {
+                    giveClaimBack(id, row);
+                    return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR, blockedMessage(originalStatus));
+                }
+                EnqueueOutcome outcome = enqueueWhenFree(outboxService, parentId, body, String.valueOf(trace),
+                        txnId, deviceId);
+                if (outcome != EnqueueOutcome.QUEUED) {
+                    giveClaimBack(id, row);
+                    return notQueued(id, parentId, outcome, originalStatus, blockedParents);
+                }
                 Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "queued ", String.valueOf(id), " by ", actor()));
                 return new FailedSyncRetryResult(id, FailedSyncRetryResult.QUEUED,
                         "Queued as " + message.getHeaders().get(Constants.FIELD_TRACE_ID));
@@ -349,11 +438,32 @@ public class FailedSyncServiceImpl implements FailedSyncService {
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.QUEUED,
                     "Queued as " + message.getHeaders().get(Constants.FIELD_TRACE_ID));
         } catch (Exception e) {
-            offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, originalStatus);
+            giveClaimBack(id, row);
             Logger.logError(StringUtil.concatString(LOG_PREFIX, "publish failed for ", String.valueOf(id), ": ",
                     e.getMessage()));
             return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR, "Publish failed, row left " + originalStatus);
         }
+    }
+
+    private FailedSyncRetryResult notQueued(Long id, Long parentId, EnqueueOutcome outcome, String originalStatus,
+                                            Set<Long> blockedParents) {
+        if (outcome == EnqueueOutcome.INTERRUPTED) {
+            Logger.logWarn(StringUtil.concatString(LOG_PREFIX, "not queued ", String.valueOf(id),
+                    ": interrupted while waiting for the outbox, row left ", originalStatus));
+            return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
+                    "Retry was interrupted while waiting for the outbox, row left " + originalStatus
+                            + ". Retry it again.");
+        }
+        blockedParents.add(parentId);
+        Logger.logWarn(StringUtil.concatString(LOG_PREFIX, "not queued ", String.valueOf(id),
+                ": an outbox entry for parent ", String.valueOf(parentId),
+                " is still pending, row left ", originalStatus));
+        return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR, blockedMessage(originalStatus));
+    }
+
+    private String blockedMessage(String originalStatus) {
+        return "An earlier outbox entry for the same parent (a replay, or the original create message) is still "
+                + "waiting to be published, row left " + originalStatus + ". Retry it again in a moment.";
     }
 
     /**

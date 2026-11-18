@@ -483,16 +483,23 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
      * Also takes back the {@code manualRetryCount} the claim added: nothing was queued, so no manual retry
      * happened. Floored at 0 rather than decremented blindly, because the {@code status = :from} guard means a
      * concurrent change can skip the release, and the count must never read as negative.
+     * <p>
+     * Also puts back the {@code updated_at} the row had before the claim. The claim stamps it with now, and a
+     * stuck InProgress row is only claimable while that timestamp is older than the stuck window, so leaving
+     * the claim's stamp would hide the row from the next retry for the whole window.
+     * </p>
      *
+     * @param updatedAt the row's {@code updated_at} before it was claimed
      * @return 1 when the claim was released
      */
     @Modifying
     @Transactional
     @Query("update OfflineSync o set o.status = :to, "
             + "o.manualRetryCount = case when o.manualRetryCount > 0 then o.manualRetryCount - 1 else 0 end, "
-            + "o.updatedAt = CURRENT_TIMESTAMP "
+            + "o.updatedAt = :updatedAt "
             + "where o.id = :id and o.status = :from")
-    int releaseClaim(@Param("id") Long id, @Param("from") String from, @Param("to") String to);
+    int releaseClaim(@Param("id") Long id, @Param("from") String from, @Param("to") String to,
+                     @Param("updatedAt") Date updatedAt);
 
     /**
      * Queueable InProgress rows with no recent write and no recent processing claim, and no pending outbox.

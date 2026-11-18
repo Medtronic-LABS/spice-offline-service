@@ -381,7 +381,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(71L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
-        verify(repository).releaseClaim(71L, Constants.IN_PROGRESS, Constants.FAILED);
+        verify(repository).releaseClaim(eq(71L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
@@ -435,7 +435,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(53L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
-        verify(repository).releaseClaim(53L, Constants.IN_PROGRESS, Constants.FAILED);
+        verify(repository).releaseClaim(eq(53L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
@@ -568,7 +568,7 @@ class FailedSyncServiceImplTest {
                 new FailedSyncRetryRequest(List.of(7L), false, false, false, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
-        verify(repository).releaseClaim(7L, Constants.IN_PROGRESS, Constants.FAILED);
+        verify(repository).releaseClaim(eq(7L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
     }
 
     @Test
@@ -1074,7 +1074,7 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(outbox, org.mockito.Mockito.times(3)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
-        verify(repository, never()).releaseClaim(anyLong(), anyString(), anyString());
+        verify(repository, never()).releaseClaim(anyLong(), anyString(), anyString(), any(Date.class));
     }
 
     @Test
@@ -1092,7 +1092,7 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(outbox, org.mockito.Mockito.times(8)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
-        verify(repository).releaseClaim(1L, Constants.IN_PROGRESS, row.getStatus());
+        verify(repository).releaseClaim(eq(1L), eq(Constants.IN_PROGRESS), eq(row.getStatus()), any(Date.class));
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
     }
 
@@ -1133,11 +1133,93 @@ class FailedSyncServiceImplTest {
 
             assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
             assertTrue(Thread.currentThread().isInterrupted());
+            assertTrue(results.get(0).detail().contains("interrupted"));
             verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
-            verify(repository).releaseClaim(1L, Constants.IN_PROGRESS, row.getStatus());
+            verify(repository).releaseClaim(eq(1L), eq(Constants.IN_PROGRESS), eq(row.getStatus()), any(Date.class));
         } finally {
             Thread.interrupted();
         }
+    }
+
+    /**
+     * A bulk retry must not wait out the bounded wait once per sibling: after the first row of a parent stays
+     * blocked, the other rows of that parent fail at once and give their claim back.
+     */
+    @Test
+    void siblingsOfAParentThatStayedBlockedFailAtOnceWithoutWaiting() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(99L), anyString(), eq("99"), anyString(), any())).thenReturn(false);
+        OfflineSync parentRow = row(99L, Constants.HOUSEHOLD_MEMBER_MAP, null);
+        parentRow.setRequestData(Map.of("householdId", "hh-7"));
+        when(repository.findByIdAndIsDeletedFalse(99L)).thenReturn(parentRow);
+        OfflineSync first = memberRow(50L, "Read timed out");
+        OfflineSync second = memberRow(51L, "Read timed out");
+        OfflineSync third = memberRow(52L, "Read timed out");
+        when(repository.findByIdAndIsDeletedFalse(50L)).thenReturn(first);
+        when(repository.findByIdAndIsDeletedFalse(51L)).thenReturn(second);
+        when(repository.findByIdAndIsDeletedFalse(52L)).thenReturn(third);
+        List<ParentRowProjection> parents = List.of(parent(99L));
+        when(repository.findParentsByRequestId(eq(Constants.HOUSEHOLD_MEMBER_MAP), anyList())).thenReturn(parents);
+        when(repository.claimForRetry(anyLong(), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(50L, 51L, 52L), false, false, false, null, null));
+
+        assertEquals(3, results.size());
+        results.forEach(result -> assertEquals(FailedSyncRetryResult.ERROR, result.outcome()));
+        assertTrue(results.get(0).detail().contains("original create message"));
+        assertEquals(results.get(0).detail(), results.get(1).detail());
+        // Only the first sibling pays for the 8 offers; the others never reach the outbox.
+        verify(outbox, org.mockito.Mockito.times(8)).enqueueExisting(eq(99L), anyString(), eq("99"), anyString(), any());
+        verify(repository).releaseClaim(eq(50L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
+        verify(repository).releaseClaim(eq(51L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
+        verify(repository).releaseClaim(eq(52L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void aBlockedParentDoesNotStopSiblingsOfAnotherParentFromBeingQueued() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), anyString(), any())).thenReturn(false);
+        when(outbox.enqueueExisting(eq(2L), anyString(), eq("2"), anyString(), any())).thenReturn(true);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.findByIdAndIsDeletedFalse(2L)).thenReturn(row(2L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(anyLong(), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L, 2L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(1).outcome());
+    }
+
+    /**
+     * The claim stamps updated_at with now. A stuck InProgress row is only claimable while updated_at is older
+     * than the stuck window, so giving the claim back must put the original timestamp back, or the row is
+     * hidden from the next retry for a whole window.
+     */
+    @Test
+    void releasingTheClaimOfAStuckRowPutsItsOriginalUpdatedAtBack() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any())).thenReturn(false);
+        Date stuckSince = new Date(System.currentTimeMillis() - 3L * 60 * 60 * 1000);
+        OfflineSync stuck = row(1L, Constants.HOUSEHOLD, null);
+        stuck.setStatus(Constants.IN_PROGRESS);
+        stuck.setUpdatedAt(stuckSince);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(stuck);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+        verify(repository).releaseClaim(1L, Constants.IN_PROGRESS, Constants.IN_PROGRESS, stuckSince);
     }
 
     @Test

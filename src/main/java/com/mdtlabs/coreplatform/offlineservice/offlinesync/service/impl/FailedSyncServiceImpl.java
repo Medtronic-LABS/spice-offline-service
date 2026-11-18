@@ -104,6 +104,13 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     @Value("${app.failed-sync.stuck-minutes:60}")
     private int stuckMinutes;
 
+    /** Times a replay is offered to the outbox while an earlier pending entry for the same parent blocks it. */
+    private static final int ENQUEUE_MAX_ATTEMPTS = 8;
+
+    /** Wait between those attempts; the publisher runs every second, so 8 x 250 ms covers a normal tick. */
+    @Value("${app.failed-sync.enqueue-wait-ms:250}")
+    private long enqueueWaitMillis;
+
     @Value("${cloud.aws.sqs.url.requestQueue}")
     private String requestQueueURL;
 
@@ -325,6 +332,40 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     }
 
     /**
+     * Enqueues the replay, waiting briefly while an earlier replay for the same parent is still pending.
+     * <p>
+     * The outbox allows one pending entry per offline_sync id and a replay of a child is addressed to its
+     * parent, so siblings retried back to back collide: {@code enqueueExisting} answers false and nothing is
+     * published. Ignoring that answer reported QUEUED for a message that was never sent and left the child
+     * InProgress (UHIS-3483). The earlier entry is normally published within the publisher's next tick, so a
+     * short bounded wait lets every sibling through; if it is still pending after that, the caller reports
+     * an error instead of a false QUEUED.
+     * </p>
+     *
+     * @return true when the replay is in the outbox, false when a pending entry still blocked it
+     */
+    private boolean enqueueWhenFree(OfflineSyncOutboxService outboxService, Long parentId, String body,
+                                    String traceId, String txnId, String deviceId) {
+        for (int attempt = 1; attempt <= ENQUEUE_MAX_ATTEMPTS; attempt++) {
+            if (outboxService.enqueueExisting(parentId, body, traceId, txnId, deviceId)) {
+                return true;
+            }
+            if (attempt == ENQUEUE_MAX_ATTEMPTS) {
+                break;
+            }
+            if (enqueueWaitMillis > 0) {
+                try {
+                    Thread.sleep(enqueueWaitMillis);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    break;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
      * @param deviceId the replayed row's own deviceId. It decides whether the row goes back to the
      *                 migration queue or the field queue (UHIS-3069), for the outbox and for the direct
      *                 publish alike. Never taken from the caller: a replay runs as whichever admin
@@ -337,8 +378,16 @@ public class FailedSyncServiceImpl implements FailedSyncService {
             OfflineSyncOutboxService outboxService = outbox();
             if (outboxService != null) {
                 Object trace = message.getHeaders().get(Constants.FIELD_TRACE_ID);
-                outboxService.enqueueExisting(Long.valueOf(String.valueOf(trace)), body,
-                        String.valueOf(trace), txnId, deviceId);
+                if (!enqueueWhenFree(outboxService, Long.valueOf(String.valueOf(trace)), body, String.valueOf(trace),
+                        txnId, deviceId)) {
+                    offlineSyncRepository.releaseClaim(id, Constants.IN_PROGRESS, originalStatus);
+                    Logger.logWarn(StringUtil.concatString(LOG_PREFIX, "not queued ", String.valueOf(id),
+                            ": a replay addressed to parent ", String.valueOf(trace),
+                            " is still waiting to be published, row left ", originalStatus));
+                    return new FailedSyncRetryResult(id, FailedSyncRetryResult.ERROR,
+                            "Another replay for the same parent is still being published, row left "
+                                    + originalStatus + ". Retry it again in a moment.");
+                }
                 Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "queued ", String.valueOf(id), " by ", actor()));
                 return new FailedSyncRetryResult(id, FailedSyncRetryResult.QUEUED,
                         "Queued as " + message.getHeaders().get(Constants.FIELD_TRACE_ID));

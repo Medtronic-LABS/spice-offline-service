@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -1051,6 +1052,61 @@ class FailedSyncServiceImplTest {
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
+        verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
+    }
+
+    /**
+     * UHIS-3483: siblings retried back to back share a parent, so the outbox can refuse the second one while the
+     * first is still pending. A refusal used to be reported as QUEUED and the child was never sent.
+     */
+    @Test
+    void replayIsOfferedAgainWhenAnEarlierPendingEntryForTheSameParentBlocksIt() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any()))
+                .thenReturn(false, false, true);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        verify(outbox, org.mockito.Mockito.times(3)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
+        verify(repository, never()).releaseClaim(anyLong(), anyString(), anyString());
+    }
+
+    @Test
+    void replayStillBlockedAfterTheBoundedWaitIsAnErrorNotAFalseQueuedAndGivesTheClaimBack() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any())).thenReturn(false);
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+        verify(outbox, org.mockito.Mockito.times(8)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
+        verify(repository).releaseClaim(1L, Constants.IN_PROGRESS, row.getStatus());
+        verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
+    }
+
+    @Test
+    void anAcceptedEnqueueIsNotRepeated() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any())).thenReturn(true);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
         verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
     }
 

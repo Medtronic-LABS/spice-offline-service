@@ -1097,6 +1097,50 @@ class FailedSyncServiceImplTest {
     }
 
     @Test
+    void replayWaitsBetweenOffersWhenAWaitIsConfigured() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        ReflectionTestUtils.setField(service, "enqueueWaitMillis", 1L);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any())).thenReturn(false, true);
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+        assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
+        verify(outbox, org.mockito.Mockito.times(2)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
+    }
+
+    @Test
+    void anInterruptDuringTheWaitStopsOfferingAndKeepsTheInterruptFlag() {
+        OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);
+        ReflectionTestUtils.setField(service, "enqueueWaitMillis", 60_000L);
+        when(outbox.enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any())).thenAnswer(invocation -> {
+            Thread.currentThread().interrupt();
+            return false;
+        });
+        OfflineSync row = row(1L, Constants.HOUSEHOLD, "Connection refused");
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row);
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                nullable(Long.class))).thenReturn(1);
+
+        try {
+            List<FailedSyncRetryResult> results = service.retry(
+                    new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+
+            assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
+            assertTrue(Thread.currentThread().isInterrupted());
+            verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
+            verify(repository).releaseClaim(1L, Constants.IN_PROGRESS, row.getStatus());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     void anAcceptedEnqueueIsNotRepeated() {
         OfflineSyncOutboxService outbox = org.mockito.Mockito.mock(OfflineSyncOutboxService.class);
         ReflectionTestUtils.setField(service, "offlineSyncOutboxService", outbox);

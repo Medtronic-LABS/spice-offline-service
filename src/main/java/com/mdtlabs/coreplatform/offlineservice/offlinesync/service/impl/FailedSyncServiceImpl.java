@@ -346,23 +346,28 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      */
     private boolean enqueueWhenFree(OfflineSyncOutboxService outboxService, Long parentId, String body,
                                     String traceId, String txnId, String deviceId) {
-        for (int attempt = 1; attempt <= ENQUEUE_MAX_ATTEMPTS; attempt++) {
-            if (outboxService.enqueueExisting(parentId, body, traceId, txnId, deviceId)) {
-                return true;
+        int attempt = 1;
+        while (!outboxService.enqueueExisting(parentId, body, traceId, txnId, deviceId)) {
+            if (attempt == ENQUEUE_MAX_ATTEMPTS || !waitBeforeNextEnqueue()) {
+                return false;
             }
-            if (attempt == ENQUEUE_MAX_ATTEMPTS) {
-                break;
-            }
-            if (enqueueWaitMillis > 0) {
-                try {
-                    Thread.sleep(enqueueWaitMillis);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                    break;
-                }
-            }
+            attempt++;
         }
-        return false;
+        return true;
+    }
+
+    /** @return false when the thread was interrupted, so the retry stops waiting */
+    private boolean waitBeforeNextEnqueue() {
+        if (enqueueWaitMillis <= 0) {
+            return true;
+        }
+        try {
+            Thread.sleep(enqueueWaitMillis);
+            return true;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 
     /**

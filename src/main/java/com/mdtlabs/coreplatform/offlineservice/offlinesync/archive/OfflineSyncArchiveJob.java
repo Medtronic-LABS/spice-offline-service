@@ -2,7 +2,6 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.archive;
 
 import java.time.Clock;
 import java.time.Duration;
-import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.YearMonth;
 import java.util.LinkedHashSet;
@@ -112,7 +111,8 @@ public class OfflineSyncArchiveJob {
         List<String> columns = store.columns(target);
         int moved = 0;
         long afterId = 0;
-        for (int batch = 0; batch < maxBatches; batch++) {
+        boolean more = true;
+        for (int batch = 0; more && batch < maxBatches; batch++) {
             List<Candidate> candidates = store.findCandidates(target, afterId, cutoffs, batchSize);
             if (candidates.isEmpty()) {
                 break;
@@ -123,9 +123,7 @@ public class OfflineSyncArchiveJob {
             moved += movedInBatch;
             Logger.logInfo(StringUtil.concatString(LOG_PREFIX, target.table(), " batch ", String.valueOf(batch + 1),
                     ": candidates=", String.valueOf(candidates.size()), " moved=", String.valueOf(movedInBatch)));
-            if (candidates.size() < batchSize || !pause()) {
-                break;
-            }
+            more = candidates.size() == batchSize && pause();
         }
         Logger.logInfo(StringUtil.concatString(LOG_PREFIX, target.table(), " moved ", String.valueOf(moved),
                 " rows to ", target.archiveTable()));
@@ -150,7 +148,7 @@ public class OfflineSyncArchiveJob {
         try {
             Thread.sleep(pauseMs);
             return true;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return false;
         }

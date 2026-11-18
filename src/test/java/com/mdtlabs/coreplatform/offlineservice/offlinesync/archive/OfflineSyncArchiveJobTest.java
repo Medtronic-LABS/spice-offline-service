@@ -145,6 +145,32 @@ class OfflineSyncArchiveJobTest {
     }
 
     @Test
+    void pausesBetweenFullBatchesAndStillMovesEverything() {
+        store.rows.put(ArchiveTarget.OFFLINE_SYNC, List.of(row(1, "2026-03-05T10:00:00Z"), row(2, "2026-03-20T10:00:00Z"),
+                row(3, "2026-04-02T10:00:00Z")));
+        ReflectionTestUtils.setField(job, "pauseMs", 1L);
+
+        int moved = job.archive(ArchiveTarget.OFFLINE_SYNC, cutoffs());
+
+        assertEquals(3, moved);
+    }
+
+    @Test
+    void anInterruptDuringThePauseStopsTheRunAndKeepsTheInterruptFlag() {
+        store.rows.put(ArchiveTarget.OFFLINE_SYNC, List.of(row(1, "2026-03-05T10:00:00Z"), row(2, "2026-03-20T10:00:00Z"),
+                row(3, "2026-04-02T10:00:00Z")));
+        ReflectionTestUtils.setField(job, "pauseMs", 60_000L);
+
+        Thread.currentThread().interrupt();
+        int moved = job.archive(ArchiveTarget.OFFLINE_SYNC, cutoffs());
+        boolean stillInterrupted = Thread.interrupted();
+
+        assertEquals(2, moved);
+        assertTrue(stillInterrupted);
+        assertEquals(1, store.calls.stream().filter(c -> c.startsWith("find:")).count());
+    }
+
+    @Test
     void nothingToMoveDoesNoMoveAndNoPartitionWork() {
         int moved = job.archive(ArchiveTarget.OFFLINE_SYNC, cutoffs());
 

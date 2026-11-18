@@ -92,7 +92,7 @@ public class JdbcArchiveStore implements ArchiveStore {
 
     @Override
     public int move(ArchiveTarget target, List<String> columns, List<Long> ids, Cutoffs cutoffs) {
-        return inTransaction(connection -> {
+        Integer moved = inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(target.moveSql(columns))) {
                 Array idArray = connection.createArrayOf("bigint", ids.toArray());
                 statement.setArray(1, idArray);
@@ -100,6 +100,7 @@ public class JdbcArchiveStore implements ArchiveStore {
                 return statement.executeUpdate();
             }
         });
+        return moved == null ? 0 : moved;
     }
 
     @Override

@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -61,6 +62,8 @@ public class OfflineSyncArchiveJob {
     @Value("${app.archive.dry-run:false}")
     private boolean dryRun;
 
+    /** The constructor Spring uses. The other one is for tests, which pass a fixed clock. */
+    @Autowired
     public OfflineSyncArchiveJob(ArchiveStore store) {
         this(store, Clock.systemUTC());
     }
@@ -84,7 +87,7 @@ public class OfflineSyncArchiveJob {
             try {
                 archive(target, cutoffs);
             } catch (RuntimeException e) {
-                Logger.logError(StringUtil.concatString(LOG_PREFIX, target.table(), " run failed: ", e.getMessage()));
+                Logger.logError(StringUtil.concatString(LOG_PREFIX, target.table(), " run failed: ", e.getMessage()), e);
             }
         }
         Logger.logInfo(StringUtil.concatString(LOG_PREFIX, "run finished"));
@@ -106,6 +109,7 @@ public class OfflineSyncArchiveJob {
                     String.valueOf(counts)));
             return 0;
         }
+        List<String> columns = store.columns(target);
         int moved = 0;
         long afterId = 0;
         for (int batch = 0; batch < maxBatches; batch++) {
@@ -115,7 +119,10 @@ public class OfflineSyncArchiveJob {
             }
             afterId = candidates.get(candidates.size() - 1).id();
             ensurePartitions(target, candidates);
-            moved += store.move(target, candidates.stream().map(Candidate::id).toList(), cutoffs);
+            int movedInBatch = store.move(target, columns, candidates.stream().map(Candidate::id).toList(), cutoffs);
+            moved += movedInBatch;
+            Logger.logInfo(StringUtil.concatString(LOG_PREFIX, target.table(), " batch ", String.valueOf(batch + 1),
+                    ": candidates=", String.valueOf(candidates.size()), " moved=", String.valueOf(movedInBatch)));
             if (candidates.size() < batchSize || !pause()) {
                 break;
             }

@@ -37,6 +37,9 @@ public interface ArchiveStore {
      */
     List<String> columnsMissingInArchive(ArchiveTarget target);
 
+    /** The columns of the live table, copied by every move of a run; read once per run, not once per batch. */
+    List<String> columns(ArchiveTarget target);
+
     /** The next rows that may move, oldest id first, with an id greater than {@code afterId}. */
     List<Candidate> findCandidates(ArchiveTarget target, long afterId, Cutoffs cutoffs, int limit);
 
@@ -44,10 +47,10 @@ public interface ArchiveStore {
     void ensurePartition(ArchiveTarget target, Instant createdAt);
 
     /**
-     * Moves these rows to the archive, checking the rule again, and returns how many were moved. A row that no
+     * Moves these rows, copying {@code columns}, to the archive, checking the rule again, and returns how many were moved. A row that no
      * longer qualifies is left where it is.
      */
-    int move(ArchiveTarget target, List<Long> ids, Cutoffs cutoffs);
+    int move(ArchiveTarget target, List<String> columns, List<Long> ids, Cutoffs cutoffs);
 
     /** Dry run: rows that would move now, by status. */
     Map<String, Long> countEligible(ArchiveTarget target, Cutoffs cutoffs);

@@ -7,11 +7,13 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.ArrayList;
+import java.util.Calendar;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 
 import org.hibernate.Session;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -30,10 +32,10 @@ import jakarta.persistence.PersistenceContext;
 public class JdbcArchiveStore implements ArchiveStore {
 
     private static final String COLUMNS_SQL = "SELECT column_name FROM information_schema.columns "
-            + "WHERE table_schema = 'public' AND table_name = ? ORDER BY ordinal_position";
+            + "WHERE table_schema = current_schema() AND table_name = ? ORDER BY ordinal_position";
 
     private static final String ENSURE_PARTITION_SQL =
-            "SELECT public.ensure_offline_archive_partition(CAST(? AS regclass), ?)";
+            "SELECT ensure_offline_archive_partition(CAST(quote_ident(current_schema()) || '.' || quote_ident(?) AS regclass), ?)";
 
     private final TransactionTemplate transactions;
 
@@ -63,7 +65,7 @@ public class JdbcArchiveStore implements ArchiveStore {
                 List<Candidate> candidates = new ArrayList<>();
                 try (ResultSet rows = statement.executeQuery()) {
                     while (rows.next()) {
-                        candidates.add(new Candidate(rows.getLong(1), rows.getTimestamp(2).toInstant()));
+                        candidates.add(new Candidate(rows.getLong(1), rows.getTimestamp(2, utc()).toInstant()));
                     }
                 }
                 return candidates;
@@ -75,8 +77,8 @@ public class JdbcArchiveStore implements ArchiveStore {
     public void ensurePartition(ArchiveTarget target, java.time.Instant createdAt) {
         inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(ENSURE_PARTITION_SQL)) {
-                statement.setString(1, "public." + target.archiveTable());
-                statement.setTimestamp(2, Timestamp.from(createdAt));
+                statement.setString(1, target.archiveTable());
+                statement.setTimestamp(2, Timestamp.from(createdAt), utc());
                 statement.execute();
                 return null;
             }
@@ -84,9 +86,13 @@ public class JdbcArchiveStore implements ArchiveStore {
     }
 
     @Override
-    public int move(ArchiveTarget target, List<Long> ids, Cutoffs cutoffs) {
+    public List<String> columns(ArchiveTarget target) {
+        return inTransaction(connection -> List.copyOf(columns(connection, target.table())));
+    }
+
+    @Override
+    public int move(ArchiveTarget target, List<String> columns, List<Long> ids, Cutoffs cutoffs) {
         return inTransaction(connection -> {
-            List<String> columns = new ArrayList<>(columns(connection, target.table()));
             try (PreparedStatement statement = connection.prepareStatement(target.moveSql(columns))) {
                 Array idArray = connection.createArrayOf("bigint", ids.toArray());
                 statement.setArray(1, idArray);
@@ -116,9 +122,14 @@ public class JdbcArchiveStore implements ArchiveStore {
             throws SQLException {
         int index = start;
         for (ArchiveTarget.Cutoff cutoff : target.cutoffOrder()) {
-            statement.setTimestamp(index++, Timestamp.from(cutoffs.of(cutoff)));
+            statement.setTimestamp(index++, Timestamp.from(cutoffs.of(cutoff)), utc());
         }
         return index;
+    }
+
+    /** Reads and binds timestamps as UTC, whatever the pod's default zone, to match how the months are grouped. */
+    private static Calendar utc() {
+        return Calendar.getInstance(TimeZone.getTimeZone("UTC"));
     }
 
     private Set<String> columns(Connection connection, String table) throws SQLException {

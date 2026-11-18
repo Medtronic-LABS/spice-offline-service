@@ -38,6 +38,12 @@ class OfflineSyncArchiveJobTest {
         }
 
         @Override
+        public List<String> columns(ArchiveTarget target) {
+            calls.add("live-columns:" + target.name());
+            return List.of("id", "created_at");
+        }
+
+        @Override
         public List<Candidate> findCandidates(ArchiveTarget target, long afterId, Cutoffs cutoffs, int limit) {
             calls.add("find:" + target.name() + ":after=" + afterId);
             seenCutoffs.add(cutoffs);
@@ -53,7 +59,7 @@ class OfflineSyncArchiveJobTest {
         }
 
         @Override
-        public int move(ArchiveTarget target, List<Long> ids, Cutoffs cutoffs) {
+        public int move(ArchiveTarget target, List<String> columns, List<Long> ids, Cutoffs cutoffs) {
             calls.add("move:" + target.name() + ":" + ids);
             return ids.size();
         }
@@ -87,6 +93,17 @@ class OfflineSyncArchiveJobTest {
     }
 
     @Test
+    void readsTheColumnListOncePerTableNotOncePerBatch() {
+        store.rows.put(ArchiveTarget.OFFLINE_SYNC, List.of(row(1, "2026-03-05T10:00:00Z"), row(2, "2026-03-20T10:00:00Z"),
+                row(3, "2026-04-02T10:00:00Z"), row(4, "2026-04-03T10:00:00Z"), row(5, "2026-04-04T10:00:00Z")));
+
+        job.archive(ArchiveTarget.OFFLINE_SYNC, cutoffs());
+
+        assertEquals(1, store.calls.stream().filter(c -> c.startsWith("live-columns:OFFLINE_SYNC")).count());
+        assertEquals(3, store.calls.stream().filter(c -> c.startsWith("move:OFFLINE_SYNC")).count());
+    }
+
+    @Test
     void movesInBatchesUntilTheLastShortBatchAndAdvancesByIdWithoutRescanning() {
         store.rows.put(ArchiveTarget.OFFLINE_SYNC, List.of(row(1, "2026-03-05T10:00:00Z"), row(2, "2026-03-20T10:00:00Z"),
                 row(3, "2026-04-02T10:00:00Z")));
@@ -95,7 +112,7 @@ class OfflineSyncArchiveJobTest {
 
         assertEquals(3, moved);
         assertEquals(List.of(
-                "columns:OFFLINE_SYNC",
+                "columns:OFFLINE_SYNC", "live-columns:OFFLINE_SYNC",
                 "find:OFFLINE_SYNC:after=0", "ensure:OFFLINE_SYNC:2026-03", "move:OFFLINE_SYNC:[1, 2]",
                 "find:OFFLINE_SYNC:after=2", "ensure:OFFLINE_SYNC:2026-04", "move:OFFLINE_SYNC:[3]"), store.calls);
     }
@@ -132,7 +149,7 @@ class OfflineSyncArchiveJobTest {
         int moved = job.archive(ArchiveTarget.OFFLINE_SYNC, cutoffs());
 
         assertEquals(0, moved);
-        assertEquals(List.of("columns:OFFLINE_SYNC", "find:OFFLINE_SYNC:after=0"), store.calls);
+        assertEquals(List.of("columns:OFFLINE_SYNC", "live-columns:OFFLINE_SYNC", "find:OFFLINE_SYNC:after=0"), store.calls);
     }
 
     @Test

@@ -364,7 +364,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         try {
             Thread.sleep(enqueueWaitMillis);
             return true;
-        } catch (InterruptedException e) {
+        } catch (InterruptedException _) {
             Thread.currentThread().interrupt();
             return false;
         }

@@ -6,7 +6,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.util.Date;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.ScheduledFuture;
 
 import org.hibernate.FlushMode;
@@ -30,7 +32,9 @@ import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 
 /**
  * Which offline_sync row this thread owns, and the flush guard that stops a stale owner from
- * writing over a newer one. This bean does not touch the entity manager, so Hibernate can register
+ * writing over a newer one. Besides the queued row it is processing, a consumer thread can hold nested
+ * claims on the child rows (Assessment, HouseholdMember, FollowUp) it expands from that row; the same
+ * guard covers them. This bean does not touch the entity manager, so Hibernate can register
  * it while the session factory is still being built.
  */
 @Configuration(proxyBeanMethods = false)
@@ -43,9 +47,21 @@ public class ProcessingClaimState implements PreUpdateEventListener {
             FOR UPDATE
             """;
 
+    /**
+     * Ownership of a nested claim is the exact lease timestamp this thread wrote; any takeover writes a new one.
+     * Status is deliberately not part of it: a child is saved again after it reached Success / Failed, and that
+     * second write is still the owner's.
+     */
+    static final String LOCK_NESTED_SQL = """
+            SELECT 1 FROM offline_sync
+            WHERE id = ? AND processing_started_at = ? AND is_deleted = false
+            FOR UPDATE
+            """;
+
     private static final String PROCESSING_STARTED_AT = "processingStartedAt";
 
     private final ThreadLocal<ActiveClaim> active = new ThreadLocal<>();
+    private final ThreadLocal<Map<Long, ActiveClaim>> nested = new ThreadLocal<>();
     private final ThreadLocal<Boolean> checkingOwnership = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
     @Bean
@@ -69,7 +85,7 @@ public class ProcessingClaimState implements PreUpdateEventListener {
     }
 
     void hold(long offlineSyncId, Date ownedAt) {
-        active.set(new ActiveClaim(offlineSyncId, ownedAt));
+        active.set(new ActiveClaim(offlineSyncId, ownedAt, false));
     }
 
     ActiveClaim current() {
@@ -79,6 +95,44 @@ public class ProcessingClaimState implements PreUpdateEventListener {
     void stop() {
         ActiveClaim claim = active.get();
         active.remove();
+        close(claim);
+        // A nested claim never outlives the delivery that took it; drop any left behind by an exception.
+        Map<Long, ActiveClaim> children = nested.get();
+        nested.remove();
+        if (children != null) {
+            children.values().forEach(ProcessingClaimState::close);
+        }
+    }
+
+    ActiveClaim holdNested(long offlineSyncId, Date ownedAt) {
+        Map<Long, ActiveClaim> children = nested.get();
+        if (children == null) {
+            children = new HashMap<>();
+            nested.set(children);
+        }
+        ActiveClaim claim = new ActiveClaim(offlineSyncId, ownedAt, true);
+        children.put(offlineSyncId, claim);
+        return claim;
+    }
+
+    ActiveClaim nested(long offlineSyncId) {
+        Map<Long, ActiveClaim> children = nested.get();
+        return children == null ? null : children.get(offlineSyncId);
+    }
+
+    /** Stops renewing the nested claim and forgets it. The database lease is left as it is. */
+    void stopNested(long offlineSyncId) {
+        Map<Long, ActiveClaim> children = nested.get();
+        if (children == null) {
+            return;
+        }
+        close(children.remove(offlineSyncId));
+        if (children.isEmpty()) {
+            nested.remove();
+        }
+    }
+
+    private static void close(ActiveClaim claim) {
         if (claim == null) {
             return;
         }
@@ -86,6 +140,16 @@ public class ProcessingClaimState implements PreUpdateEventListener {
         if (claim.renewal != null) {
             claim.renewal.cancel(false);
         }
+    }
+
+    /** The claim this thread holds on the row being flushed, whether it is the queued row or a nested one. */
+    private ActiveClaim ownedClaimFor(Object id) {
+        ActiveClaim claim = active.get();
+        if (claim != null && Long.valueOf(claim.offlineSyncId).equals(id)) {
+            return claim;
+        }
+        Map<Long, ActiveClaim> children = nested.get();
+        return children == null || !(id instanceof Long key) ? null : children.get(key);
     }
 
     /**
@@ -97,8 +161,8 @@ public class ProcessingClaimState implements PreUpdateEventListener {
         if (!(event.getEntity() instanceof OfflineSync) || Boolean.TRUE.equals(checkingOwnership.get())) {
             return false;
         }
-        ActiveClaim claim = active.get();
-        if (claim == null || !Long.valueOf(claim.offlineSyncId).equals(event.getId())) {
+        ActiveClaim claim = ownedClaimFor(event.getId());
+        if (claim == null) {
             return false;
         }
         synchronized (claim.monitor) {
@@ -121,10 +185,13 @@ public class ProcessingClaimState implements PreUpdateEventListener {
         session.setHibernateFlushMode(FlushMode.MANUAL);
         try {
             return session.doReturningWork(connection -> {
-                try (PreparedStatement statement = connection.prepareStatement(LOCK_SQL)) {
+                try (PreparedStatement statement = connection.prepareStatement(
+                        claim.nested ? LOCK_NESTED_SQL : LOCK_SQL)) {
                     statement.setLong(1, claim.offlineSyncId);
                     statement.setTimestamp(2, asTimestamp(claim.ownedAt));
-                    statement.setString(3, Constants.IN_PROGRESS);
+                    if (!claim.nested) {
+                        statement.setString(3, Constants.IN_PROGRESS);
+                    }
                     try (ResultSet rows = statement.executeQuery()) {
                         return rows.next();
                     }
@@ -157,6 +224,8 @@ public class ProcessingClaimState implements PreUpdateEventListener {
         /** Guards the mutable lease fields shared by the worker thread and the renewal thread. */
         final Object monitor = new Object();
         final long offlineSyncId;
+        /** A child row expanded from the queued row, rather than the queued row itself. */
+        final boolean nested;
         Date ownedAt;
         boolean lost;
         boolean released;
@@ -164,8 +233,9 @@ public class ProcessingClaimState implements PreUpdateEventListener {
         volatile boolean closed;
         ScheduledFuture<?> renewal;
 
-        private ActiveClaim(long offlineSyncId, Date ownedAt) {
+        private ActiveClaim(long offlineSyncId, Date ownedAt, boolean nested) {
             this.offlineSyncId = offlineSyncId;
+            this.nested = nested;
             this.ownedAt = ownedAt;
         }
     }

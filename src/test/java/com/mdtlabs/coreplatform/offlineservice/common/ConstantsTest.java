@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
@@ -18,5 +19,12 @@ class ConstantsTest {
         assertEquals("offline_sync_outbox", Constants.TABLE_OFFLINE_SYNC_OUTBOX);
         assertEquals("processing_started_at", Constants.COLUMN_PROCESSING_STARTED_AT);
         assertEquals(" txnId=", Constants.LOG_TXN_ID);
+    }
+
+    @Test
+    void ingestTransactionRetriesAConcurrentTxnIdCollisionABoundedNumberOfTimes() {
+        assertEquals(3, Constants.INGEST_TRANSACTION_MAX_ATTEMPTS);
+        assertTrue(Constants.LOG_INGEST_TXN_ID_COLLISION.startsWith("[DEDUP] "));
+        assertTrue(Constants.LOG_INGEST_TXN_ID_COLLISION.endsWith("requestId="));
     }
 }

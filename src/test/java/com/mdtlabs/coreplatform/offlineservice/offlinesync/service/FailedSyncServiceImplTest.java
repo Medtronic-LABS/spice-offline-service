@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -158,6 +159,8 @@ class FailedSyncServiceImplTest {
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
         verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         assertEquals("1", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        // A Household is replayed under its own id; it is not a child replay.
+        assertNull(attrs.getValue().get(Constants.FIELD_CHILD_REPLAY));
     }
 
     /**
@@ -202,6 +205,8 @@ class FailedSyncServiceImplTest {
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
         verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         assertEquals("99", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        // Marked, so the consumer processes the child although its parent already finished (I-1).
+        assertEquals("true", attrs.getValue().get(Constants.FIELD_CHILD_REPLAY));
         assertTrue(body.getValue().contains("householdMemberId") && body.getValue().contains("m-1"));
     }
 
@@ -238,6 +243,8 @@ class FailedSyncServiceImplTest {
         verify(producerService).sendMessage(body.capture(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
         // Queued under the parent's id, because the consumer has no case for HouseholdMember.
         assertEquals("99", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        // Marked, so the consumer processes the child although its parent already finished (I-1).
+        assertEquals("true", attrs.getValue().get(Constants.FIELD_CHILD_REPLAY));
         // The parent envelope is preserved and carries only this one member. The payload is a JSON string
         // nested inside the ConsumerData envelope, so its own quotes come through escaped.
         assertTrue(body.getValue().contains("\\\"householdId\\\":\\\"hh-7\\\""));

@@ -33,6 +33,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
@@ -56,6 +57,8 @@ import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 
@@ -128,6 +131,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     /** UHIS-3190 flag. Off bypasses the outbox, the processing claim and the consumer retry policy. */
     private RabbitMqReliabilityProperties reliability = new RabbitMqReliabilityProperties();
+
+    private TransactionTemplate ingestTransactions;
 
     /**
      * When true, a second delivery of a message that is already InProgress is skipped unless this
@@ -379,6 +384,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         this.reliability = reliability;
     }
 
+    /** Runs one create request's UHIS-3190 ingest (queued rows, outbox entries and txnId ledgers) as one unit. */
+    @Autowired
+    public void setTransactionManager(PlatformTransactionManager transactionManager) {
+        this.ingestTransactions = new TransactionTemplate(transactionManager);
+    }
+
     /**
      * The outbox when the UHIS-3190 feature is on, otherwise null. Every publish decision goes through
      * here, so a null means the original direct publish.
@@ -552,6 +563,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } else {
             addCommunityOfflineSyncs(request, existingTxnIds, requestId, appVersion, deviceId, offlineSyncs, txnLedgers);
         }
+        OfflineSyncOutboxService outboxService = outbox();
+        if (outboxService != null) {
+            return persistIngestAtomically(outboxService, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
+        }
+        // Feature off: nothing is published until createOfflineSync has persisted every row below, so the
+        // separate transactions cannot expose a queued row before its ledgers.
         // Persist processable rows first, then claim nested member txnIds only for households that were
         // actually saved, so a skipped household never leaves an orphan InProgress ledger behind.
         List<OfflineSync> savedOfflineSyncs = saveOfflineSyncsIdempotent(offlineSyncs, true);
@@ -560,6 +577,76 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             saveOfflineSyncsIdempotent(txnLedgers);
         }
         return savedOfflineSyncs;
+    }
+
+    /**
+     * UHIS-3190 ingest, one transaction per create request: the queued rows (household / member map /
+     * assessment-follow-up map), their outbox entries and every txnId ledger row commit together. The outbox is
+     * published by an AFTER_COMMIT listener and the scheduled publisher only claims committed PENDING rows, so a
+     * consumer can never receive a queued row before the ledgers it resolves by txnId are visible. Previously the
+     * ledgers committed in a later transaction: a consumer that got there first built its own row for the same
+     * txnId, lost the unique index, skipped the item and left the ledger InProgress (UHIS 1.10).
+     *
+     * <p>A txn_id collision with a concurrent request aborts the PostgreSQL transaction, so the per-row fallback of
+     * {@link #saveOfflineSyncsIdempotent} cannot run inside it. The whole unit is rolled back instead (an outbox
+     * entry of a rolled-back attempt is never published) and retried; the retry's pre-check sees the txnIds the
+     * other request committed and drops them, as the per-row fallback did. Households are still saved before their
+     * nested member ledgers are built, so a household dropped that way leaves no orphan member ledger.</p>
+     */
+    private List<OfflineSync> persistIngestAtomically(OfflineSyncOutboxService outboxService,
+                                                      List<OfflineSync> offlineSyncs, List<OfflineSync> txnLedgers,
+                                                      String requestId, String appVersion, String deviceId) {
+        for (int attempt = Constants.ONE; attempt < Constants.INGEST_TRANSACTION_MAX_ATTEMPTS; attempt++) {
+            try {
+                return ingestOnce(outboxService, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
+            } catch (DataIntegrityViolationException _) {
+                Logger.logWarn(StringUtil.concatString(Constants.LOG_INGEST_TXN_ID_COLLISION, requestId,
+                        " attempt=", String.valueOf(attempt)));
+                // The rolled-back attempt assigned identity ids; clear them so the rows are persisted fresh
+                // instead of merged (Hibernate 6.6 rejects merging a row that does not exist).
+                offlineSyncs.forEach(offlineSync -> offlineSync.setId(null));
+                txnLedgers.forEach(offlineSync -> offlineSync.setId(null));
+            }
+        }
+        return ingestOnce(outboxService, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
+    }
+
+    private List<OfflineSync> ingestOnce(OfflineSyncOutboxService outboxService, List<OfflineSync> offlineSyncs,
+                                         List<OfflineSync> txnLedgers, String requestId, String appVersion,
+                                         String deviceId) {
+        List<OfflineSync> saved = ingestTransactions.execute(status -> {
+            // saveAllAndEnqueue joins this transaction, so its pending event fires after the ledgers commit too.
+            List<OfflineSync> queued = insertUnclaimedTxnIds(offlineSyncs, outboxService::saveAllAndEnqueue);
+            List<OfflineSync> ledgers = new ArrayList<>(txnLedgers);
+            ledgers.addAll(constructNestedHouseholdMemberLedgers(queued, requestId, appVersion, deviceId));
+            insertUnclaimedTxnIds(ledgers, offlineSyncRepository::saveAll);
+            // Raise any constraint violation inside the callback, where it is retried, not at commit.
+            offlineSyncRepository.flush();
+            return queued;
+        });
+        return Objects.isNull(saved) ? List.of() : saved;
+    }
+
+    /**
+     * Inserts the rows whose txnId no row holds yet, deleted or not (the unique index covers both), through
+     * {@code persister}. Unlike {@link #saveOfflineSyncsIdempotent} there is no per-row fallback: this runs inside
+     * the single ingest transaction, and a collision is retried by {@link #persistIngestAtomically}.
+     */
+    private List<OfflineSync> insertUnclaimedTxnIds(List<OfflineSync> rows,
+                                                    UnaryOperator<List<OfflineSync>> persister) {
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        List<OfflineSync> toInsert = withoutKnownTxnIds(rows, this::findClaimedTxnIds);
+        return toInsert.isEmpty() ? List.of() : persister.apply(toInsert);
+    }
+
+    private Set<String> findClaimedTxnIds(Set<String> txnIds) {
+        if (txnIds.isEmpty()) {
+            return Set.of();
+        }
+        List<String> claimed = offlineSyncRepository.findClaimedTxnIds(new ArrayList<>(txnIds));
+        return Objects.isNull(claimed) ? Set.of() : new HashSet<>(claimed);
     }
 
     /**
@@ -869,27 +956,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (offlineSyncs.isEmpty()) {
             return offlineSyncs;
         }
-        for (OfflineSync offlineSync : offlineSyncs) {
-            offlineSync.setTxnId(normalizeTxnId(offlineSync.getTxnId()));
-        }
-        Set<String> incomingTxnIds = offlineSyncs.stream()
-                .map(OfflineSync::getTxnId)
-                .filter(Objects::nonNull)
-                .collect(Collectors.toSet());
-        Set<String> existingTxnIds = findExistingTxnIds(incomingTxnIds);
-        List<OfflineSync> toInsert = offlineSyncs.stream()
-                .filter(offlineSync -> {
-                    String txnId = offlineSync.getTxnId();
-                    if (Objects.isNull(txnId)) {
-                        return true;
-                    }
-                    if (existingTxnIds.contains(txnId)) {
-                        Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
-                        return false;
-                    }
-                    return true;
-                })
-                .toList();
+        List<OfflineSync> toInsert = withoutKnownTxnIds(offlineSyncs, this::findExistingTxnIds);
         if (toInsert.isEmpty()) {
             return List.of();
         }
@@ -910,6 +977,31 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
             return saved;
         }
+    }
+
+    /**
+     * Normalizes the rows' txnIds and drops each row whose txnId {@code knownTxnIds} reports as already held.
+     * Rows without txnId (legacy clients) are always kept.
+     */
+    private List<OfflineSync> withoutKnownTxnIds(List<OfflineSync> rows, UnaryOperator<Set<String>> knownTxnIds) {
+        for (OfflineSync offlineSync : rows) {
+            offlineSync.setTxnId(normalizeTxnId(offlineSync.getTxnId()));
+        }
+        Set<String> incomingTxnIds = rows.stream()
+                .map(OfflineSync::getTxnId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Set<String> known = knownTxnIds.apply(incomingTxnIds);
+        return rows.stream()
+                .filter(offlineSync -> {
+                    String txnId = offlineSync.getTxnId();
+                    if (Objects.nonNull(txnId) && known.contains(txnId)) {
+                        Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
+                        return false;
+                    }
+                    return true;
+                })
+                .toList();
     }
 
     private List<OfflineSync> persist(List<OfflineSync> rows, boolean publishable) {
@@ -1510,6 +1602,10 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     " instance=", instanceId, " -- message dropped, no offline_sync row to process"));
             return;
         }
+        if (isChildReplay(headers, offlineSync)) {
+            replayChildThroughParent(data, offlineSync);
+            return;
+        }
         // SUCCESS means the whole workflow finished. FAILED is terminal: validation, a removed type,
         // or the retry budget. A retryable failure stays InProgress, including after a FHIR id is stored.
         // UHIS-3190 only: with the feature off a redelivery is processed as it always was.
@@ -1669,6 +1765,57 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - Offline sync
      */
     private void processRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+        applyRequestData(data, offlineSync);
+        offlineSyncRepository.save(offlineSync);
+    }
+
+    /**
+     * True for a Failed Sync retry of one Assessment / HouseholdMember row, replayed through an envelope addressed
+     * to its parent map row (UHIS-3190 only; with the feature off such a replay is processed as it always was).
+     */
+    private boolean isChildReplay(MessageHeaders headers, OfflineSync parent) {
+        return reliability.isEnabled()
+                && Boolean.parseBoolean(String.valueOf(headers.get(Constants.FIELD_CHILD_REPLAY)))
+                && (Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP.equals(parent.getType())
+                    || Constants.HOUSEHOLD_MEMBER_MAP.equals(parent.getType()));
+    }
+
+    /**
+     * Processes the children in a child-replay envelope without touching the parent row (I-1 / UHIS-3483).
+     * <p>
+     * The parent is only the envelope's address: it usually finished long ago (Success), which is exactly why the
+     * normal path would drop this message as a duplicate delivery and leave the retried child InProgress. Here
+     * the envelope runs on a copy of the parent, which is never saved, so the parent keeps its status, request
+     * data and retry budget, and its own processing claim is not taken. Each child is still processed only under
+     * its own nested claim, and a child that already succeeded is skipped, so a replay cannot create a duplicate.
+     * A failure is logged and leaves the child as it stands; the admin can retry it again.
+     * </p>
+     */
+    private void replayChildThroughParent(String data, OfflineSync parent) {
+        Logger.logInfo(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX, Constants.LOG_CHILD_REPLAY,
+                String.valueOf(parent.getId()), " parentStatus=", parent.getStatus()));
+        OfflineSync envelope = new OfflineSync();
+        envelope.setId(parent.getId());
+        envelope.setType(parent.getType());
+        envelope.setStatus(parent.getStatus());
+        envelope.setRequestId(parent.getRequestId());
+        envelope.setAppVersion(parent.getAppVersion());
+        envelope.setDeviceId(parent.getDeviceId());
+        envelope.setCreatedBy(parent.getCreatedBy());
+        try {
+            applyRequestData(data, envelope);
+        } catch (Exception e) {
+            Logger.logError(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX, Constants.LOG_CHILD_REPLAY_FAILED,
+                    String.valueOf(parent.getId()), " - ", buildErrorMessage(e)), e);
+        } finally {
+            if (claimingEnabled()) {
+                processingClaim.stopTracking();
+            }
+            InternalAssertionContextHolder.clear();
+        }
+    }
+
+    private void applyRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
         switch (offlineSync.getType()) {
             case Constants.HOUSEHOLD:
                 processHouseholdData(data, offlineSync);
@@ -1688,7 +1835,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             default:
                 break;
         }
-        offlineSyncRepository.save(offlineSync);
     }
 
     /**
@@ -2125,15 +2271,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
                 householdMembers, requestId, appVersion, deviceId, userId,
                 this::constructMemberData, HouseholdMemberDTO::getTxnId);
-        offlineSyncs.forEach(offlineSync -> {
-            try {
-                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()),
-                        Constants.HOUSEHOLD_MEMBER, offlineSync);
-                offlineSyncRepository.save(offlineSync);
-            } catch (JsonProcessingException e) {
-                Logger.logError("Error while processing member request", e.getMessage());
-            }
-        });
+        offlineSyncs.forEach(offlineSync -> processNestedRow(offlineSync, Constants.HOUSEHOLD_MEMBER,
+                "Error while processing member request"));
     }
 
     /**
@@ -2151,14 +2290,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
                 assessments, requestId, appVersion, deviceId, userId,
                 this::constructAssessmentData, AssessmentDTO::getTxnId);
-        offlineSyncs.forEach(offlineSync -> {
-            try {
-                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.ASSESSMENT, offlineSync);
-                offlineSyncRepository.save(offlineSync);
-            } catch (JsonProcessingException e) {
-                Logger.logError("Error while processing assessment request", e.getMessage());
-            }
-        });
+        offlineSyncs.forEach(offlineSync -> processNestedRow(offlineSync, Constants.ASSESSMENT,
+                "Error while processing assessment request"));
     }
 
     /**
@@ -2176,14 +2309,60 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         List<OfflineSync> offlineSyncs = resolveOrCreateOfflineSyncs(
                 followUps, requestId, appVersion, deviceId, userId,
                 this::constructFollowUpData, FollowUpDTO::getTxnId);
-        offlineSyncs.forEach(offlineSync -> {
-            try {
-                processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), Constants.FOLLOW_UP, offlineSync);
-                offlineSyncRepository.save(offlineSync);
-            } catch (JsonProcessingException e) {
-                Logger.logError("Error while processing followup request", e.getMessage());
-            }
-        });
+        offlineSyncs.forEach(offlineSync -> processNestedRow(offlineSync, Constants.FOLLOW_UP,
+                "Error while processing followup request"));
+    }
+
+    /**
+     * Processes one child row (member / assessment / follow-up) that the consumer resolved from its queued row:
+     * a reused ledger, a row it just created, or a ledger it adopted after losing the insert (UHIS-3483).
+     * With UHIS-3190 claiming on, the row is first claimed with one atomic statement, so two consumers holding
+     * the same child (for example two maps carrying the same txnId) never both send it to spice-service. The
+     * consumer that does not get the claim skips the child: the holder finishes it, and if the holder dies its
+     * own queued row stays InProgress and is republished by the sweeper after the lease has expired.
+     */
+    private void processNestedRow(OfflineSync offlineSync, String type, String errorMessage) {
+        if (!claimNestedRow(offlineSync)) {
+            return;
+        }
+        try {
+            processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), type,
+                    offlineSync);
+            offlineSyncRepository.save(offlineSync);
+        } catch (JsonProcessingException e) {
+            Logger.logError(errorMessage, e.getMessage());
+        } finally {
+            endNestedRowClaim(offlineSync);
+        }
+    }
+
+    /**
+     * @return true when the row may be processed: claiming is off (original behaviour), or the claim was taken
+     */
+    private boolean claimNestedRow(OfflineSync offlineSync) {
+        if (!claimingEnabled() || Objects.isNull(offlineSync.getId())) {
+            return true;
+        }
+        OfflineSyncProcessingClaim.Outcome claim = processingClaim.claimNested(offlineSync.getId());
+        if (!claim.acquired()) {
+            Logger.logInfo(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX, Constants.LOG_NESTED_CLAIM_SKIPPED,
+                    String.valueOf(offlineSync.getId()), Constants.LOG_TXN_ID, String.valueOf(offlineSync.getTxnId())));
+            return false;
+        }
+        // The claim may have moved a Failed child back to InProgress; keep the entity in step with the row.
+        offlineSync.setStatus(Constants.IN_PROGRESS);
+        offlineSync.setProcessingStartedAt(claim.ownedAt());
+        Logger.logInfo(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX, Constants.LOG_NESTED_CLAIM_ACQUIRED,
+                String.valueOf(offlineSync.getId()), Constants.LOG_TXN_ID, String.valueOf(offlineSync.getTxnId()),
+                Constants.LOG_NESTED_CLAIM_PREVIOUS, String.valueOf(claim.previousStartedAt())));
+        return true;
+    }
+
+    private void endNestedRowClaim(OfflineSync offlineSync) {
+        if (!claimingEnabled() || Objects.isNull(offlineSync.getId())) {
+            return;
+        }
+        processingClaim.endNested(offlineSync.getId(), Constants.IN_PROGRESS.equals(offlineSync.getStatus()));
     }
 
     @FunctionalInterface
@@ -2214,21 +2393,68 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 List<OfflineSync> refreshed = constructor.construct(
                         List.of(item), requestId, appVersion, deviceId, userId);
                 if (!refreshed.isEmpty()) {
-                    OfflineSync built = refreshed.get(Constants.ZERO);
-                    existing.setRequestData(built.getRequestData());
-                    existing.setReferenceId(built.getReferenceId());
-                    existing.setRequestTime(built.getRequestTime());
-                    existing.setAppVersion(appVersion);
-                    existing.setDeviceId(deviceId);
+                    refreshLedgerRow(existing, refreshed.get(Constants.ZERO), appVersion, deviceId);
                 }
                 toProcess.add(existing);
             }
         }
         if (!toCreate.isEmpty()) {
-            toProcess.addAll(saveOfflineSyncsIdempotent(
-                    constructor.construct(toCreate, requestId, appVersion, deviceId, userId)));
+            List<OfflineSync> constructed = constructor.construct(toCreate, requestId, appVersion, deviceId, userId);
+            List<OfflineSync> saved = saveOfflineSyncsIdempotent(constructed);
+            toProcess.addAll(saved);
+            toProcess.addAll(adoptConflictingLedgerRows(constructed, saved, appVersion, deviceId));
         }
         return toProcess;
+    }
+
+    /**
+     * Copies the freshly built request data onto an existing txnId ledger row so the consumer processes it.
+     */
+    private void refreshLedgerRow(OfflineSync existing, OfflineSync built, String appVersion, String deviceId) {
+        existing.setRequestData(built.getRequestData());
+        existing.setReferenceId(built.getReferenceId());
+        existing.setRequestTime(built.getRequestTime());
+        existing.setAppVersion(appVersion);
+        existing.setDeviceId(deviceId);
+    }
+
+    /**
+     * UHIS-3483: when the consumer looks a ledger row up before the ingest transaction that creates it has
+     * committed, it finds nothing and builds a new row; the insert then loses the race on the unique txn_id
+     * index and {@link #saveOfflineSyncsIdempotent(List)} drops the item as a duplicate. That row is the
+     * ledger the client's item was recorded under, and nothing else will ever process it, so it stays
+     * InProgress forever and the data never reaches FHIR. Re-read each dropped txnId and, when the row
+     * exists and has not succeeded, hand it back for processing exactly as the first lookup would have.
+     *
+     * @param constructed rows built for the items that were not found on the first lookup
+     * @param saved       rows that were actually inserted
+     * @return existing, not yet successful ledger rows to process (never contains a row twice)
+     */
+    private List<OfflineSync> adoptConflictingLedgerRows(List<OfflineSync> constructed, List<OfflineSync> saved,
+                                                         String appVersion, String deviceId) {
+        Set<String> handledTxnIds = saved.stream()
+                .map(OfflineSync::getTxnId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(HashSet::new));
+        List<OfflineSync> adopted = new ArrayList<>();
+        for (OfflineSync built : constructed) {
+            String txnId = normalizeTxnId(built.getTxnId());
+            if (Objects.isNull(txnId) || !handledTxnIds.add(txnId)) {
+                continue;
+            }
+            OfflineSync existing = offlineSyncRepository.findByTxnIdAndIsDeletedFalse(txnId);
+            if (Objects.isNull(existing)) {
+                Logger.logWarn("[DEDUP] txnId=" + txnId + " was dropped on insert but no ledger row was found");
+            } else if (Constants.SUCCESS.equals(existing.getStatus())) {
+                Logger.logInfo("[DEDUP] Skipping already-successful txnId=" + txnId);
+            } else {
+                Logger.logInfo("[DEDUP] Adopting ledger row id=" + existing.getId() + " status="
+                        + existing.getStatus() + " for txnId=" + txnId);
+                refreshLedgerRow(existing, built, appVersion, deviceId);
+                adopted.add(existing);
+            }
+        }
+        return adopted;
     }
 
     /**

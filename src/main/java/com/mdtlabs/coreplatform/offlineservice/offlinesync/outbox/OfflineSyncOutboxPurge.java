@@ -74,8 +74,10 @@ public class OfflineSyncOutboxPurge {
     @SchedulerLock(name = "TaskScheduler_offlineSyncOutboxPurge",
             lockAtLeastFor = "${app.outbox.retention.lock-at-least:PT30S}",
             lockAtMostFor = "${app.outbox.retention.lock-at-most:PT5M}")
-    public int purgePublished() {
-        return purge(this::deleteBatch);
+    public void purgePublished() {
+        // void on purpose: ShedLock refuses to lock a scheduled method that returns a primitive, which made
+        // every run fail with LockingNotSupportedException and left the retention below unapplied (UHIS-3515).
+        purge(this::deleteBatch);
     }
 
     int purge(ToIntFunction<Date> delete) {

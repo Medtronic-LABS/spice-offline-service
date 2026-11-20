@@ -60,7 +60,7 @@ public class JdbcArchiveStore implements ArchiveStore {
         return inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(target.selectCandidatesSql())) {
                 statement.setLong(1, afterId);
-                int next = bindCutoffs(statement, 2, target, cutoffs);
+                int next = bindCutoffs(statement, 2, target.windowCutoffOrder(), cutoffs);
                 statement.setInt(next, limit);
                 List<Candidate> candidates = new ArrayList<>();
                 try (ResultSet rows = statement.executeQuery()) {
@@ -96,7 +96,7 @@ public class JdbcArchiveStore implements ArchiveStore {
             try (PreparedStatement statement = connection.prepareStatement(target.moveSql(columns))) {
                 Array idArray = connection.createArrayOf("bigint", ids.toArray());
                 statement.setArray(1, idArray);
-                bindCutoffs(statement, 2, target, cutoffs);
+                bindCutoffs(statement, 2, target.cutoffOrder(), cutoffs);
                 return statement.executeUpdate();
             }
         });
@@ -107,7 +107,7 @@ public class JdbcArchiveStore implements ArchiveStore {
     public Map<String, Long> countEligible(ArchiveTarget target, Cutoffs cutoffs) {
         return inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(target.countEligibleSql())) {
-                bindCutoffs(statement, 1, target, cutoffs);
+                bindCutoffs(statement, 1, target.cutoffOrder(), cutoffs);
                 Map<String, Long> counts = new LinkedHashMap<>();
                 try (ResultSet rows = statement.executeQuery()) {
                     while (rows.next()) {
@@ -119,10 +119,10 @@ public class JdbcArchiveStore implements ArchiveStore {
         });
     }
 
-    private int bindCutoffs(PreparedStatement statement, int start, ArchiveTarget target, Cutoffs cutoffs)
+    private int bindCutoffs(PreparedStatement statement, int start, List<ArchiveTarget.Cutoff> order, Cutoffs cutoffs)
             throws SQLException {
         int index = start;
-        for (ArchiveTarget.Cutoff cutoff : target.cutoffOrder()) {
+        for (ArchiveTarget.Cutoff cutoff : order) {
             statement.setTimestamp(index++, Timestamp.from(cutoffs.of(cutoff)), utc());
         }
         return index;

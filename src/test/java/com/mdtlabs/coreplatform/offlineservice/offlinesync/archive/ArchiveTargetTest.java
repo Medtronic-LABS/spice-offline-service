@@ -55,10 +55,25 @@ class ArchiveTargetTest {
     }
 
     @Test
+    void candidatesArePickedByTheWindowAloneSoTheSelectStopsAtTheBatchSize() {
+        for (ArchiveTarget target : ArchiveTarget.values()) {
+            String select = target.selectCandidatesSql();
+
+            assertTrue(select.contains(target.window()), target.name());
+            assertTrue(target.eligible().startsWith(target.window() + "\n  AND "), target.name());
+            assertFalse(select.contains("NOT EXISTS"), target.name());
+            assertFalse(select.contains("max(n.id)"), target.name());
+        }
+    }
+
+    @Test
     void everyQuestionMarkInTheRuleHasACutoff() {
         for (ArchiveTarget target : ArchiveTarget.values()) {
             assertEquals(count(target.eligible(), '?'), target.cutoffOrder().size(), target.name());
+            assertEquals(count(target.window(), '?'), target.windowCutoffOrder().size(), target.name());
         }
+        assertEquals(List.of(ArchiveTarget.Cutoff.SUCCESS, ArchiveTarget.Cutoff.NON_SUCCESS),
+                ArchiveTarget.OFFLINE_SYNC_LOG.cutoffOrder());
         assertEquals(List.of(ArchiveTarget.Cutoff.SUCCESS, ArchiveTarget.Cutoff.NON_SUCCESS, ArchiveTarget.Cutoff.SUCCESS,
                 ArchiveTarget.Cutoff.NON_SUCCESS), ArchiveTarget.OFFLINE_SYNC.cutoffOrder());
     }

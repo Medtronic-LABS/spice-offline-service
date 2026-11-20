@@ -112,7 +112,7 @@ class JdbcArchiveStoreTest {
     }
 
     @Test
-    void findsCandidatesAfterTheLastIdWithTheCutoffsInTheTargetsOrderAsUtc() throws SQLException {
+    void findsCandidatesAfterTheLastIdWithTheWindowCutoffsAsUtc() throws SQLException {
         PreparedStatement statement = mock(PreparedStatement.class);
         when(connection.prepareStatement(ArchiveTarget.OFFLINE_SYNC.selectCandidatesSql())).thenReturn(statement);
         ResultSet rows = mock(ResultSet.class);
@@ -130,9 +130,22 @@ class JdbcArchiveStoreTest {
         binds.verify(statement).setLong(1, 10L);
         binds.verify(statement).setTimestamp(eq(2), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
         binds.verify(statement).setTimestamp(eq(3), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
+        binds.verify(statement).setInt(4, 500);
+    }
+
+    @Test
+    void movesWithEveryCutoffOfTheWholeRuleAfterTheIds() throws SQLException {
+        List<String> columns = List.of("id", "created_at");
+        PreparedStatement statement = mock(PreparedStatement.class);
+        when(connection.prepareStatement(ArchiveTarget.OFFLINE_SYNC.moveSql(columns))).thenReturn(statement);
+
+        store.move(ArchiveTarget.OFFLINE_SYNC, columns, List.of(1L), CUTOFFS);
+
+        InOrder binds = inOrder(statement);
+        binds.verify(statement).setTimestamp(eq(2), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
+        binds.verify(statement).setTimestamp(eq(3), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
         binds.verify(statement).setTimestamp(eq(4), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
         binds.verify(statement).setTimestamp(eq(5), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
-        binds.verify(statement).setInt(6, 500);
     }
 
     @Test

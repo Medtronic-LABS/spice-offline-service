@@ -5,10 +5,12 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.archive.ArchiveTarget.Param;
 
 class ArchiveTargetTest {
 
@@ -55,12 +57,45 @@ class ArchiveTargetTest {
     }
 
     @Test
-    void everyQuestionMarkInTheRuleHasACutoff() {
+    void candidatesArePickedByTheWindowAloneSoTheSelectStopsAtTheBatchSize() {
         for (ArchiveTarget target : ArchiveTarget.values()) {
-            assertEquals(count(target.eligible(), '?'), target.cutoffOrder().size(), target.name());
+            String select = target.selectCandidatesSql();
+
+            assertTrue(select.contains(target.window()), target.name());
+            assertTrue(target.eligible().startsWith(target.window() + "\n  AND "), target.name());
+            assertFalse(select.contains("NOT EXISTS"), target.name());
+            assertFalse(select.contains("max(n.id)"), target.name());
         }
-        assertEquals(List.of(ArchiveTarget.Cutoff.SUCCESS, ArchiveTarget.Cutoff.NON_SUCCESS, ArchiveTarget.Cutoff.SUCCESS,
-                ArchiveTarget.Cutoff.NON_SUCCESS), ArchiveTarget.OFFLINE_SYNC.cutoffOrder());
+    }
+
+    @Test
+    void migratedSuccessRowsOfTheMigrationTypesUseTheMigrationWindowOnlyWhenDeviceAndVersionBothMatch() {
+        String rule = ArchiveTarget.OFFLINE_SYNC.eligible();
+
+        for (String alias : List.of("o", "s")) {
+            assertTrue(rule.contains("(" + alias + ".status = 'Success' AND " + alias + ".updated_at < ? AND "
+                    + alias + ".type = ANY(?)"), alias);
+            assertTrue(rule.contains("AND LOWER(TRIM(" + alias + ".device_id)) = ANY(?) AND " + alias
+                    + ".app_version = ?)"), alias);
+        }
+    }
+
+    @Test
+    void logSuccessRowsUseTheLogWindow() {
+        assertEquals(List.of(Param.LOG_SUCCESS, Param.NON_SUCCESS), ArchiveTarget.OFFLINE_SYNC_LOG.params());
+        assertFalse(ArchiveTarget.OFFLINE_SYNC_LOG.eligible().contains("device_id"));
+    }
+
+    @Test
+    void everyQuestionMarkInTheRuleHasAValue() {
+        for (ArchiveTarget target : ArchiveTarget.values()) {
+            assertEquals(count(target.eligible(), '?'), target.params().size(), target.name());
+            assertEquals(count(target.window(), '?'), target.windowParams().size(), target.name());
+        }
+        List<Param> age = List.of(Param.SUCCESS, Param.MIGRATION_SUCCESS, Param.MIGRATION_TYPES,
+                Param.MIGRATION_DEVICE_IDS, Param.MIGRATION_APP_VERSION, Param.NON_SUCCESS);
+        assertEquals(age, ArchiveTarget.OFFLINE_SYNC.windowParams());
+        assertEquals(Stream.concat(age.stream(), age.stream()).toList(), ArchiveTarget.OFFLINE_SYNC.params());
     }
 
     @Test

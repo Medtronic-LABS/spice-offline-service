@@ -8,12 +8,12 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 /**
  * A live table and the archive table its old rows move to, with the rule that says which rows may move.
  * <p>
- * The rule has two SQL fragments with {@code ?} markers for the two cut-off times: the window (age and status,
- * checked row by row) and the guards (checks against other rows). Candidates are picked by the window alone, so
- * the select walks the id index and stops at the batch size. With the guards in it, the planner misjudged how
- * many rows pass and scanned the whole table for every batch. The move statement checks the whole rule against
- * the rows as they are now, so a candidate that a guard holds back, or that changed in between, is left alone.
- * {@link #windowCutoffOrder} and {@link #cutoffOrder} list, in order, which cut-off each marker takes.
+ * The rule has two SQL fragments with {@code ?} markers: the window (age and status, checked row by row) and the
+ * guards (checks against other rows). Candidates are picked by the window alone, so the select walks the id index
+ * and stops at the batch size. With the guards in it, the planner misjudged how many rows pass and scanned the
+ * whole table for every batch. The move statement checks the whole rule against the rows as they are now, so a
+ * candidate that a guard holds back, or that changed in between, is left alone. {@link #windowParams} and
+ * {@link #params} list, in order, which value each marker takes.
  * </p>
  */
 public enum ArchiveTarget {
@@ -21,27 +21,27 @@ public enum ArchiveTarget {
     /**
      * Success rows not updated for the success window, and rows in any other status (Failed, InProgress,
      * Pending) not updated for the non-success window, which matches the Failed Sync screen's longest look-back.
-     * A row only moves when every other live row of its request is also old enough to move, so a failed row that
-     * is waiting for a retry never loses its parent map row. Rows with a pending outbox message, soft-deleted
-     * rows and rows without a created_at (it is the partition key) are left alone. IS DISTINCT FROM puts a NULL
-     * status in the non-success window instead of never moving it.
+     * Migrated Success rows of the migration types use the shorter migration window: device uploads
+     * keep the full window because upload de-duplication only checks the live table, and the migration sends a
+     * new requestId every time, so it never relies on that. A row only moves when every other live row of its
+     * request is also old enough to move, so a failed row that is waiting for a retry never loses its parent map
+     * row. Rows with a pending outbox message, soft-deleted rows and rows without a created_at (it is the
+     * partition key) are left alone. IS DISTINCT FROM puts a NULL status in the non-success window instead of
+     * never moving it.
      */
-    OFFLINE_SYNC("offline_sync", "offline_sync_archive", """
-            o.is_deleted = false
-              AND o.created_at IS NOT NULL
-              AND ((o.status = '%1$s' AND o.updated_at < ?) OR (o.status IS DISTINCT FROM '%1$s' AND o.updated_at < ?))
-            """.formatted(Constants.SUCCESS), """
+    OFFLINE_SYNC("offline_sync", "offline_sync_archive",
+            "o.is_deleted = false\n  AND o.created_at IS NOT NULL\n  AND (" + offlineSyncAge("o") + ")",
+            offlineSyncAgeParams(), """
             NOT EXISTS (SELECT 1 FROM offline_sync_outbox b
-                        WHERE b.offline_sync_id = o.id AND b.publish_status = '%2$s')
+                        WHERE b.offline_sync_id = o.id AND b.publish_status = '%s')
               AND NOT EXISTS (SELECT 1 FROM offline_sync s
                               WHERE s.request_id = o.request_id AND s.id <> o.id AND s.is_deleted = false
-                                AND NOT ((s.status = '%1$s' AND s.updated_at < ?)
-                                      OR (s.status IS DISTINCT FROM '%1$s' AND s.updated_at < ?)))
-            """.formatted(Constants.SUCCESS, Constants.OUTBOX_PENDING),
-            List.of(Cutoff.SUCCESS, Cutoff.NON_SUCCESS)),
+                                AND NOT (%s))
+            """.formatted(Constants.OUTBOX_PENDING, offlineSyncAge("s")),
+            offlineSyncAgeParams()),
 
     /**
-     * Success log rows older than the success window, rows in any other status older than the non-success
+     * Success log rows older than the log success window, rows in any other status older than the non-success
      * window, except the newest "create" row of each user, which {@code fetchUserOfflineSyncDetails} reads to
      * show the user's last sync, however old it is. The test is written with IS DISTINCT FROM so a row whose
      * method_name is NULL (every row from before that column existed) is not skipped: NOT (NULL AND ...) would be
@@ -50,35 +50,54 @@ public enum ArchiveTarget {
     OFFLINE_SYNC_LOG("offline_sync_log", "offline_sync_log_archive", """
             o.created_at IS NOT NULL
               AND ((o.status = '%1$s' AND o.created_at < ?) OR (o.status IS DISTINCT FROM '%1$s' AND o.created_at < ?))
-            """.formatted(Constants.SUCCESS), """
+            """.formatted(Constants.SUCCESS), List.of(Param.LOG_SUCCESS, Param.NON_SUCCESS), """
             (o.method_name IS DISTINCT FROM '%1$s' OR o.created_by IS NULL
                OR o.id <> (SELECT max(n.id) FROM offline_sync_log n
                            WHERE n.method_name = o.method_name AND n.created_by = o.created_by))
             """.formatted(Constants.CREATE_METHOD),
             List.of());
 
-    /** Which cut-off time a {@code ?} marker in the rule takes. */
-    public enum Cutoff { SUCCESS, NON_SUCCESS }
+    /** Which value a {@code ?} marker in the rule takes. */
+    public enum Param {
+        SUCCESS, NON_SUCCESS, LOG_SUCCESS, MIGRATION_SUCCESS, MIGRATION_TYPES, MIGRATION_DEVICE_IDS,
+        MIGRATION_APP_VERSION
+    }
 
     private final String table;
     private final String archiveTable;
     private final String window;
     private final String eligible;
-    private final List<Cutoff> windowCutoffOrder;
-    private final List<Cutoff> cutoffOrder;
+    private final List<Param> windowParams;
+    private final List<Param> params;
 
     /**
-     * @param window       age and status checks; its two markers take the success then the non-success cut-off
+     * @param window       age and status checks
+     * @param windowParams the value each marker in {@code window} takes, in order
      * @param guards       checks against other rows, applied by the move only
-     * @param guardCutoffs the cut-off each marker in {@code guards} takes, in order
+     * @param guardParams  the value each marker in {@code guards} takes, in order
      */
-    ArchiveTarget(String table, String archiveTable, String window, String guards, List<Cutoff> guardCutoffs) {
+    ArchiveTarget(String table, String archiveTable, String window, List<Param> windowParams, String guards,
+                  List<Param> guardParams) {
         this.table = table;
         this.archiveTable = archiveTable;
         this.window = window.strip();
         this.eligible = this.window + "\n  AND " + guards.strip();
-        this.windowCutoffOrder = List.of(Cutoff.SUCCESS, Cutoff.NON_SUCCESS);
-        this.cutoffOrder = Stream.concat(windowCutoffOrder.stream(), guardCutoffs.stream()).toList();
+        this.windowParams = windowParams;
+        this.params = Stream.concat(windowParams.stream(), guardParams.stream()).toList();
+    }
+
+    /** Whether the offline_sync row {@code alias} is old enough for its status, type and source. */
+    private static String offlineSyncAge(String alias) {
+        return """
+                (%1$s.status = '%2$s' AND %1$s.updated_at < ?)
+                  OR (%1$s.status = '%2$s' AND %1$s.updated_at < ? AND %1$s.type = ANY(?)
+                      AND LOWER(TRIM(%1$s.device_id)) = ANY(?) AND %1$s.app_version = ?)
+                  OR (%1$s.status IS DISTINCT FROM '%2$s' AND %1$s.updated_at < ?)""".formatted(alias, Constants.SUCCESS);
+    }
+
+    private static List<Param> offlineSyncAgeParams() {
+        return List.of(Param.SUCCESS, Param.MIGRATION_SUCCESS, Param.MIGRATION_TYPES, Param.MIGRATION_DEVICE_IDS,
+                Param.MIGRATION_APP_VERSION, Param.NON_SUCCESS);
     }
 
     public String table() {
@@ -99,14 +118,14 @@ public enum ArchiveTarget {
         return eligible;
     }
 
-    /** The cut-off of each marker in {@link #window}. */
-    public List<Cutoff> windowCutoffOrder() {
-        return windowCutoffOrder;
+    /** The value of each marker in {@link #window}. */
+    public List<Param> windowParams() {
+        return windowParams;
     }
 
-    /** The cut-off of each marker in {@link #eligible}. */
-    public List<Cutoff> cutoffOrder() {
-        return cutoffOrder;
+    /** The value of each marker in {@link #eligible}. */
+    public List<Param> params() {
+        return params;
     }
 
     /** Next batch of rows inside the window, oldest id first, after {@code id > ?}. */

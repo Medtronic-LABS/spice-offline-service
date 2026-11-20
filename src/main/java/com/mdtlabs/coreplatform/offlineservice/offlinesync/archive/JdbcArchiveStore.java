@@ -6,6 +6,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.LinkedHashMap;
@@ -56,11 +57,11 @@ public class JdbcArchiveStore implements ArchiveStore {
     }
 
     @Override
-    public List<Candidate> findCandidates(ArchiveTarget target, long afterId, Cutoffs cutoffs, int limit) {
+    public List<Candidate> findCandidates(ArchiveTarget target, long afterId, Retention retention, int limit) {
         return inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(target.selectCandidatesSql())) {
                 statement.setLong(1, afterId);
-                int next = bindCutoffs(statement, 2, target.windowCutoffOrder(), cutoffs);
+                int next = bind(connection, statement, 2, target.windowParams(), retention);
                 statement.setInt(next, limit);
                 List<Candidate> candidates = new ArrayList<>();
                 try (ResultSet rows = statement.executeQuery()) {
@@ -74,7 +75,7 @@ public class JdbcArchiveStore implements ArchiveStore {
     }
 
     @Override
-    public void ensurePartition(ArchiveTarget target, java.time.Instant createdAt) {
+    public void ensurePartition(ArchiveTarget target, Instant createdAt) {
         inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(ENSURE_PARTITION_SQL)) {
                 statement.setString(1, target.archiveTable());
@@ -91,12 +92,12 @@ public class JdbcArchiveStore implements ArchiveStore {
     }
 
     @Override
-    public int move(ArchiveTarget target, List<String> columns, List<Long> ids, Cutoffs cutoffs) {
+    public int move(ArchiveTarget target, List<String> columns, List<Long> ids, Retention retention) {
         Integer moved = inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(target.moveSql(columns))) {
                 Array idArray = connection.createArrayOf("bigint", ids.toArray());
                 statement.setArray(1, idArray);
-                bindCutoffs(statement, 2, target.cutoffOrder(), cutoffs);
+                bind(connection, statement, 2, target.params(), retention);
                 return statement.executeUpdate();
             }
         });
@@ -104,10 +105,10 @@ public class JdbcArchiveStore implements ArchiveStore {
     }
 
     @Override
-    public Map<String, Long> countEligible(ArchiveTarget target, Cutoffs cutoffs) {
+    public Map<String, Long> countEligible(ArchiveTarget target, Retention retention) {
         return inTransaction(connection -> {
             try (PreparedStatement statement = connection.prepareStatement(target.countEligibleSql())) {
-                bindCutoffs(statement, 1, target.cutoffOrder(), cutoffs);
+                bind(connection, statement, 1, target.params(), retention);
                 Map<String, Long> counts = new LinkedHashMap<>();
                 try (ResultSet rows = statement.executeQuery()) {
                     while (rows.next()) {
@@ -119,13 +120,32 @@ public class JdbcArchiveStore implements ArchiveStore {
         });
     }
 
-    private int bindCutoffs(PreparedStatement statement, int start, List<ArchiveTarget.Cutoff> order, Cutoffs cutoffs)
-            throws SQLException {
+    private static int bind(Connection connection, PreparedStatement statement, int start,
+                            List<ArchiveTarget.Param> params, Retention retention) throws SQLException {
+        Migration migration = retention.migration();
         int index = start;
-        for (ArchiveTarget.Cutoff cutoff : order) {
-            statement.setTimestamp(index++, Timestamp.from(cutoffs.of(cutoff)), utc());
+        for (ArchiveTarget.Param param : params) {
+            switch (param) {
+                case SUCCESS -> setTime(statement, index, retention.successBefore());
+                case NON_SUCCESS -> setTime(statement, index, retention.nonSuccessBefore());
+                case LOG_SUCCESS -> setTime(statement, index, retention.logSuccessBefore());
+                case MIGRATION_SUCCESS -> setTime(statement, index, migration.successBefore());
+                case MIGRATION_TYPES -> setTexts(connection, statement, index, migration.types());
+                case MIGRATION_DEVICE_IDS -> setTexts(connection, statement, index, migration.deviceIds());
+                case MIGRATION_APP_VERSION -> statement.setString(index, migration.appVersion());
+            }
+            index++;
         }
         return index;
+    }
+
+    private static void setTime(PreparedStatement statement, int index, Instant time) throws SQLException {
+        statement.setTimestamp(index, Timestamp.from(time), utc());
+    }
+
+    private static void setTexts(Connection connection, PreparedStatement statement, int index, List<String> values)
+            throws SQLException {
+        statement.setArray(index, connection.createArrayOf("text", values.toArray()));
     }
 
     /** Reads and binds timestamps as UTC, whatever the pod's default zone, to match how the months are grouped. */

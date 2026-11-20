@@ -34,7 +34,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.archive.ArchiveStore.Candidate;
-import com.mdtlabs.coreplatform.offlineservice.offlinesync.archive.ArchiveStore.Cutoffs;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.archive.ArchiveStore.Migration;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.archive.ArchiveStore.Retention;
 
 import jakarta.persistence.EntityManager;
 
@@ -44,7 +45,12 @@ class JdbcArchiveStoreTest {
 
     private static final Instant NON_SUCCESS_BEFORE = Instant.parse("2026-08-14T04:00:00Z");
 
-    private static final Cutoffs CUTOFFS = new Cutoffs(SUCCESS_BEFORE, NON_SUCCESS_BEFORE);
+    private static final Instant LOG_SUCCESS_BEFORE = Instant.parse("2026-11-05T04:00:00Z");
+
+    private static final Instant MIGRATION_SUCCESS_BEFORE = Instant.parse("2026-11-06T04:00:00Z");
+
+    private static final Retention RETENTION = new Retention(SUCCESS_BEFORE, NON_SUCCESS_BEFORE, LOG_SUCCESS_BEFORE,
+            new Migration(MIGRATION_SUCCESS_BEFORE, List.of("Assessment"), List.of("dev-1"), "1.0.0"));
 
     private Session session;
 
@@ -111,10 +117,25 @@ class JdbcArchiveStoreTest {
         verify(statement).setString(1, "offline_sync_log");
     }
 
+    /** The age binds of one offline_sync row, from {@code start}: Success, migrated Success, then any other status. */
+    private void verifyOfflineSyncAgeBinds(InOrder binds, PreparedStatement statement, int start, Array types,
+                                           Array deviceIds) throws SQLException {
+        binds.verify(statement).setTimestamp(eq(start), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
+        binds.verify(statement).setTimestamp(eq(start + 1), eq(Timestamp.from(MIGRATION_SUCCESS_BEFORE)), utc());
+        binds.verify(statement).setArray(start + 2, types);
+        binds.verify(statement).setArray(start + 3, deviceIds);
+        binds.verify(statement).setString(start + 4, "1.0.0");
+        binds.verify(statement).setTimestamp(eq(start + 5), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
+    }
+
     @Test
-    void findsCandidatesAfterTheLastIdWithTheWindowCutoffsAsUtc() throws SQLException {
+    void findsCandidatesAfterTheLastIdWithTheWindowValuesAsUtc() throws SQLException {
         PreparedStatement statement = mock(PreparedStatement.class);
         when(connection.prepareStatement(ArchiveTarget.OFFLINE_SYNC.selectCandidatesSql())).thenReturn(statement);
+        Array types = mock(Array.class);
+        Array deviceIds = mock(Array.class);
+        when(connection.createArrayOf("text", new Object[] {"Assessment"})).thenReturn(types);
+        when(connection.createArrayOf("text", new Object[] {"dev-1"})).thenReturn(deviceIds);
         ResultSet rows = mock(ResultSet.class);
         when(statement.executeQuery()).thenReturn(rows);
         when(rows.next()).thenReturn(true, true, false);
@@ -123,29 +144,30 @@ class JdbcArchiveStoreTest {
         Instant second = Instant.parse("2026-04-01T00:30:00Z");
         when(rows.getTimestamp(eq(2), utc())).thenReturn(Timestamp.from(first), Timestamp.from(second));
 
-        List<Candidate> candidates = store.findCandidates(ArchiveTarget.OFFLINE_SYNC, 10L, CUTOFFS, 500);
+        List<Candidate> candidates = store.findCandidates(ArchiveTarget.OFFLINE_SYNC, 10L, RETENTION, 500);
 
         assertEquals(List.of(new Candidate(11L, first), new Candidate(12L, second)), candidates);
         InOrder binds = inOrder(statement);
         binds.verify(statement).setLong(1, 10L);
-        binds.verify(statement).setTimestamp(eq(2), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
-        binds.verify(statement).setTimestamp(eq(3), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
-        binds.verify(statement).setInt(4, 500);
+        verifyOfflineSyncAgeBinds(binds, statement, 2, types, deviceIds);
+        binds.verify(statement).setInt(8, 500);
     }
 
     @Test
-    void movesWithEveryCutoffOfTheWholeRuleAfterTheIds() throws SQLException {
+    void movesWithEveryValueOfTheWholeRuleAfterTheIdsSoSiblingsAreAgedTheSameWay() throws SQLException {
         List<String> columns = List.of("id", "created_at");
         PreparedStatement statement = mock(PreparedStatement.class);
         when(connection.prepareStatement(ArchiveTarget.OFFLINE_SYNC.moveSql(columns))).thenReturn(statement);
+        Array types = mock(Array.class);
+        Array deviceIds = mock(Array.class);
+        when(connection.createArrayOf("text", new Object[] {"Assessment"})).thenReturn(types);
+        when(connection.createArrayOf("text", new Object[] {"dev-1"})).thenReturn(deviceIds);
 
-        store.move(ArchiveTarget.OFFLINE_SYNC, columns, List.of(1L), CUTOFFS);
+        store.move(ArchiveTarget.OFFLINE_SYNC, columns, List.of(1L), RETENTION);
 
         InOrder binds = inOrder(statement);
-        binds.verify(statement).setTimestamp(eq(2), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
-        binds.verify(statement).setTimestamp(eq(3), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
-        binds.verify(statement).setTimestamp(eq(4), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
-        binds.verify(statement).setTimestamp(eq(5), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
+        verifyOfflineSyncAgeBinds(binds, statement, 2, types, deviceIds);
+        verifyOfflineSyncAgeBinds(binds, statement, 8, types, deviceIds);
     }
 
     @Test
@@ -170,12 +192,12 @@ class JdbcArchiveStoreTest {
         when(connection.createArrayOf("bigint", new Object[] {1L, 2L})).thenReturn(ids);
         when(statement.executeUpdate()).thenReturn(2);
 
-        int moved = store.move(ArchiveTarget.OFFLINE_SYNC_LOG, columns, List.of(1L, 2L), CUTOFFS);
+        int moved = store.move(ArchiveTarget.OFFLINE_SYNC_LOG, columns, List.of(1L, 2L), RETENTION);
 
         assertEquals(2, moved);
         InOrder binds = inOrder(statement);
         binds.verify(statement).setArray(1, ids);
-        binds.verify(statement).setTimestamp(eq(2), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
+        binds.verify(statement).setTimestamp(eq(2), eq(Timestamp.from(LOG_SUCCESS_BEFORE)), utc());
         binds.verify(statement).setTimestamp(eq(3), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
     }
 
@@ -183,7 +205,7 @@ class JdbcArchiveStoreTest {
     void aMoveWhoseTransactionGivesNoResultCountsAsNothingMoved() {
         doReturn(null).when(session).doReturningWork(any());
 
-        assertEquals(0, store.move(ArchiveTarget.OFFLINE_SYNC, List.of("id"), List.of(1L), CUTOFFS));
+        assertEquals(0, store.move(ArchiveTarget.OFFLINE_SYNC, List.of("id"), List.of(1L), RETENTION));
     }
 
     @Test
@@ -196,10 +218,10 @@ class JdbcArchiveStoreTest {
         when(rows.getString(1)).thenReturn("Success", "Failed");
         when(rows.getLong(2)).thenReturn(7L, 3L);
 
-        Map<String, Long> counts = store.countEligible(ArchiveTarget.OFFLINE_SYNC_LOG, CUTOFFS);
+        Map<String, Long> counts = store.countEligible(ArchiveTarget.OFFLINE_SYNC_LOG, RETENTION);
 
         assertEquals(Map.of("Success", 7L, "Failed", 3L), counts);
-        verify(statement).setTimestamp(eq(1), eq(Timestamp.from(SUCCESS_BEFORE)), utc());
+        verify(statement).setTimestamp(eq(1), eq(Timestamp.from(LOG_SUCCESS_BEFORE)), utc());
         verify(statement).setTimestamp(eq(2), eq(Timestamp.from(NON_SUCCESS_BEFORE)), utc());
     }
 

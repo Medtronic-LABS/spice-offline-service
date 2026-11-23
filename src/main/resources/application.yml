@@ -252,10 +252,22 @@ app:
   # after non-success-days. Keep non-success-days at least the Failed Sync screen's 90-day look-back, or old
   # failures drop off that screen. A run does at most max-batches batches per table, so the first run over a large
   # history is spread over several nights. dry-run only logs how many rows would move.
+  # log-success-days is the Success window of offline_sync_log alone; each user's newest create row stays, as the
+  # user's last sync date is read from it. migration.success-days (unset = off) is a shorter Success window for
+  # migrated offline_sync rows: device_id in migration.device-ids AND app_version = migration.app-version AND type in
+  # migration.types. Keep Household and HouseholdMember out of the types, the migration's assessment scripts look
+  # them up via get-hh-data-by-referenceIds. Device uploads keep success-days, upload de-duplication only checks
+  # the live table.
   archive:
     enabled: ${ARCHIVE_ENABLED:false}
     success-days: ${ARCHIVE_SUCCESS_DAYS:30}
     non-success-days: ${ARCHIVE_NON_SUCCESS_DAYS:90}
+    log-success-days: ${ARCHIVE_LOG_SUCCESS_DAYS:${ARCHIVE_SUCCESS_DAYS:30}}
+    migration:
+      success-days: ${ARCHIVE_MIGRATION_SUCCESS_DAYS:}
+      types: ${ARCHIVE_MIGRATION_TYPES:Assessment,MemberAssessmentFollowUpMap,HouseholdMemberMap}
+      device-ids: ${ARCHIVE_MIGRATION_DEVICE_IDS:${MIGRATION_DEVICE_IDS:}}
+      app-version: ${ARCHIVE_MIGRATION_APP_VERSION:1.0.0}
     batch-size: ${ARCHIVE_BATCH_SIZE:5000}
     max-batches: ${ARCHIVE_MAX_BATCHES:100}
     pause-ms: ${ARCHIVE_PAUSE_MS:200}

@@ -75,4 +75,13 @@ class ArchiveSettingsTest {
         assertEquals("200", resolve("app.archive.pause-ms"));
         assertEquals("false", resolve("app.archive.dry-run"));
     }
+
+    @Test
+    void theShorterWindowsAreOffByDefault() {
+        assertEquals("30", resolve("app.archive.log-success-days"));
+        assertEquals("", resolve("app.archive.migration.success-days"));
+        assertEquals("Assessment,MemberAssessmentFollowUpMap,HouseholdMemberMap", resolve("app.archive.migration.types"));
+        assertEquals("1.0.0", resolve("app.archive.migration.app-version"));
+        assertTrue(yml.getProperty("app.archive.migration.device-ids").contains("${MIGRATION_DEVICE_IDS:}"));
+    }
 }

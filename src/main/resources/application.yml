@@ -173,6 +173,9 @@ feign:
 scheduler:
   cron:
     pre-sync: ${PRE_SYNC_CRON:0 0 2 * * *}
+    # Daily archive of old offline_sync / offline_sync_log rows (UHIS-3441). Read in UTC: 22:00 UTC is 03:30 IST,
+    # the night, and several hours before the 02:00 UTC pre-sync.
+    archive: ${ARCHIVE_CRON:0 0 22 * * *}
 
 springdoc:
   packagesToScan: com.mdtlabs.coreplatform.offlineservice
@@ -193,6 +196,11 @@ uhis:
       enabled: ${UHIS_3190_RABBITMQ_FEATURE_ENABLED:false}
 
 app:
+  # UHIS-3487: this service has a real User lookup, so it must fail fast on a missing/blank
+  # PASSWORD_COLUMN_KEY - see PasswordColumnKeyStartupValidator in common-service for why this is
+  # explicit per-service rather than the default for every consumer of common-service.
+  password-column-key:
+    validation-enabled: true
   url: http://localhost
   connectionTimeOut: ${APP_CONNECTION_TIMEOUT:15000}
   # 5 minutes, same as spice, admin, fhir-mapper, and user-service. A first sync of about
@@ -225,8 +233,36 @@ app:
     presync:
       at-least: ${PRE_SYNC_LOCK_AT_LEAST_FOR:PT5M}
       at-most: ${PRE_SYNC_LOCK_AT_MOST_FOR:PT6H}
+    archive:
+      at-least: ${ARCHIVE_LOCK_AT_LEAST_FOR:PT5M}
+      at-most: ${ARCHIVE_LOCK_AT_MOST_FOR:PT3H}
     # Safety net for any @SchedulerLock that does not set its own at-most time.
     default-at-most: ${SHEDLOCK_DEFAULT_AT_MOST_FOR:PT6H}
+  # Moves old rows of offline_sync and offline_sync_log to the monthly partitioned *_archive tables (UHIS-3441).
+  # Off by default. Success rows move after success-days, rows in any other status (Failed, InProgress, Pending)
+  # after non-success-days. Keep non-success-days at least the Failed Sync screen's 90-day look-back, or old
+  # failures drop off that screen. A run does at most max-batches batches per table, so the first run over a large
+  # history is spread over several nights. dry-run only logs how many rows would move.
+  # log-success-days is the Success window of offline_sync_log alone; each user's newest create row stays, as the
+  # user's last sync date is read from it. migration.success-days (unset = off) is a shorter Success window for
+  # migrated offline_sync rows: device_id in migration.device-ids AND app_version = migration.app-version AND type in
+  # migration.types. Keep Household and HouseholdMember out of the types, the migration's assessment scripts look
+  # them up via get-hh-data-by-referenceIds. Device uploads keep success-days, upload de-duplication only checks
+  # the live table.
+  archive:
+    enabled: ${ARCHIVE_ENABLED:false}
+    success-days: ${ARCHIVE_SUCCESS_DAYS:30}
+    non-success-days: ${ARCHIVE_NON_SUCCESS_DAYS:90}
+    log-success-days: ${ARCHIVE_LOG_SUCCESS_DAYS:${ARCHIVE_SUCCESS_DAYS:30}}
+    migration:
+      success-days: ${ARCHIVE_MIGRATION_SUCCESS_DAYS:}
+      types: ${ARCHIVE_MIGRATION_TYPES:Assessment,MemberAssessmentFollowUpMap,HouseholdMemberMap}
+      device-ids: ${ARCHIVE_MIGRATION_DEVICE_IDS:${MIGRATION_DEVICE_IDS:}}
+      app-version: ${ARCHIVE_MIGRATION_APP_VERSION:1.0.0}
+    batch-size: ${ARCHIVE_BATCH_SIZE:5000}
+    max-batches: ${ARCHIVE_MAX_BATCHES:100}
+    pause-ms: ${ARCHIVE_PAUSE_MS:200}
+    dry-run: ${ARCHIVE_DRY_RUN:false}
   auth-service: ${AUTH_SERVICE}
   spice-service: ${SPICE_SERVICE}
   cql-service: ${CQL_SERVICE}

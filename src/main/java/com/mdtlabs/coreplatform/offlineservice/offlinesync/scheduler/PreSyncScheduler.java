@@ -125,7 +125,7 @@ public class PreSyncScheduler {
                 pageable = pageable.next();
             } while (page.hasNext());
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Pre-sync generation run aborted: ", e.getMessage()));
+            Logger.logError("Pre-sync generation run aborted", e);
         } finally {
             if (Objects.nonNull(executor)) {
                 executor.shutdown();

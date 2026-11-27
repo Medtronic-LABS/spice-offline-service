@@ -31,6 +31,8 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
@@ -293,6 +295,25 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private boolean preSyncServeEnabled;
 
     /**
+     * How many per-user pre-sync failures in a row get a full ERROR + stack trace before the rest of
+     * the burst is collapsed to one WARN line with just the exception class and message. A sustained
+     * DB/S3 outage otherwise fails every candidate in the nightly run (or every first-sync request),
+     * each logging its own full trace - at prod user counts that is thousands of ELK docs in minutes
+     * for what is a single underlying cause. See {@link #logPreSyncFailure}.
+     */
+    private static final int PRE_SYNC_FAILURE_TRACE_LIMIT = 20;
+
+    /**
+     * How long a gap between per-user pre-sync failures ends the current burst, giving the next
+     * failure (a new incident, or an unrelated later one) its own full-trace budget.
+     */
+    private static final long PRE_SYNC_FAILURE_BURST_GAP_NANOS = TimeUnit.MINUTES.toNanos(5);
+
+    private final AtomicInteger preSyncFailureBurstCount = new AtomicInteger(0);
+
+    private final AtomicLong preSyncFailureBurstLastNanos = new AtomicLong(0);
+
+    /**
      * How many times a single slice's downstream assembly is attempted before it is marked
      * {@link PreSyncOutcome#FAILED}. Only <em>transient</em> failures (a downstream 5xx or a
      * connection error - typically a fhirserver bounce mid-run) are retried; a business/4xx error
@@ -472,10 +493,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (offlineSyncLog != null) {
             offlineSyncLog.setErrorMessage(errorDetail);
         }
-        Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
-        if (cause != e) {
-            Logger.logError("Root cause: " + cause.getClass().getSimpleName() + " - " + errorDetail);
-        }
+        Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE, e);
         // Use a clearer error when the message queue (RabbitMQ) is unreachable
         boolean queueUnavailable = cause instanceof ConnectException
                 || (errorDetail != null && errorDetail.contains("Connection refused"));
@@ -1290,7 +1308,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         .build();
                 messageEntries.add(message);
             } catch (JsonProcessingException e) {
-                Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
+                Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE, e);
                 throw new ServicesException(1004);
             }
         });
@@ -1374,7 +1392,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     messageAttributes, requestQueueURL,
                     producerService.isMigrationDevice(offlineSync.getDeviceId()));
         } catch (JsonProcessingException e) {
-            Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE + e);
+            Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE, e);
             throw new ServicesException(1004);
         }
     }
@@ -1630,7 +1648,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         " finalStatus=", String.valueOf(offlineSync.getStatus()), " instance=", instanceId));
             }
         } catch (BadRequestException e) {
-            Logger.logError("Validation error while processing request queue", e.getMessage());
+            Logger.logWarn(StringUtil.concatString("Validation error while processing request queue: ", e.getMessage()));
             offlineSync.setErrorMessage(e.getMessage());
             offlineSync.setStatus(Constants.FAILED);
             saveProcessingOutcome(offlineSync);
@@ -2330,7 +2348,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                     offlineSync);
             offlineSyncRepository.save(offlineSync);
         } catch (JsonProcessingException e) {
-            Logger.logError(errorMessage, e.getMessage());
+            Logger.logError(errorMessage, e);
         } finally {
             endNestedRowClaim(offlineSync);
         }
@@ -2486,7 +2504,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 processAssessmentData(data, offlineSync);
             }
         } catch (BadRequestException e) {
-            Logger.logError(StringUtil.concatString("Validation error while processing request ", type), e.getMessage());
+            Logger.logWarn(StringUtil.concatString("Validation error while processing request ", type, ": ", e.getMessage()));
             offlineSync.setErrorMessage(e.getMessage());
             offlineSync.setStatus(Constants.FAILED);
             offlineSyncRepository.save(offlineSync);
@@ -2681,7 +2699,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             producerService.sendMessage(messageBody, Instant.now().toString(),
                     messageAttributes, responseQueueURL, false);
         } catch (JsonProcessingException e) {
-            Logger.logInfo(e.getMessage());
+            Logger.logError("Failed to push message to response queue", e);
             throw new ServicesException(1004);
         }
     }
@@ -2703,7 +2721,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             helperService.uploadFileToS3(fileName, jsonFile);
             offlineSync.setStatus(Constants.SUCCESS);
         } catch (Exception e) {
-            Logger.logInfo(e.getMessage());
+            Logger.logError("Failed to process response queue entry", e);
             offlineSync.setStatus(Constants.FAILED);
             offlineSync.setErrorMessage(e.getMessage());
         } finally {
@@ -2733,7 +2751,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } catch (Exception e) {
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
-            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE, e);
             throw new ServicesException(1006, e.getMessage());
         } finally {
             offlineSyncLogRepository.save(offlineSyncLog);
@@ -2787,7 +2805,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(e.getMessage());
             offlineSyncLogRepository.save(offlineSyncLog);
-            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + e);
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE, e);
             throw new ServicesException(1006, e.getMessage());
         }
     }
@@ -3055,7 +3073,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         offlineSyncLog.setStatus(Constants.FAILED);
         offlineSyncLog.setErrorMessage(e.getMessage());
         Logger.logError(StringUtil.concatString(logTag, " failed after ",
-                String.valueOf(System.currentTimeMillis() - requestStart), "ms: ", ErrorConstants.EXECUTION_EXCEPTION_MESSAGE, String.valueOf(e)));
+                String.valueOf(System.currentTimeMillis() - requestStart), "ms"), e);
         if (e instanceof InterruptedException) {
             Thread.currentThread().interrupt();
         }
@@ -3119,9 +3137,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             Logger.logInfo(StringUtil.concatString("Serving pre-generated sync slice: ", preSyncFile.getCloudBucketKey()));
             return Optional.of(SyncResponsePayload.ofGzippedStream(file.getInputStream()));
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString(
+            logPreSyncFailure(StringUtil.concatString(
                     "Falling back to live assembly, pre-generated slice unusable user=", syncUsername,
-                    Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON, e.getMessage()));
+                    Constants.LOG_COLLECTION, collection.name()), e);
             return Optional.empty();
         }
     }
@@ -3170,8 +3188,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         Constants.LOG_COLLECTION, collection.name(), " rawBytes=", String.valueOf(bytes.rawBytes()),
                         " gzBytes=", String.valueOf(bytes.gzBytes())));
             } catch (Exception e) {
-                Logger.logError(StringUtil.concatString("Could not store pre-generated slice user=",
-                        syncUsername, Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON, e.getMessage()));
+                logPreSyncFailure(StringUtil.concatString("Could not store pre-generated slice user=",
+                        syncUsername, Constants.LOG_COLLECTION, collection.name()), e);
             }
         });
     }
@@ -3249,7 +3267,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         try {
             return future.join();
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Pre-sync slice task failed unexpectedly: ", e.getMessage()));
+            logPreSyncFailure("Pre-sync slice task failed unexpectedly", e);
             return PreSyncOutcome.FAILED;
         }
     }
@@ -3359,14 +3377,34 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     private PreSyncOutcome failSliceRefresh(PreSyncCollection collection, PreSyncCandidate candidate,
                                             Exception e, long startNanos) {
-        Logger.logError(StringUtil.concatString(Constants.PRE_SYNC_GENERATION_FAILED_USER,
-                candidate.username(), Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON,
-                e.getMessage()));
+        logPreSyncFailure(StringUtil.concatString(Constants.PRE_SYNC_GENERATION_FAILED_USER,
+                candidate.username(), Constants.LOG_COLLECTION, collection.name()), e);
         recordPreSyncFailure(collection, candidate, e);
         if (e instanceof InterruptedException) {
             Thread.currentThread().interrupt();
         }
         return logSliceOutcome(collection, candidate, PreSyncOutcome.FAILED, startNanos, null);
+    }
+
+    /**
+     * Logs the first {@link #PRE_SYNC_FAILURE_TRACE_LIMIT} per-user pre-sync failures of a burst with
+     * the full stack trace, then collapses the rest to one WARN line carrying just the exception
+     * class and message. Shared by every per-user/per-collection pre-sync failure site (nightly
+     * generation and the request-path pre-generated-file fallback) since the same DB/S3 outage drives
+     * failures on both paths at once.
+     */
+    private void logPreSyncFailure(String message, Exception e) {
+        long now = System.nanoTime();
+        long previous = preSyncFailureBurstLastNanos.getAndSet(now);
+        if (previous == 0 || now - previous > PRE_SYNC_FAILURE_BURST_GAP_NANOS) {
+            preSyncFailureBurstCount.set(0);
+        }
+        if (preSyncFailureBurstCount.incrementAndGet() <= PRE_SYNC_FAILURE_TRACE_LIMIT) {
+            Logger.logError(message, e);
+        } else {
+            Logger.logWarn(StringUtil.concatString(message, " ", e.getClass().getSimpleName(), ": ",
+                    e.getMessage()));
+        }
     }
 
     /**
@@ -3655,7 +3693,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString("Rebuilding slice, stored payload unreadable key=",
-                    existing.getCloudBucketKey(), Constants.LOG_REASON, e.getMessage()));
+                    existing.getCloudBucketKey()), e);
             return null;
         }
     }
@@ -3849,7 +3887,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             preSyncFileRepository.save(preSyncFile);
         } catch (Exception e) {
             Logger.logError(StringUtil.concatString("Could not record pre-sync failure user=",
-                    candidate.username(), Constants.LOG_COLLECTION, collection.name(), Constants.LOG_REASON, e.getMessage()));
+                    candidate.username(), Constants.LOG_COLLECTION, collection.name()), e);
         }
     }
 
@@ -3926,7 +3964,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } else {
             offlineSyncLog.setStatus(Constants.FAILED);
             offlineSyncLog.setErrorMessage(error.getMessage());
-            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE + error);
+            Logger.logError(ErrorConstants.EXECUTION_EXCEPTION_MESSAGE, error);
         }
         offlineSyncLogRepository.save(offlineSyncLog);
     }
@@ -4017,7 +4055,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             // ServicesException(code, message) resolves "message" through MessageValidator, which
             // discards this detail in favor of a fixed template for the error code - the real cause
             // (which downstream call, what exception) would otherwise never make it into any log.
-            Logger.logError(StringUtil.concatString(logTag, " downstream fan-out failed: ", failedCallSummary(fanOut)));
+            Logger.logError(StringUtil.concatString(logTag, " downstream fan-out failed: ", failedCallSummary(fanOut)), e);
             throw new ServicesException(1006, e.getMessage());
         }
     }

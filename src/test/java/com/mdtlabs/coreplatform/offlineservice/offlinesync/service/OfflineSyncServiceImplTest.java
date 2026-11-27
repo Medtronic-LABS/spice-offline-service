@@ -65,6 +65,7 @@ import feign.Request;
 import org.apache.commons.lang3.StringUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -107,6 +108,8 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -5012,5 +5015,76 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         // Original behaviour with the feature off: the envelope runs on the parent row, which is saved.
         verify(offlineSyncRepository).save(parent);
         verify(processingClaim, never()).claimNested(anyLong());
+    }
+
+    /**
+     * {@code logPreSyncFailure} is the shared burst-suppression helper every per-user pre-sync
+     * failure site calls: a sustained DB/S3 outage must not log a full stack trace for every one of
+     * thousands of candidates, but the first failures of a burst (and a later, unrelated burst) still
+     * need the trace to diagnose the cause.
+     */
+    @Nested
+    class LogPreSyncFailureBurstSuppression {
+
+        private final int traceLimit = (int) ReflectionTestUtils.getField(OfflineSyncServiceImpl.class,
+                "PRE_SYNC_FAILURE_TRACE_LIMIT");
+
+        private final long burstGapNanos = (long) ReflectionTestUtils.getField(OfflineSyncServiceImpl.class,
+                "PRE_SYNC_FAILURE_BURST_GAP_NANOS");
+
+        @Test
+        void firstFailureOfABurst_logsErrorWithTheThrowable() {
+            RuntimeException exception = new RuntimeException("S3 unreachable");
+
+            try (MockedStatic<com.mdtlabs.coreplatform.commonservice.common.logger.Logger> logger =
+                         mockStatic(com.mdtlabs.coreplatform.commonservice.common.logger.Logger.class)) {
+                ReflectionTestUtils.invokeMethod(offlineSyncService, "logPreSyncFailure", "slice failed", exception);
+
+                logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger
+                        .logError("slice failed", exception));
+                logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger
+                        .logWarn(anyString()), never());
+            }
+        }
+
+        @Test
+        void failureAfterTheTraceLimitInTheSameBurst_collapsesToOneWarnLine() {
+            RuntimeException exception = new RuntimeException("S3 unreachable");
+            ReflectionTestUtils.setField(offlineSyncService, "preSyncFailureBurstCount",
+                    new AtomicInteger(traceLimit));
+            ReflectionTestUtils.setField(offlineSyncService, "preSyncFailureBurstLastNanos",
+                    new AtomicLong(System.nanoTime()));
+
+            try (MockedStatic<com.mdtlabs.coreplatform.commonservice.common.logger.Logger> logger =
+                         mockStatic(com.mdtlabs.coreplatform.commonservice.common.logger.Logger.class)) {
+                ReflectionTestUtils.invokeMethod(offlineSyncService, "logPreSyncFailure", "slice failed", exception);
+
+                logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger
+                        .logError(anyString(), any(Exception.class)), never());
+                logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger.logWarn(
+                        argThat(message -> message.contains("slice failed")
+                                && message.contains("RuntimeException")
+                                && message.contains("S3 unreachable"))));
+            }
+        }
+
+        @Test
+        void failureAfterTheBurstGap_resetsTheCountAndLogsErrorAgain() {
+            RuntimeException exception = new RuntimeException("S3 unreachable");
+            ReflectionTestUtils.setField(offlineSyncService, "preSyncFailureBurstCount",
+                    new AtomicInteger(traceLimit + 5));
+            ReflectionTestUtils.setField(offlineSyncService, "preSyncFailureBurstLastNanos",
+                    new AtomicLong(System.nanoTime() - burstGapNanos - TimeUnit.SECONDS.toNanos(1)));
+
+            try (MockedStatic<com.mdtlabs.coreplatform.commonservice.common.logger.Logger> logger =
+                         mockStatic(com.mdtlabs.coreplatform.commonservice.common.logger.Logger.class)) {
+                ReflectionTestUtils.invokeMethod(offlineSyncService, "logPreSyncFailure", "slice failed", exception);
+
+                logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger
+                        .logError("slice failed", exception));
+                logger.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger
+                        .logWarn(anyString()), never());
+            }
+        }
     }
 }

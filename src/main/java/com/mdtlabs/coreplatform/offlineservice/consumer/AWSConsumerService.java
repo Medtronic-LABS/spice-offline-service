@@ -1,7 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.consumer;
 
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
-import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import io.awspring.cloud.sqs.annotation.SqsListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -38,7 +37,7 @@ public class AWSConsumerService {
             Logger.logInfo("Listening request queue from AWS");
             offlineSyncService.processRequestQueue(message, headers);
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString("Error processing message from request queue: ", e.getMessage()));
+            Logger.logError("Error processing message from request queue", e);
         }
     }
 

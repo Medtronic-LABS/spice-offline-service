@@ -39,13 +39,14 @@ public class GzipDecompressingFilter implements Filter {
     public void doFilter(ServletRequest request, ServletResponse response, FilterChain chain) throws IOException, ServletException {
         HttpServletRequest httpRequest = (HttpServletRequest) request;
         if (Constants.GZIP.equalsIgnoreCase(httpRequest.getHeader(Constants.CONTENT_ENCODING_HEADER))) {
+            HttpServletRequest wrappedRequest;
             try {
-                HttpServletRequest wrappedRequest = new GzipHttpServletRequestWrapper(httpRequest);
-                chain.doFilter(wrappedRequest, response);
+                wrappedRequest = new GzipHttpServletRequestWrapper(httpRequest);
             } catch (IOException e) {
-                Logger.logError(e.getMessage());
+                Logger.logError("Failed to decompress GZIP request", e);
                 throw new ServicesException(1005);
             }
+            chain.doFilter(wrappedRequest, response);
         } else {
             chain.doFilter(request, response);
         }

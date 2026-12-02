@@ -1555,15 +1555,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private static final String UNKNOWN_REQUEST_DETAIL = "unknown";
 
     /**
-     * Finds the 4xx Feign exception in the cause chain, since the circuit breaker can wrap it in
-     * {@code NoFallbackAvailableException} (whose own message is "No fallback available.") with
-     * the Spice error body only on the cause.
+     * Finds the Feign exception (4xx {@link FeignException.FeignClientException} or 5xx
+     * {@link FeignException.FeignServerException}) in the cause chain, since the circuit breaker
+     * can wrap it in {@code NoFallbackAvailableException} (whose own message is "No fallback
+     * available.") with the Spice error body only on the cause.
      */
-    private static FeignException.FeignClientException findFeignClientException(Throwable throwable) {
+    private static FeignException findFeignException(Throwable throwable) {
         for (Throwable current = throwable; current != null; current = current.getCause() == current
                 ? null : current.getCause()) {
-            if (current instanceof FeignException.FeignClientException feignClientException) {
-                return feignClientException;
+            if (current instanceof FeignException.FeignClientException
+                    || current instanceof FeignException.FeignServerException) {
+                return (FeignException) current;
             }
         }
         return null;
@@ -1571,37 +1573,77 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     /**
      * UHIS-2324: derives a non-blank, diagnosable error message for a request-queue processing
-     * failure. {@link FeignException.FeignClientException#contentUTF8()} legitimately returns an
-     * empty string (not null) for a 4xx response with no body (e.g. an auth rejection) -
-     * persisting/logging that empty string verbatim previously left zero diagnostic info. This
-     * layers fallbacks so the result always carries at least the HTTP status and target URL:
-     * raw body (if non-blank) -&gt; {@code e.getMessage()} (Feign's default {@code ErrorDecoder},
-     * the only one in use here, already embeds status/method/url in this even for an empty body)
-     * -&gt; a manually-synthesized status/method/url string, guarding
-     * {@link FeignException#hasRequest()} to avoid an NPE for an exception built without a
-     * request. Deliberately scoped to {@code FeignClientException} (4xx) only - a 5xx
-     * {@code FeignServerException}'s already-useful {@code getMessage()} keeps flowing through
-     * the generic branch below, unchanged from current behavior.
+     * failure. {@link FeignException#contentUTF8()} legitimately returns an empty string (not
+     * null) for a response with no body (e.g. an auth rejection) - persisting/logging that empty
+     * string verbatim previously left zero diagnostic info. This layers fallbacks so the result
+     * always carries at least the HTTP status and target URL: raw body (if non-blank) -&gt;
+     * {@code e.getMessage()} (Feign's default {@code ErrorDecoder}, the only one in use here,
+     * already embeds status/method/url in this even for an empty body) -&gt; a
+     * manually-synthesized status/method/url string, guarding {@link FeignException#hasRequest()}
+     * to avoid an NPE for an exception built without a request.
+     * <p>
+     * UHIS-3620: covers 4xx ({@code FeignClientException}) and 5xx ({@code FeignServerException})
+     * alike - {@code getMessage()} already embeds the body for both, but truncates it to 400
+     * bytes ({@code FeignException}'s own message builder). The 4xx body keeps flowing through
+     * as-is (unchanged from prior behavior - {@link FailedSyncClassifier}'s {@code DETERMINISTIC}
+     * patterns match on body content, not a status prefix). A non-blank 5xx body, though, is
+     * prefixed with the same {@code [status] during [method] to [url]} shape Feign's own message
+     * uses (status/method/url read directly off the exception, since there's no public accessor
+     * for Feign's internal {@code methodKey}) before the full, untruncated body is appended - this
+     * keeps {@code FailedSyncClassifier}'s {@code TRANSIENT} pattern (which matches on
+     * {@code [50[234]] during}) working for a 5xx with a non-empty body, instead of losing the
+     * prefix entirely the way a bare {@code contentUTF8()} would. The result is capped (see
+     * {@link #capErrorMessage}) before being returned, since a non-blank 5xx body is no longer
+     * guaranteed to be Feign's own short preview.
+     * </p>
      */
     private static String buildErrorMessage(Exception e) {
-        FeignException.FeignClientException feignClientException = findFeignClientException(e);
-        if (Objects.isNull(feignClientException)) {
+        return capErrorMessage(resolveErrorMessage(e));
+    }
+
+    /**
+     * Max length (chars) stored in {@code offline_sync.error_message} and returned by the Failed
+     * Sync list API. UHIS-3620 code review: removing Feign's 400-byte truncation for a 5xx body
+     * means a routine, recurring condition - a downstream service mid-deploy/Flyway-migration
+     * returning the gateway's own HTML "service unavailable" page instead of a small JSON body -
+     * would otherwise write a multi-KB page into every affected row, bloating that list response
+     * (already a known latency concern, UHIS-3618) and the logs. This cap is about response/log
+     * size only - {@link FailedSyncClassifier} has its own, much smaller classification window that
+     * actually bounds which part of the message its patterns can match against.
+     */
+    private static final int MAX_ERROR_MESSAGE_LENGTH = 4000;
+
+    private static String capErrorMessage(String message) {
+        if (message.length() <= MAX_ERROR_MESSAGE_LENGTH) {
+            return message;
+        }
+        return StringUtil.concatString(message.substring(0, MAX_ERROR_MESSAGE_LENGTH), "... (truncated, ",
+                String.valueOf(message.length()), " chars total)");
+    }
+
+    private static String resolveErrorMessage(Exception e) {
+        FeignException feignException = findFeignException(e);
+        if (Objects.isNull(feignException)) {
             return StringUtils.defaultIfBlank(e.getMessage(), e.toString());
         }
-        String body = feignClientException.contentUTF8();
+        String method = feignException.hasRequest()
+                ? String.valueOf(feignException.request().httpMethod())
+                : UNKNOWN_REQUEST_DETAIL;
+        String url = feignException.hasRequest()
+                ? feignException.request().url()
+                : UNKNOWN_REQUEST_DETAIL;
+        String body = feignException.contentUTF8();
         if (StringUtils.isNotBlank(body)) {
+            if (feignException instanceof FeignException.FeignServerException) {
+                return StringUtil.concatString("[", String.valueOf(feignException.status()), "] during [",
+                        method, "] to [", url, "]: ", body);
+            }
             return body;
         }
-        if (StringUtils.isNotBlank(feignClientException.getMessage())) {
-            return feignClientException.getMessage();
+        if (StringUtils.isNotBlank(feignException.getMessage())) {
+            return feignException.getMessage();
         }
-        String method = feignClientException.hasRequest()
-                ? String.valueOf(feignClientException.request().httpMethod())
-                : UNKNOWN_REQUEST_DETAIL;
-        String url = feignClientException.hasRequest()
-                ? feignClientException.request().url()
-                : UNKNOWN_REQUEST_DETAIL;
-        return StringUtil.concatString("[", String.valueOf(feignClientException.status()), "] ", method, " ", url,
+        return StringUtil.concatString("[", String.valueOf(feignException.status()), "] ", method, " ", url,
                 " - empty response body");
     }
 

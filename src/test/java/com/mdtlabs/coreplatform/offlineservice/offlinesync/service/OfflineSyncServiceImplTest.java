@@ -1555,6 +1555,175 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         assertEquals(responseBody, offlineSync.getErrorMessage());
     }
 
+    /**
+     * UHIS-3620: a 5xx {@link FeignException.FeignServerException} now goes through the same
+     * status/url fallback as a 4xx {@code FeignClientException} for an empty body, instead of
+     * only {@code e.getMessage()}. {@link #buildFeignClientException} is status-agnostic -
+     * {@code FeignException.errorStatus} itself dispatches 500 to a {@code FeignServerException}.
+     */
+    @Test
+    void processRequestQueue_feignServerException_emptyBody_errorMessageHasStatusAndUrl() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        FeignException emptyBodyException = buildFeignClientException(503, "http://spice-service:8087/household/create-member", null);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(emptyBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertTrue(StringUtils.isNotBlank(offlineSync.getErrorMessage()));
+        assertTrue(offlineSync.getErrorMessage().contains("503"));
+        assertTrue(offlineSync.getErrorMessage().contains("http://spice-service:8087/household/create-member"));
+    }
+
+    /**
+     * UHIS-3620: the real incident this ticket is about - spice-service's 500 "Failed to write
+     * request" - is now captured via {@code contentUTF8()} the same way a 4xx body already was,
+     * behind the same {@code [status] during [method] to [url]:} prefix Feign's own message uses.
+     */
+    @Test
+    void processRequestQueue_feignServerException_withBody_errorMessageIsPrefixedBody() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        String responseBody = "Failed to write request";
+        FeignException withBodyException = buildFeignClientException(500, "http://spice-service:8087/household/create-member", responseBody);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(withBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertEquals("[500] during [POST] to [http://spice-service:8087/household/create-member]: "
+                + responseBody, offlineSync.getErrorMessage());
+    }
+
+    /**
+     * UHIS-3620: Feign's own message builder ({@code FeignException}'s internal
+     * {@code FeignExceptionMessageBuilder}) truncates the embedded body to 400 bytes - going
+     * straight to {@code contentUTF8()} keeps the full body for a longer spice error response
+     * instead of a cut-off preview.
+     */
+    @Test
+    void processRequestQueue_feignServerException_bodyLongerThan400Bytes_errorMessageIsNotTruncated() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        String longResponseBody = "{\"message\":\"" + "x".repeat(500) + "\"}";
+        FeignException withBodyException = buildFeignClientException(500, "http://spice-service:8087/household/create-member", longResponseBody);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(withBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertTrue(offlineSync.getErrorMessage().contains(longResponseBody));
+        assertTrue(offlineSync.getErrorMessage().startsWith("[500] during"));
+    }
+
+    /**
+     * UHIS-3620 code review: a downstream service mid-deploy/Flyway-migration can return the
+     * gateway's own multi-KB HTML "service unavailable" page as the 5xx body instead of a small
+     * JSON message - this must be capped rather than stored/returned/logged in full.
+     */
+    @Test
+    void processRequestQueue_feignServerException_bodyOverCap_errorMessageIsTruncatedWithMarker() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        String hugeHtmlBody = "<html><body>Service Unavailable" + "x".repeat(5000) + "</body></html>";
+        FeignException withBodyException = buildFeignClientException(503, "http://spice-service:8087/household/create-member", hugeHtmlBody);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(withBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        String errorMessage = offlineSync.getErrorMessage();
+        String prefix = "[503] during [POST] to [http://spice-service:8087/household/create-member]: ";
+        String uncapped = prefix + hugeHtmlBody;
+        assertEquals(uncapped.substring(0, 4000) + "... (truncated, " + uncapped.length() + " chars total)",
+                errorMessage);
+        assertTrue(errorMessage.length() < uncapped.length());
+        assertEquals(FailedSyncClassifier.Category.TRANSIENT, FailedSyncClassifier.classify(errorMessage));
+    }
+
+    /**
+     * UHIS-3620 code review regression guard: a 502/503/504 with a non-blank body must keep
+     * classifying as {@link FailedSyncClassifier.Category#TRANSIENT} (auto-retry eligible), not
+     * silently fall to {@code UNKNOWN} just because its body is no longer blank. Before this fix,
+     * returning {@code contentUTF8()} alone for a non-blank 5xx body dropped the
+     * {@code [50[234]] during} prefix that {@link FailedSyncClassifier#classify} matches on.
+     */
+    @Test
+    void processRequestQueue_feignServerException_503WithBody_stillClassifiesAsTransient() throws JsonProcessingException {
+        //given
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        Map<String, Object> householdObj = TestDataProvider.convertToHashMap(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, householdObj, null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String accessToken = TestConstants.ACCESS_TOKEN;
+        String bearerToken = StringUtil.concatString(accessToken);
+        String gatewayBody = "{\"errorCode\":503,\"message\":\"spice-service unavailable\"}";
+        FeignException withBodyException = buildFeignClientException(503, "http://spice-service:8087/household/create-member", gatewayBody);
+
+        //when
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(accessToken);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO)).thenThrow(withBodyException);
+
+        //then
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+        assertEquals(FailedSyncClassifier.Category.TRANSIENT,
+                FailedSyncClassifier.classify(offlineSync.getErrorMessage()));
+    }
+
     @Test
     void processRequestQueue_nonFeignException_nullMessage_errorMessageFallsBackToToString() throws JsonProcessingException {
         //given
@@ -1630,6 +1799,35 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
 
         assertEquals(spiceBody, offlineSync.getErrorMessage());
+    }
+
+    /**
+     * UHIS-3620: mirrors {@code processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError}
+     * for a 5xx cause - {@code findFeignException} walks the cause chain regardless of which
+     * Feign exception subtype the circuit breaker wrapped.
+     */
+    @Test
+    void processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheServerError() throws JsonProcessingException {
+        HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
+        String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
+                TestDataProvider.convertToHashMap(householdDTO), null, Constants.HOUSEHOLD, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
+        String bearerToken = StringUtil.concatString(TestConstants.ACCESS_TOKEN);
+        String spiceBody = "Failed to write request";
+
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(TestConstants.USERNAME)).thenReturn(TestConstants.ACCESS_TOKEN);
+        when(objectMapper.readValue(serializedHouseholdData, HouseholdDTO.class)).thenReturn(householdDTO);
+        when(spiceServiceApiInterface.createHouseHold(bearerToken, Constants.CLIENT, householdDTO))
+                .thenThrow(spiceServerError("/household/create-member", spiceBody));
+
+        offlineSyncService.processRequestQueue(serializedHouseholdData, messageHeaders);
+
+        assertEquals("[500] during [POST] to [http://spice-service/household/create-member]: " + spiceBody,
+                offlineSync.getErrorMessage());
     }
 
     @Test
@@ -2293,6 +2491,15 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         Request request = Request.create(Request.HttpMethod.POST, "http://spice-service" + path,
                 Map.of(), new byte[0], StandardCharsets.UTF_8, null);
         FeignException.BadRequest spiceError = new FeignException.BadRequest("bad request", request,
+                body.getBytes(StandardCharsets.UTF_8), Map.of());
+        return new NoFallbackAvailableException("No fallback available.", spiceError);
+    }
+
+    /** UHIS-3620: 5xx counterpart of {@link #spiceClientError}. */
+    private static NoFallbackAvailableException spiceServerError(String path, String body) {
+        Request request = Request.create(Request.HttpMethod.POST, "http://spice-service" + path,
+                Map.of(), new byte[0], StandardCharsets.UTF_8, null);
+        FeignException.InternalServerError spiceError = new FeignException.InternalServerError("error", request,
                 body.getBytes(StandardCharsets.UTF_8), Map.of());
         return new NoFallbackAvailableException("No fallback available.", spiceError);
     }

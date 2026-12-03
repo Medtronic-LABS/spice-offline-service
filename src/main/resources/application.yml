@@ -323,6 +323,15 @@ app:
     admin-roles: ${FAILED_SYNC_ADMIN_ROLES:SUPER_ADMIN}
     # An InProgress row not updated for this many minutes is listed as stuck and can be retried
     stuck-minutes: ${FAILED_SYNC_STUCK_MINUTES:60}
+  # Sync operations health page (offline app users only; web users never sync).
+  sync-health:
+    # Roles whose users sync from the app, so only they are judged
+    app-user-roles: ${SYNC_HEALTH_APP_USER_ROLES:SHASTIYA_KORMI,PO,FO,CHCP}
+    # No good upload or download for this many days -> NO_RECENT_SYNC
+    no-sync-days: ${SYNC_HEALTH_NO_SYNC_DAYS:7}
+    # Only status checks (no upload or download) for this many days, and at least min-checks of them -> STUCK
+    stuck-days: ${SYNC_HEALTH_STUCK_DAYS:7}
+    stuck-min-checks: ${SYNC_HEALTH_STUCK_MIN_CHECKS:3}
   # Transactional outbox for RabbitMQ. The request thread only writes the outbox; a scheduler publishes it.
   outbox:
     consumer-claim-enabled: ${OFFLINE_OUTBOX_CONSUMER_CLAIM_ENABLED:true}

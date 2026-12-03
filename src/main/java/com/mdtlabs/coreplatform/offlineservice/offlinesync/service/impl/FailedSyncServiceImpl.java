@@ -151,7 +151,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
 
     @Override
     public ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
-                                                     Integer limit) {
+                                                     Integer limit, Long spiceUserId) {
         List<String> types = typesFor(type);
         if (types.isEmpty()) {
             return new ResponseListDTO<>(List.of(), 0L);
@@ -161,13 +161,13 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         // but not listed.
         Date stuckBefore = stuckBefore();
         Date since = since(clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS));
-        return Objects.isNull(category) ? pageInSql(types, stuckBefore, since, pageable)
-                : pageByCategory(types, stuckBefore, since, category, pageable);
+        return Objects.isNull(category) ? pageInSql(types, stuckBefore, since, pageable, spiceUserId)
+                : pageByCategory(types, stuckBefore, since, category, pageable, spiceUserId);
     }
 
     @Override
     public ResponseListDTO<FailedSyncDTO> listRecovered(Integer sinceDays, String type, String category, Integer skip,
-                                                        Integer limit) {
+                                                        Integer limit, Long spiceUserId) {
         List<String> types = typesFor(type);
         if (types.isEmpty()) {
             return new ResponseListDTO<>(List.of(), 0L);
@@ -176,14 +176,15 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         Date since = since(clamp(sinceDays, DEFAULT_LIST_DAYS, 1, MAX_DAYS));
         if (Objects.isNull(category)) {
             // One window for both, as in listFailed: the count must describe the page it is reported with.
-            long total = offlineSyncRepository.countRecoveredSummaries(Constants.SUCCESS, since, types);
-            return new ResponseListDTO<>(toDtos(offlineSyncRepository.findRecoveredSummaries(Constants.SUCCESS,
-                    since, types, pageable)), total);
+            long total = Objects.isNull(spiceUserId)
+                    ? offlineSyncRepository.countRecoveredSummaries(Constants.SUCCESS, since, types)
+                    : offlineSyncRepository.countRecoveredSummariesByUser(Constants.SUCCESS, since, types, spiceUserId);
+            return new ResponseListDTO<>(toDtos(recoveredRows(since, types, spiceUserId, pageable)), total);
         }
         // Same bounded scan as the Failed listing, for the same reason: the classifier runs in Java, so the
         // rows have to be read before they can be filtered. The scan takes the newest rows first here.
-        return sliceByCategory(offlineSyncRepository.findRecoveredSummaries(Constants.SUCCESS, since, types,
-                PageRequest.of(0, MAX_CATEGORY_SCAN)), category, pageable);
+        return sliceByCategory(recoveredRows(since, types, spiceUserId, PageRequest.of(0, MAX_CATEGORY_SCAN)),
+                category, pageable);
     }
 
     /**
@@ -207,12 +208,13 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      * No category filter, so every filter is in the query: read just this page and count the rest.
      */
     private ResponseListDTO<FailedSyncDTO> pageInSql(List<String> types, Date stuckBefore, Date since,
-                                                     Pageable pageable) {
-        long total = offlineSyncRepository.countFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS, stuckBefore,
-                since, types);
-        List<FailedSyncProjection> rows = offlineSyncRepository.findFailedSummaries(Constants.FAILED,
-                Constants.IN_PROGRESS, stuckBefore, since, types, pageable);
-        return new ResponseListDTO<>(toDtos(rows), total);
+                                                     Pageable pageable, Long spiceUserId) {
+        long total = Objects.isNull(spiceUserId)
+                ? offlineSyncRepository.countFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS, stuckBefore,
+                        since, types)
+                : offlineSyncRepository.countFailedSummariesByUser(Constants.FAILED, Constants.IN_PROGRESS,
+                        stuckBefore, since, types, spiceUserId);
+        return new ResponseListDTO<>(toDtos(failedRows(stuckBefore, since, types, spiceUserId, pageable)), total);
     }
 
     /**
@@ -222,9 +224,28 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      * The slice uses the same {@link Pageable} as the SQL path, so both skip alike.
      */
     private ResponseListDTO<FailedSyncDTO> pageByCategory(List<String> types, Date stuckBefore, Date since,
-                                                          String category, Pageable pageable) {
-        return sliceByCategory(offlineSyncRepository.findFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS,
-                stuckBefore, since, types, PageRequest.of(0, MAX_CATEGORY_SCAN)), category, pageable);
+                                                          String category, Pageable pageable, Long spiceUserId) {
+        return sliceByCategory(failedRows(stuckBefore, since, types, spiceUserId,
+                PageRequest.of(0, MAX_CATEGORY_SCAN)), category, pageable);
+    }
+
+    /** The Failed rows, for one uploading user when {@code spiceUserId} is given, otherwise for everyone. */
+    private List<FailedSyncProjection> failedRows(Date stuckBefore, Date since, List<String> types,
+                                                  Long spiceUserId, Pageable pageable) {
+        return Objects.isNull(spiceUserId)
+                ? offlineSyncRepository.findFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS, stuckBefore,
+                        since, types, pageable)
+                : offlineSyncRepository.findFailedSummariesByUser(Constants.FAILED, Constants.IN_PROGRESS,
+                        stuckBefore, since, types, spiceUserId, pageable);
+    }
+
+    /** The recovered rows, for one uploading user when {@code spiceUserId} is given, otherwise for everyone. */
+    private List<FailedSyncProjection> recoveredRows(Date since, List<String> types, Long spiceUserId,
+                                                     Pageable pageable) {
+        return Objects.isNull(spiceUserId)
+                ? offlineSyncRepository.findRecoveredSummaries(Constants.SUCCESS, since, types, pageable)
+                : offlineSyncRepository.findRecoveredSummariesByUser(Constants.SUCCESS, since, types, spiceUserId,
+                        pageable);
     }
 
     /**
@@ -249,7 +270,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
     @Override
     public List<FailedSyncRetryResult> retry(FailedSyncRetryRequest request) {
         FailedSyncRetryRequest req = Objects.isNull(request)
-                ? new FailedSyncRetryRequest(null, false, false, false, null, null) : request;
+                ? new FailedSyncRetryRequest(null, false, false, false, null, null, null) : request;
         int max = clamp(req.max(), DEFAULT_RETRY_MAX, 1, MAX_RETRY_MAX);
         boolean explicit = Objects.nonNull(req.ids()) && !req.ids().isEmpty();
         List<Long> ids = explicit ? req.ids().stream().distinct().limit(max).toList() : pickRetryable(req, max);
@@ -265,8 +286,8 @@ public class FailedSyncServiceImpl implements FailedSyncService {
 
     private List<Long> pickRetryable(FailedSyncRetryRequest req, int max) {
         int days = clamp(req.sinceDays(), DEFAULT_RETRY_DAYS, 1, MAX_DAYS);
-        return offlineSyncRepository.findFailedSummaries(Constants.FAILED, Constants.IN_PROGRESS, stuckBefore(),
-                        since(days), SUPPORTED_TYPES, PageRequest.of(0, MAX_LIST_LIMIT)).stream()
+        return failedRows(stuckBefore(), since(days), SUPPORTED_TYPES, req.spiceUserId(),
+                        PageRequest.of(0, MAX_LIST_LIMIT)).stream()
                 .filter(row -> Constants.IN_PROGRESS.equals(row.getStatus()) ? req.includeStuck()
                         : isAutoRetryable(FailedSyncClassifier.classify(row.getErrorMessage()), req))
                 .map(FailedSyncProjection::getId).limit(max).toList();

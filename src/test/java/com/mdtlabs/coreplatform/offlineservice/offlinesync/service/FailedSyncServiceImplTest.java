@@ -140,7 +140,7 @@ class FailedSyncServiceImplTest {
                 any(Date.class), nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<Boolean> migration = ArgumentCaptor.forClass(Boolean.class);
@@ -154,7 +154,7 @@ class FailedSyncServiceImplTest {
         when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
@@ -180,7 +180,7 @@ class FailedSyncServiceImplTest {
                     eq(88L))).thenReturn(1);
 
             List<FailedSyncRetryResult> results = service.retry(
-                    new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                    new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
             assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
             verify(repository).claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
@@ -200,7 +200,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(List.of(parent));
         when(repository.claimForRetry(eq(2L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
 
-        service.retry(new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));
+        service.retry(new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null, null));
 
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
@@ -236,7 +236,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(50L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(50L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<String> body = ArgumentCaptor.forClass(String.class);
@@ -258,7 +258,7 @@ class FailedSyncServiceImplTest {
         when(repository.findParentsByRequestId(anyString(), anyList())).thenReturn(List.of());
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(51L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(51L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(), any());
@@ -280,7 +280,7 @@ class FailedSyncServiceImplTest {
         when(repository.assignTxnId(eq(52L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(52L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(52L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
@@ -305,7 +305,7 @@ class FailedSyncServiceImplTest {
         when(repository.assignTxnId(eq(60L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(60L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(60L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
@@ -327,7 +327,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(61L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(61L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(repository, never()).assignTxnId(any(), anyString(), anyString());
@@ -349,7 +349,7 @@ class FailedSyncServiceImplTest {
         when(repository.assignTxnId(eq(70L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(70L), true, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(70L), true, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         ArgumentCaptor<String> txn = ArgumentCaptor.forClass(String.class);
@@ -378,7 +378,7 @@ class FailedSyncServiceImplTest {
                 .thenThrow(new IllegalStateException("db down"));
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(71L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(71L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(repository).releaseClaim(eq(71L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
@@ -395,7 +395,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(72L)).thenReturn(stuck);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(72L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(72L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(), any());
@@ -432,7 +432,7 @@ class FailedSyncServiceImplTest {
         when(repository.assignTxnId(eq(53L), anyString(), eq(Constants.IN_PROGRESS))).thenReturn(0);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(53L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(53L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(repository).releaseClaim(eq(53L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
@@ -512,7 +512,7 @@ class FailedSyncServiceImplTest {
         when(repository.findParentsByRequestId(anyString(), anyList())).thenReturn(List.of());
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(2L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         verify(repository, never()).claimForRetry(any(), anyString(), anyString(), any(), any());
@@ -528,7 +528,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(4L)).thenReturn(withFhir);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(3L, 4L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(3L, 4L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
@@ -540,7 +540,7 @@ class FailedSyncServiceImplTest {
         when(repository.findByIdAndIsDeletedFalse(5L)).thenReturn(row(5L, Constants.HOUSEHOLD, "HAPI-0389 bad"));
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(5L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(5L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
     }
@@ -553,7 +553,7 @@ class FailedSyncServiceImplTest {
                 "Household rejected: Duplicate txnId txn-1 within request; already used by Household referenceId=65"));
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(8L, 9L), true, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(8L, 9L), true, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
@@ -567,7 +567,7 @@ class FailedSyncServiceImplTest {
         when(repository.claimForRetry(eq(6L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(0);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(6L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(6L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(0).outcome());
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
@@ -581,7 +581,7 @@ class FailedSyncServiceImplTest {
                 .sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(7L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(7L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(repository).releaseClaim(eq(7L), eq(Constants.IN_PROGRESS), eq(Constants.FAILED), any(Date.class));
@@ -605,6 +605,36 @@ class FailedSyncServiceImplTest {
     }
 
     @Test
+    void bulkRetryWithoutIdsScansOnlyTheGivenUserWhenSpiceUserIdIsSet() {
+        List<FailedSyncProjection> rows = List.of(projection(10L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.findFailedSummariesByUser(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), eq(99L), any(Pageable.class))).thenReturn(rows);
+        when(repository.findByIdAndIsDeletedFalse(10L)).thenReturn(row(10L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(10L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(null, false, false, false, null, null, 99L));
+
+        assertEquals(1, results.size());
+        assertEquals(10L, results.get(0).id());
+        verify(repository, never()).findFailedSummaries(any(), any(), any(), any(), anyList(), any());
+    }
+
+    @Test
+    void explicitIdsRetryEvenWhenSpiceUserIdIsSet() {
+        when(repository.findByIdAndIsDeletedFalse(10L)).thenReturn(row(10L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(10L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
+
+        List<FailedSyncRetryResult> results = service.retry(
+                new FailedSyncRetryRequest(List.of(10L), false, false, false, null, null, 99L));
+
+        assertEquals(1, results.size());
+        assertEquals(10L, results.get(0).id());
+        verify(repository, never()).findFailedSummaries(any(), any(), any(), any(), anyList(), any());
+        verify(repository, never()).findFailedSummariesByUser(any(), any(), any(), any(), anyList(), any(), any());
+    }
+
+    @Test
     void autoModeNeverPicksDuplicatesWhateverTheFlags() {
         List<FailedSyncProjection> rows = List.of(
                 projection(14L, Constants.HOUSEHOLD, "Duplicate txnId t within request; already used by x"),
@@ -613,7 +643,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(rows);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(null, true, true, true, null, null));
+                new FailedSyncRetryRequest(null, true, true, true, null, null, null));
 
         assertTrue(results.isEmpty());
         verify(repository, never()).findByIdAndIsDeletedFalse(any());
@@ -716,7 +746,7 @@ class FailedSyncServiceImplTest {
                 .thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(41L, 42L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(41L, 42L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         assertEquals(FailedSyncRetryResult.SKIPPED, results.get(1).outcome());
@@ -1049,7 +1079,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), eq(MIGRATION_DEVICE));
@@ -1067,7 +1097,7 @@ class FailedSyncServiceImplTest {
         when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
                 nullable(Long.class))).thenReturn(1);
 
-        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), eq(FIELD_DEVICE));
     }
@@ -1082,7 +1112,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(producerService, never()).sendMessage(anyString(), anyString(), any(), anyString(), anyBoolean());
@@ -1104,7 +1134,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(outbox, org.mockito.Mockito.times(3)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
@@ -1122,7 +1152,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(outbox, org.mockito.Mockito.times(8)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
@@ -1141,7 +1171,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         verify(outbox, org.mockito.Mockito.times(2)).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
@@ -1163,7 +1193,7 @@ class FailedSyncServiceImplTest {
 
         try {
             List<FailedSyncRetryResult> results = service.retry(
-                    new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                    new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
             assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
             assertTrue(Thread.currentThread().isInterrupted());
@@ -1199,7 +1229,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(50L, 51L, 52L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(50L, 51L, 52L), false, false, false, null, null, null));
 
         assertEquals(3, results.size());
         results.forEach(result -> assertEquals(FailedSyncRetryResult.ERROR, result.outcome()));
@@ -1225,7 +1255,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L, 2L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L, 2L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(1).outcome());
@@ -1250,7 +1280,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.ERROR, results.get(0).outcome());
         verify(repository).releaseClaim(1L, Constants.IN_PROGRESS, Constants.IN_PROGRESS, stuckSince);
@@ -1265,7 +1295,7 @@ class FailedSyncServiceImplTest {
         when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
                 nullable(Long.class))).thenReturn(1);
 
-        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         verify(outbox).enqueueExisting(eq(1L), anyString(), eq("1"), eq("txn-0"), any());
     }
@@ -1284,7 +1314,7 @@ class FailedSyncServiceImplTest {
                 nullable(Long.class))).thenReturn(1);
 
         List<FailedSyncRetryResult> results = service.retry(
-                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+                new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         assertEquals(FailedSyncRetryResult.QUEUED, results.get(0).outcome());
         org.mockito.Mockito.verifyNoInteractions(outbox);
@@ -1302,9 +1332,41 @@ class FailedSyncServiceImplTest {
         when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
                 nullable(Long.class))).thenReturn(1);
 
-        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null));
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
 
         org.mockito.Mockito.verifyNoInteractions(outbox);
         verify(producerService).sendMessage(anyString(), anyString(), any(), eq("queue"), eq(false));
+    }
+
+    @Test
+    void failedListForOneUserReadsOnlyThatUsersRows() {
+        List<FailedSyncProjection> rows = List.of(projection(5L, Constants.HOUSEHOLD, "Read timed out"));
+        when(repository.findFailedSummariesByUser(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), eq(75L), any(Pageable.class))).thenReturn(rows);
+        when(repository.countFailedSummariesByUser(eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class),
+                any(Date.class), anyList(), eq(75L))).thenReturn(1L);
+
+        ResponseListDTO<FailedSyncDTO> result = service.listFailed(null, null, null, null, null, 75L);
+
+        assertEquals(1L, result.getTotalCount());
+        assertEquals(5L, result.getData().get(0).id());
+        verify(repository, org.mockito.Mockito.never()).findFailedSummaries(any(), any(), any(), any(), anyList(),
+                any(Pageable.class));
+    }
+
+    @Test
+    void recoveredListForOneUserReadsOnlyThatUsersRows() {
+        List<FailedSyncProjection> rows = List.of(recovered(9L, Constants.HOUSEHOLD, "Read timed out", 1));
+        when(repository.findRecoveredSummariesByUser(eq(Constants.SUCCESS), any(Date.class), anyList(), eq(75L),
+                any(Pageable.class))).thenReturn(rows);
+        when(repository.countRecoveredSummariesByUser(eq(Constants.SUCCESS), any(Date.class), anyList(), eq(75L)))
+                .thenReturn(1L);
+
+        ResponseListDTO<FailedSyncDTO> result = service.listRecovered(null, null, null, null, null, 75L);
+
+        assertEquals(1L, result.getTotalCount());
+        assertEquals(9L, result.getData().get(0).id());
+        verify(repository, org.mockito.Mockito.never()).findRecoveredSummaries(any(), any(), anyList(),
+                any(Pageable.class));
     }
 }

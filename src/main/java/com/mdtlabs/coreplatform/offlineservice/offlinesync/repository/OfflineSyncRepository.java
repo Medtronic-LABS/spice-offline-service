@@ -2,6 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository;
 
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.ParentRowProjection;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.DailyCountProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.FailedSyncProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.HouseholdMemberReferenceDataProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncStatusProjection;
@@ -104,6 +105,19 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + RECOVERED_SUMMARY_PREDICATE + " order by o.updatedAt desc, o.id desc";
 
     public static final String COUNT_RECOVERED_SUMMARIES = "select count(o) " + RECOVERED_SUMMARY_SOURCE;
+
+    /** The listings above narrowed to one uploading user (created_by), for the per-user Sync health page. */
+    String BY_USER = " and o.createdBy = :createdBy";
+
+    public static final String FAILED_SUMMARIES_BY_USER = SYNC_SUMMARY_SELECT + SYNC_SUMMARY_SOURCE
+            + FAILED_SUMMARY_PREDICATE + BY_USER + " order by o.id";
+
+    public static final String COUNT_FAILED_SUMMARIES_BY_USER = COUNT_FAILED_SUMMARIES + BY_USER;
+
+    public static final String RECOVERED_SUMMARIES_BY_USER = SYNC_SUMMARY_SELECT + SYNC_SUMMARY_SOURCE
+            + RECOVERED_SUMMARY_PREDICATE + BY_USER + " order by o.updatedAt desc, o.id desc";
+
+    public static final String COUNT_RECOVERED_SUMMARIES_BY_USER = COUNT_RECOVERED_SUMMARIES + BY_USER;
 
     public static final String GET_NEXT_OFFLINE_SYNC_STATUS = "SELECT os.id AS id, os.status AS status, "
             + "os.updated_at AS updatedAt FROM public.offline_sync os "
@@ -586,4 +600,47 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
             + "ORDER BY o.id", nativeQuery = true)
     List<Number> findStuckNonQueueableIds(@Param("types") List<String> types, @Param("cutoff") Date cutoff,
                                           Pageable pageable);
+
+    /** {@link #findFailedSummaries} for one uploading user. */
+    @Query(FAILED_SUMMARIES_BY_USER)
+    List<FailedSyncProjection> findFailedSummariesByUser(@Param("failed") String failed,
+                                                         @Param("inProgress") String inProgress,
+                                                         @Param("stuckBefore") Date stuckBefore,
+                                                         @Param("since") Date since,
+                                                         @Param("types") List<String> types,
+                                                         @Param("createdBy") Long createdBy, Pageable pageable);
+
+    /** {@link #countFailedSummaries} for one uploading user. */
+    @Query(COUNT_FAILED_SUMMARIES_BY_USER)
+    long countFailedSummariesByUser(@Param("failed") String failed,
+                                    @Param("inProgress") String inProgress,
+                                    @Param("stuckBefore") Date stuckBefore,
+                                    @Param("since") Date since,
+                                    @Param("types") List<String> types,
+                                    @Param("createdBy") Long createdBy);
+
+    /** {@link #findRecoveredSummaries} for one uploading user. */
+    @Query(RECOVERED_SUMMARIES_BY_USER)
+    List<FailedSyncProjection> findRecoveredSummariesByUser(@Param("success") String success,
+                                                            @Param("since") Date since,
+                                                            @Param("types") List<String> types,
+                                                            @Param("createdBy") Long createdBy, Pageable pageable);
+
+    /** {@link #countRecoveredSummaries} for one uploading user. */
+    @Query(COUNT_RECOVERED_SUMMARIES_BY_USER)
+    long countRecoveredSummariesByUser(@Param("success") String success,
+                                       @Param("since") Date since,
+                                       @Param("types") List<String> types,
+                                       @Param("createdBy") Long createdBy);
+
+    /** Uploads per day and status for one user since {@code from}. Days are UTC. */
+    @Query(value = "select cast(created_at at time zone 'UTC' as date) as day, status as label, count(*) as total,"
+            + " 0 as firstTime from offline_sync where created_by = :userId and created_at >= :from"
+            + " and is_deleted = false group by 1, 2 order by 1", nativeQuery = true)
+    List<DailyCountProjection> findDailyUploads(@Param("userId") Long userId, @Param("from") Date from);
+
+    /** When the user's newest upload with the given status was received. */
+    @Query("select max(o.createdAt) from OfflineSync o where o.createdBy = :userId and o.isDeleted = false"
+            + " and o.status = :status")
+    Date findLastUploadWithStatus(@Param("userId") Long userId, @Param("status") String status);
 }

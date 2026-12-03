@@ -11,7 +11,10 @@ import java.util.List;
  * @param includeStuck when no ids are given, also pick InProgress rows stuck past the threshold
  * @param sinceDays    when no ids are given, how far back to look (default 3, max 90)
  * @param max          maximum rows to queue in one call (default 20, max 50)
+ * @param spiceUserId  when no ids are given, only pick rows uploaded by this user; null scans every user, as
+ *                     before. Has no effect when {@code ids} is given - those rows are retried regardless of
+ *                     who uploaded them.
  */
 public record FailedSyncRetryRequest(List<Long> ids, boolean force, boolean includeBlank,
-                                     boolean includeStuck, Integer sinceDays, Integer max) {
+                                     boolean includeStuck, Integer sinceDays, Integer max, Long spiceUserId) {
 }

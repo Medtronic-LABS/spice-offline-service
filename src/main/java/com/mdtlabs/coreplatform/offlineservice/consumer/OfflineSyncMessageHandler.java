@@ -54,7 +54,7 @@ public class OfflineSyncMessageHandler {
      */
     public void handle(Message<String> messages, String lane) {
         try {
-            Logger.logInfo("Listening Data from Rabbit MQ");
+            Logger.logDebug("Listening Data from Rabbit MQ");
             List<ConsumerData> consumerArr =
                     objectMapper.readValue(messages.getPayload(), new TypeReference<List<ConsumerData>>() {});
 

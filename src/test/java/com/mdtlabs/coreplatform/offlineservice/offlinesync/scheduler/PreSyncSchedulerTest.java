@@ -8,6 +8,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
@@ -16,6 +17,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncCandidate;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.PreSyncOutcome;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.UserRepository;
@@ -25,7 +27,10 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncSe
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -68,6 +73,30 @@ class PreSyncSchedulerTest {
         verify(offlineSyncService, times(3)).refreshPreSyncFile(captor.capture());
         assertEquals(List.of("user-1", "user-2", "user-3"),
                 captor.getAllValues().stream().map(PreSyncCandidate::username).sorted().toList());
+    }
+
+    /**
+     * UHIS-3149: with an inter-user delay the run goes one user at a time, and its per-user
+     * "waiting" / "generating" lines are DEBUG, not INFO.
+     */
+    @Test
+    void serialRunWithDelayLogsPerUserLinesAtDebug() {
+        ReflectionTestUtils.setField(preSyncScheduler, "interUserDelayMs", 1L);
+        Pageable firstPage = PageRequest.of(0, 2);
+        List<PreSyncCandidateProjection> users = List.of(candidate(1L, "user-1"), candidate(2L, "user-2"));
+        when(userRepository.findPreSyncCandidates(firstPage)).thenReturn(new PageImpl<>(users, firstPage, 2));
+        when(offlineSyncService.refreshPreSyncFile(any())).thenReturn(PreSyncOutcome.MERGED);
+
+        try (MockedStatic<Logger> log = mockStatic(Logger.class)) {
+            preSyncScheduler.generatePreSyncFiles();
+
+            verify(offlineSyncService, times(2)).refreshPreSyncFile(any());
+            log.verify(() -> Logger.logDebug("Pre-sync generating for user=user-1"));
+            log.verify(() -> Logger.logDebug("Pre-sync generating for user=user-2"));
+            log.verify(() -> Logger.logDebug("Pre-sync waiting 1ms before next user=user-2"));
+            log.verify(() -> Logger.logInfo(argThat((String m) -> m != null && m.startsWith("Pre-sync generating"))),
+                    never());
+        }
     }
 
     /**

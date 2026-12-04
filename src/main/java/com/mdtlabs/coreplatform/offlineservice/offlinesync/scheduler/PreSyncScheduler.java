@@ -168,12 +168,12 @@ public class PreSyncScheduler {
         boolean first = firstCandidate;
         for (PreSyncCandidate candidate : candidates) {
             if (!first && interUserDelayMs > 0) {
-                Logger.logInfo(StringUtil.concatString("Pre-sync waiting ",
+                Logger.logDebug(StringUtil.concatString("Pre-sync waiting ",
                         String.valueOf(interUserDelayMs), "ms before next user=", candidate.username()));
                 Thread.sleep(interUserDelayMs);
             }
             first = false;
-            Logger.logInfo(StringUtil.concatString("Pre-sync generating for user=", candidate.username()));
+            Logger.logDebug(StringUtil.concatString("Pre-sync generating for user=", candidate.username()));
             tally.merge(refresh(candidate), 1, Integer::sum);
         }
         return first;

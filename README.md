@@ -173,4 +173,5 @@ mvn verify
 5. Maintain code coverage standards
 
 ## License
-[Add appropriate license information]
+
+Licensed under the Apache License, Version 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

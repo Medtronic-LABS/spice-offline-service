@@ -166,6 +166,8 @@ mvn verify
 - Log file location: ./log/SpiceApplicationLog.log
 
 ## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first; commits are signed off under the DCO.
 1. Follow the existing code style
 2. Write unit tests for new features
 3. Update documentation as needed

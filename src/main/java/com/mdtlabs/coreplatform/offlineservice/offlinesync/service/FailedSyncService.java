@@ -33,8 +33,18 @@ public interface FailedSyncService {
      * @param limit     rows per page (default 100, max 500)
      * @return the requested page, oldest first, with the number of rows that match the filters
      */
+    default ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
+                                                      Integer limit) {
+        return listFailed(sinceDays, type, category, skip, limit, null);
+    }
+
+    /**
+     * {@link #listFailed(Integer, String, String, Integer, Integer)} narrowed to the rows one user uploaded.
+     *
+     * @param spiceUserId created_by to match, null for all users
+     */
     ResponseListDTO<FailedSyncDTO> listFailed(Integer sinceDays, String type, String category, Integer skip,
-                                              Integer limit);
+                                              Integer limit, Long spiceUserId);
 
     /**
      * Lists one page of rows that reached Success only because somebody retried them by hand, most recently
@@ -62,11 +72,23 @@ public interface FailedSyncService {
      * @param limit     rows per page (default 100, max 500)
      * @return the requested page, with the number of rows that match the filters
      */
-    ResponseListDTO<FailedSyncDTO> listRecovered(Integer sinceDays, String type, String category, Integer skip,
-                                                 Integer limit);
+    default ResponseListDTO<FailedSyncDTO> listRecovered(Integer sinceDays, String type, String category,
+                                                         Integer skip, Integer limit) {
+        return listRecovered(sinceDays, type, category, skip, limit, null);
+    }
 
     /**
-     * Re-queues Failed rows, either the given ids or every row a plain retry would pick up.
+     * {@link #listRecovered(Integer, String, String, Integer, Integer)} narrowed to the rows one user uploaded.
+     *
+     * @param spiceUserId created_by to match, null for all users
+     */
+    ResponseListDTO<FailedSyncDTO> listRecovered(Integer sinceDays, String type, String category, Integer skip,
+                                                 Integer limit, Long spiceUserId);
+
+    /**
+     * Re-queues Failed rows, either the given ids or every row a plain retry would pick up. When
+     * {@code request.ids()} is empty and {@code request.spiceUserId()} is set, only that user's rows are
+     * considered - the same scoping {@link #listFailed} applies when it is given a {@code spiceUserId}.
      *
      * @param request what to retry
      * @return one result per row considered

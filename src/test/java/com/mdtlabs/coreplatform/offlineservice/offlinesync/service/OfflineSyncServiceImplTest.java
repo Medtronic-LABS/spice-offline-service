@@ -1328,6 +1328,32 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
+    void processRequestQueue_logsOneInfoOutcomeLinePerMessage() throws JsonProcessingException {
+        //given
+        String serializedData = TestDataProvider.serializeData(new HashMap<>());
+        Map<String, Object> obj = TestDataProvider.convertToHashMap(new HashMap<>());
+        OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, obj, null, Constants.TYPE, Constants.IN_PROGRESS);
+        MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(offlineSync.getId());
+        when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
+
+        //when
+        try (MockedStatic<com.mdtlabs.coreplatform.commonservice.common.logger.Logger> log =
+                     mockStatic(com.mdtlabs.coreplatform.commonservice.common.logger.Logger.class)) {
+            offlineSyncService.processRequestQueue(serializedData, messageHeaders);
+
+            //then: UHIS-3149 - one INFO outcome line; the per-message "Processing request queue" line is DEBUG.
+            log.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger.logInfo(argThat((String m) ->
+                    m != null && m.startsWith("Processed request queue id=" + offlineSync.getId())
+                            && m.contains(" type=" + Constants.TYPE) && m.contains(" status=")
+                            && m.contains(" retry=") && m.contains(" durationMs="))));
+            log.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger.logDebug(argThat((String m) ->
+                    m != null && m.startsWith("Processing request queue - "))));
+            log.verify(() -> com.mdtlabs.coreplatform.commonservice.common.logger.Logger.logInfo(argThat((String m) ->
+                    m != null && m.startsWith("Processing request queue - "))), never());
+        }
+    }
+
+    @Test
     void processRequestQueue_rowNotFound_logsErrorAndReturnsWithoutProcessing() {
         //given
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE);

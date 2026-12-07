@@ -436,7 +436,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             }
             String requestId = (String) request.get(Constants.REQUEST_ID);
             if (offlineSyncRepository.existsByRequestIdAndIsDeletedFalse(requestId)) {
-                Logger.logInfo("[DEDUP] Skipping duplicate requestId=" + requestId);
+                Logger.logDebug("[DEDUP] Skipping duplicate requestId=" + requestId);
                 Map<String, Object> responseMap = new LinkedHashMap<>();
                 responseMap.put(Constants.MESSAGE, Constants.OFFLINE_CREATE_MESSAGE);
                 offlineSyncLog.setStatus(Constants.SUCCESS);
@@ -858,7 +858,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         for (Map<String, Object> item : items) {
             String txnId = extractTxnId(item);
             if (Objects.nonNull(txnId) && existingTxnIds.contains(txnId)) {
-                Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
+                Logger.logDebug(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
                 continue;
             }
             filtered.add(item);
@@ -990,7 +990,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 try {
                     saved.add(persistOne(offlineSync, publishable));
                 } catch (DataIntegrityViolationException _) {
-                    Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + offlineSync.getTxnId());
+                    Logger.logDebug(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + offlineSync.getTxnId());
                 }
             }
             return saved;
@@ -1014,7 +1014,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 .filter(offlineSync -> {
                     String txnId = offlineSync.getTxnId();
                     if (Objects.nonNull(txnId) && known.contains(txnId)) {
-                        Logger.logInfo(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
+                        Logger.logDebug(Constants.DEDUP_SKIPPING_DUPLICATE_TXN_ID + txnId);
                         return false;
                     }
                     return true;
@@ -1673,15 +1673,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 || Constants.FAILED.equals(offlineSync.getStatus()))) {
             Logger.logInfo(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX,
                     "duplicate delivery skipped traceId=", String.valueOf(traceId),
-                    " status=", offlineSync.getStatus()));
+                    Constants.LOG_STATUS, offlineSync.getStatus()));
             return;
         }
         OfflineSyncProcessingClaim.Outcome claim = claimForProcessing(offlineSync);
         if (claimingEnabled() && claim == null) {
             return;
         }
-        Logger.logInfo(StringUtil.concatString("Processing request queue - ", String.valueOf(traceId),
+        Logger.logDebug(StringUtil.concatString("Processing request queue - ", String.valueOf(traceId),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
+        long startNanos = System.nanoTime();
         try {
             processRequestData(data, offlineSync);
             if (mqTraceEnabled) {
@@ -1701,6 +1702,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 recordProcessingFailure(data, headers, offlineSync, e);
             }
         } finally {
+            String finalStatus = offlineSync.getStatus();
             if (Constants.IN_PROGRESS.equals(offlineSync.getStatus())) {
                 releaseProcessingClaim(offlineSync);
             }
@@ -1711,6 +1713,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             // Feign calls; clear it so a pooled thread never carries JOB_USER's assertion into
             // whatever it processes next.
             InternalAssertionContextHolder.clear();
+            // Logged last so cleanup above never depends on logging.
+            Logger.logInfo(StringUtil.concatString("Processed request queue id=", String.valueOf(traceId),
+                    " type=", String.valueOf(offlineSync.getType()), Constants.LOG_STATUS, finalStatus,
+                    " retry=", String.valueOf(offlineSync.getRetryAttempts()),
+                    " durationMs=", String.valueOf((System.nanoTime() - startNanos) / 1_000_000L)));
         }
     }
 
@@ -1917,7 +1924,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - offline sync
      */
     private void processHouseholdData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo("Push household to fhir server");
+        Logger.logDebug("Push household to fhir server");
         HouseholdDTO household = objectMapper.readValue(data, HouseholdDTO.class);
         // Captures/restores rather than unconditionally clearing, since this method calls back
         // into other processXxx methods (updateHouseholdMemberData -> processMultipleAssessments
@@ -2056,7 +2063,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         householdMembers.forEach(householdMember -> {
             OfflineSync offlineSync = resolveHouseholdMemberOfflineSync(householdMember, householdOfflineSync);
             if (Objects.isNull(offlineSync)) {
-                Logger.logInfo("[DEDUP] Skipping already-successful member txnId=" + householdMember.getTxnId());
+                Logger.logDebug("[DEDUP] Skipping already-successful member txnId=" + householdMember.getTxnId());
                 return;
             }
             HouseholdMemberDTO householdMemberResponse = householdResponse.getHouseholdMembers().stream()
@@ -2279,7 +2286,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - offline sync
      */
     private void processHouseholdMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo("Push household member to fhir server");
+        Logger.logDebug("Push household member to fhir server");
         HouseholdMemberMapDTO householdMemberMap = objectMapper.readValue(data, HouseholdMemberMapDTO.class);
         if (Objects.nonNull(householdMemberMap.getHouseholdMembers()) && !householdMemberMap.getHouseholdMembers().isEmpty()) {
             processMultipleMembers(householdMemberMap.getHouseholdMembers(), offlineSync.getRequestId(),
@@ -2299,7 +2306,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - offline sync
      */
     private void processMemberAssessmentFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo("Push member assessment followup to fhir server");
+        Logger.logDebug("Push member assessment followup to fhir server");
         MemberAssessmentFollowupMapDTO memberAssessmentFollowup = objectMapper.readValue(data, MemberAssessmentFollowupMapDTO.class);
         if (Objects.nonNull(memberAssessmentFollowup.getFollowUps()) && !memberAssessmentFollowup.getFollowUps().isEmpty()) {
             processMultipleFollowUps(memberAssessmentFollowup.getFollowUps(), offlineSync.getRequestId(),
@@ -2448,7 +2455,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             if (Objects.isNull(existing)) {
                 toCreate.add(item);
             } else if (Constants.SUCCESS.equals(existing.getStatus())) {
-                Logger.logInfo("[DEDUP] Skipping already-successful txnId=" + txnId);
+                Logger.logDebug("[DEDUP] Skipping already-successful txnId=" + txnId);
             } else {
                 List<OfflineSync> refreshed = constructor.construct(
                         List.of(item), requestId, appVersion, deviceId, userId);
@@ -2506,9 +2513,9 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             if (Objects.isNull(existing)) {
                 Logger.logWarn("[DEDUP] txnId=" + txnId + " was dropped on insert but no ledger row was found");
             } else if (Constants.SUCCESS.equals(existing.getStatus())) {
-                Logger.logInfo("[DEDUP] Skipping already-successful txnId=" + txnId);
+                Logger.logDebug("[DEDUP] Skipping already-successful txnId=" + txnId);
             } else {
-                Logger.logInfo("[DEDUP] Adopting ledger row id=" + existing.getId() + " status="
+                Logger.logInfo("[DEDUP] Adopting ledger row id=" + existing.getId() + Constants.LOG_STATUS
                         + existing.getStatus() + " for txnId=" + txnId);
                 refreshLedgerRow(existing, built, appVersion, deviceId);
                 adopted.add(existing);
@@ -2580,7 +2587,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - offline sync
      */
     private String processMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo(StringUtil.concatString("Processing Member - ", String.valueOf(offlineSync.getId()),
+        Logger.logDebug(StringUtil.concatString("Processing Member - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         HouseholdMemberDTO householdMember = objectMapper.readValue(data, HouseholdMemberDTO.class);
         Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();
@@ -2635,7 +2642,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - offline sync
      */
     private void processAssessmentData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo(StringUtil.concatString("Processing Assessment - ", String.valueOf(offlineSync.getId()),
+        Logger.logDebug(StringUtil.concatString("Processing Assessment - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         AssessmentDTO assessment = objectMapper.readValue(data, AssessmentDTO.class);
         alignAssessmentProvenanceWithVisitDate(assessment);
@@ -2689,7 +2696,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param offlineSync - offline sync
      */
     private void processFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
-        Logger.logInfo(StringUtil.concatString("Processing followup - ", String.valueOf(offlineSync.getId()),
+        Logger.logDebug(StringUtil.concatString("Processing followup - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         FollowUpDTO followUp = objectMapper.readValue(data, FollowUpDTO.class);
         Long previousSpiceUserId = AsyncSpiceUserContextHolder.get();

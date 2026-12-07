@@ -34,7 +34,7 @@ public class AWSConsumerService {
     @SqsListener(value = "${cloud.aws.sqs.name.requestQueue}")
     public void loadMessagesFromRequestQueue(String message, @Headers MessageHeaders headers) {
         try {
-            Logger.logInfo("Listening request queue from AWS");
+            Logger.logDebug("Listening request queue from AWS");
             offlineSyncService.processRequestQueue(message, headers);
         } catch (Exception e) {
             Logger.logError("Error processing message from request queue", e);

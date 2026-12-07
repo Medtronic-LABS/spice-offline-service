@@ -214,6 +214,8 @@ public class Constants {
     public static final String LOG_OFFLINE_SYNC_ID = " offlineSyncId=";
     /** Log fragment used when appending an offline sync transaction id. */
     public static final String LOG_TXN_ID = " txnId=";
+    /** Log fragment used when appending an offline sync status. */
+    public static final String LOG_STATUS = " status=";
     /** Log prefix for a failed pre-sync slice generation. */
     public static final String PRE_SYNC_GENERATION_FAILED_USER = "Pre-sync generation failed user=";
     /** Log prefix when selecting the offline object-storage backend. */

@@ -18,7 +18,8 @@ class FailedSyncControllerTest {
 
     private final FailedSyncService service = Mockito.mock(FailedSyncService.class);
 
-    private final FailedSyncController controller = new FailedSyncController(service, "SUPER_ADMIN, ROLE_REPORT_ADMIN");
+    private final FailedSyncController controller = new FailedSyncController(service,
+            new SyncAdminAccess("SUPER_ADMIN, ROLE_REPORT_ADMIN"));
 
     @AfterEach
     void tearDown() {
@@ -41,7 +42,7 @@ class FailedSyncControllerTest {
 
     @Test
     void noUserIsForbidden() {
-        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null, null, null));
     }
 
     @Test
@@ -53,38 +54,38 @@ class FailedSyncControllerTest {
     @Test
     void jobUserIsForbiddenEvenIfSuper() {
         UserContextHolder.setUserDto(user(true, true));
-        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.list(null, null, null, null, null, null));
     }
 
     @Test
     void superUserAndAllowlistedRolesPass() {
         UserContextHolder.setUserDto(user(true, false));
-        assertDoesNotThrow(() -> controller.list(null, null, null, null, null));
+        assertDoesNotThrow(() -> controller.list(null, null, null, null, null, null));
         UserContextHolder.setUserDto(user(false, false, "ROLE_SUPER_ADMIN"));
         assertDoesNotThrow(() -> controller.retry(null));
         UserContextHolder.setUserDto(user(false, false, "REPORT_ADMIN"));
-        assertDoesNotThrow(() -> controller.list(null, null, null, null, null));
+        assertDoesNotThrow(() -> controller.list(null, null, null, null, null, null));
     }
 
     @Test
     void recoveredListingIsGatedLikeTheFailedListing() {
-        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null, null));
         UserContextHolder.setUserDto(user(false, false, "ROLE_SK"));
-        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null, null));
         UserContextHolder.setUserDto(user(true, true));
-        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null));
+        assertThrows(ForbiddenException.class, () -> controller.listRecovered(null, null, null, null, null, null));
         UserContextHolder.setUserDto(user(true, false));
-        assertDoesNotThrow(() -> controller.listRecovered(null, null, null, null, null));
+        assertDoesNotThrow(() -> controller.listRecovered(null, null, null, null, null, null));
         UserContextHolder.setUserDto(user(false, false, "REPORT_ADMIN"));
-        assertDoesNotThrow(() -> controller.listRecovered(7, "Household", "TRANSIENT", 0, 50));
+        assertDoesNotThrow(() -> controller.listRecovered(7, "Household", "TRANSIENT", 0, 50, null));
     }
 
     @Test
     void recoveredListingPassesItsFiltersStraightThrough() {
         UserContextHolder.setUserDto(user(true, false));
 
-        controller.listRecovered(30, "Assessment", "BLANK", 100, 50);
+        controller.listRecovered(30, "Assessment", "BLANK", 100, 50, 9L);
 
-        Mockito.verify(service).listRecovered(30, "Assessment", "BLANK", 100, 50);
+        Mockito.verify(service).listRecovered(30, "Assessment", "BLANK", 100, 50, 9L);
     }
 }

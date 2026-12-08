@@ -13,6 +13,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -30,6 +31,8 @@ public class OfflineSyncPublishMetrics {
     static final String PUBLISH_FAILURE = "offline.sync.publish.failure";
     static final String PUBLISH_NACK = "offline.sync.publish.nack";
     static final String OUTBOX_PUBLISHED = "offline.sync.outbox.published";
+    static final String DIRECT_PUBLISHED = "offline.sync.direct.published";
+    static final String PUBLISH_FALLBACK = "offline.sync.publish.fallback";
     static final String OUTBOX_RETRY = "offline.sync.outbox.retry";
     static final String SWEEPER_RECOVERED = "offline.sync.sweeper.recovered";
     static final String SWEEPER_FAILURE = "offline.sync.sweeper.failure";
@@ -106,7 +109,42 @@ public class OfflineSyncPublishMetrics {
     }
 
     public void outboxPublished(String lane) {
-        increment(OUTBOX_PUBLISHED, "published", lane);
+        increment(OUTBOX_PUBLISHED, Constants.METRIC_REASON_PUBLISHED, lane);
+    }
+
+    /**
+     * A new row was published directly and confirmed by the broker, so no outbox row was written.
+     * Tagged by lane only: a direct publish has a single outcome.
+     */
+    public void directPublished(String lane) {
+        if (registry == null) {
+            return;
+        }
+        registry.counter(DIRECT_PUBLISHED, LANE, lane).increment();
+    }
+
+    /**
+     * A direct publish failed with a retryable error and the message was stored in the outbox. The
+     * reason tag is the failure kind, as for {@link #publishFailure}.
+     */
+    public void publishFallback(PublishFailureClassifier.Kind kind, String lane) {
+        increment(PUBLISH_FALLBACK, kind.name().toLowerCase(Locale.ROOT), lane);
+    }
+
+    /**
+     * A message was stored in the outbox without a broker attempt, because the circuit was open or an
+     * earlier message of the same request found the broker unreachable.
+     */
+    public void publishFallbackSkipped(String lane) {
+        increment(PUBLISH_FALLBACK, Constants.METRIC_REASON_SKIPPED, lane);
+    }
+
+    /**
+     * A direct publish that was sent but whose confirm timed out. It is not stored in the outbox, because the
+     * broker may already hold it; the sweeper recovers the row only if it stays InProgress.
+     */
+    public void publishUnconfirmed(String lane) {
+        increment(PUBLISH_FALLBACK, Constants.METRIC_REASON_UNCONFIRMED, lane);
     }
 
     public void outboxRetry(String lane) {

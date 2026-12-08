@@ -6,10 +6,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.amqp.AmqpIOException;
 import org.springframework.integration.MessageTimeoutException;
+import org.springframework.messaging.MessageDeliveryException;
+import org.springframework.messaging.support.MessageBuilder;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonMappingException;
@@ -29,6 +33,29 @@ class PublishFailureClassifierTest {
                 classifier.classify(new RuntimeException(new NoRouteToHostException("No route to host"))));
         assertTrue(classifier.abortsBatch(PublishFailureClassifier.Kind.CONNECTION));
         assertFalse(classifier.failsPermanently(PublishFailureClassifier.Kind.CONNECTION, 100, 8));
+    }
+
+    @Test
+    void aSocketConnectTimeoutIsAConnectionFailureThatAbortsTheBatch() {
+        // What StreamBridge.send surfaces when RABBIT_MQ_CONNECTION_TIMEOUT expires: Spring AMQP translates the
+        // SocketTimeoutException (an IOException) into an AmqpIOException, wrapped again by the binder.
+        RuntimeException connectTimeout = new MessageDeliveryException(MessageBuilder.withPayload("body").build(),
+                "failed to send Message to channel",
+                new AmqpIOException(new SocketTimeoutException("Connect timed out")));
+
+        assertEquals(PublishFailureClassifier.Kind.CONNECTION, classifier.classify(connectTimeout));
+        assertEquals(PublishFailureClassifier.Kind.CONNECTION,
+                classifier.classify(new SocketTimeoutException("connect timed out")));
+        assertTrue(classifier.abortsBatch(classifier.classify(connectTimeout)));
+        assertFalse(classifier.failsPermanently(PublishFailureClassifier.Kind.CONNECTION, 100, 8));
+    }
+
+    @Test
+    void aReadTimeoutOnAnOpenSocketIsNotTreatedAsAConnectFailure() {
+        assertEquals(PublishFailureClassifier.Kind.TRANSIENT,
+                classifier.classify(new AmqpIOException(new SocketTimeoutException("Read timed out"))));
+        assertEquals(PublishFailureClassifier.Kind.TRANSIENT,
+                classifier.classify(new AmqpIOException(new SocketTimeoutException(null))));
     }
 
     @Test

@@ -32,13 +32,22 @@ public class OfflineSyncQueueMessageFactory {
     }
 
     public String toMessageBody(OfflineSync offlineSync, String groupId) throws JsonProcessingException {
+        ConsumerData consumerData = new ConsumerData();
+        consumerData.setPayload(objectMapper.writeValueAsString(offlineSync.getRequestData()));
+        consumerData.setHeaders(headersFor(offlineSync, groupId));
+        return objectMapper.writeValueAsString(List.of(consumerData));
+    }
+
+    /**
+     * The broker headers of a message for this row: the trace id (the row id) and the message group.
+     * The same values {@link #toMessageBody} embeds in the body, so a direct publish and an outbox
+     * publish of one row carry identical headers.
+     */
+    public Map<String, Object> headersFor(OfflineSync offlineSync, String groupId) {
         Map<String, Object> headers = new HashMap<>();
         headers.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
         headers.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
-        ConsumerData consumerData = new ConsumerData();
-        consumerData.setPayload(objectMapper.writeValueAsString(offlineSync.getRequestData()));
-        consumerData.setHeaders(headers);
-        return objectMapper.writeValueAsString(List.of(consumerData));
+        return headers;
     }
 
     public Map<String, Object> headersOf(String messageBody) throws JsonProcessingException {

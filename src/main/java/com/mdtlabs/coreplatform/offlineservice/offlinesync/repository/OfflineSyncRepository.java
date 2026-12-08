@@ -518,7 +518,8 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
     /**
      * Queueable InProgress rows with no recent write and no recent processing claim, and no pending outbox.
      * The outbox count must already be at least one, so a row saved before the outbox existed is not
-     * selected and is not given its first entry here. A stored FHIR id is still selected: household
+     * selected and is not given its first entry here ({@link #findStuckQueueableWithoutOutbox} covers the
+     * direct-publish mode). A stored FHIR id is still selected: household
      * creation can finish before member updates, and the consumer resumes that household. Does not
      * include ledger-only types. Bounded by how many outbox rows already exist for the id.
      * <p>
@@ -550,6 +551,34 @@ public interface OfflineSyncRepository extends JpaRepository<OfflineSync, Long> 
                                          @Param("hasMigrationDevices") boolean hasMigrationDevices,
                                          @Param("migrationDeviceIds") List<String> migrationDeviceIds,
                                          Pageable pageable);
+
+    /**
+     * Direct-publish mode only: the same idle, queueable InProgress rows of one lane as
+     * {@link #findStuckQueueable}, but those with no {@code offline_sync_outbox} row at all. A row published
+     * directly and confirmed has none; one whose publish was lost (the pod died between commit and publish)
+     * has none either and would otherwise stay InProgress forever. Only rows created at or after
+     * {@code createdAfter} are returned, so an old row that predates the outbox (pre-UHIS-3190) is still
+     * left alone. With no outbox row there is no pending one, and the recovery cap cannot have been reached.
+     * <p>
+     * Kept as its own query rather than an extra branch of {@link #findStuckQueueable}, so that query and its
+     * recovery cap stay exactly as they were, and each selects its own page.
+     */
+    @Query(value = "SELECT * FROM offline_sync o "
+            + "WHERE o.status = '" + Constants.IN_PROGRESS + "' AND o.is_deleted = false "
+            + "AND o.type IN (:types) "
+            + "AND (o.updated_at IS NULL OR o.updated_at < :cutoff) "
+            + "AND (o.processing_started_at IS NULL OR o.processing_started_at < :cutoff) "
+            + "AND o.created_at >= :createdAfter "
+            + "AND ((:hasMigrationDevices AND o.device_id IS NOT NULL "
+            + "AND LOWER(TRIM(o.device_id)) IN (:migrationDeviceIds)) = :migrationLane) "
+            + "AND NOT EXISTS (SELECT 1 FROM offline_sync_outbox x WHERE x.offline_sync_id = o.id) "
+            + "ORDER BY o.id", nativeQuery = true)
+    List<OfflineSync> findStuckQueueableWithoutOutbox(@Param("types") List<String> types, @Param("cutoff") Date cutoff,
+                                                      @Param("createdAfter") Date createdAfter,
+                                                      @Param("migrationLane") boolean migrationLane,
+                                                      @Param("hasMigrationDevices") boolean hasMigrationDevices,
+                                                      @Param("migrationDeviceIds") List<String> migrationDeviceIds,
+                                                      Pageable pageable);
 
     /**
      * Same idle queueable rows as {@link #findStuckQueueable}, once the outbox count has reached the

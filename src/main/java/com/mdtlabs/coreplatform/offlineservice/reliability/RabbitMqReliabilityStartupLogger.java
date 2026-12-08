@@ -1,5 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.reliability;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
@@ -10,7 +11,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxRepository;
 
 /**
- * States the UHIS-3190 feature flag once at startup. When the feature is off it also reports how many
+ * States the UHIS-3190 feature flag and the resulting {@link OfflineSyncPublishMode} once at startup.
+ * When the feature is off it also reports how many
  * outbox rows are PENDING, because those rows are not published until the feature is switched back on.
  *
  * <p>Read-only: it counts and logs, and never changes an outbox or offline_sync row. The count is
@@ -24,14 +26,22 @@ public class RabbitMqReliabilityStartupLogger {
 
     private final OfflineSyncOutboxRepository outboxRepository;
 
+    private final boolean directPublishEnabled;
+
     public RabbitMqReliabilityStartupLogger(RabbitMqReliabilityProperties properties,
-                                            OfflineSyncOutboxRepository outboxRepository) {
+                                            OfflineSyncOutboxRepository outboxRepository,
+                                            @Value(OfflineSyncPublishMode.DIRECT_PUBLISH_ENABLED_PROPERTY)
+                                            boolean directPublishEnabled) {
         this.properties = properties;
         this.outboxRepository = outboxRepository;
+        this.directPublishEnabled = directPublishEnabled;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     void logFeatureState() {
+        OfflineSyncPublishMode mode = OfflineSyncPublishMode.resolve(properties.isEnabled(), directPublishEnabled);
+        Logger.logInfo(StringUtil.concatString(Constants.LOG_RELIABILITY_PREFIX, Constants.LOG_PUBLISH_MODE,
+                mode.description()));
         if (properties.isEnabled()) {
             Logger.logInfo(StringUtil.concatString(Constants.LOG_RELIABILITY_PREFIX,
                     Constants.LOG_RELIABILITY_ENABLED));

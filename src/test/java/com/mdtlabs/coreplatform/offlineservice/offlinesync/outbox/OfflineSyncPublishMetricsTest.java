@@ -9,6 +9,8 @@ import static org.mockito.Mockito.when;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 
+import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 
 class OfflineSyncPublishMetricsTest {
@@ -58,6 +60,51 @@ class OfflineSyncPublishMetricsTest {
     }
 
     @Test
+    void directPublishesAreCountedPerLaneOnly() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        OfflineSyncPublishMetrics metrics = metrics(registry, mock(OfflineSyncMetricsSampler.class));
+
+        metrics.directPublished("field");
+        metrics.directPublished("field");
+        metrics.directPublished("migration");
+
+        assertEquals("offline.sync.direct.published", OfflineSyncPublishMetrics.DIRECT_PUBLISHED);
+        assertEquals(2.0, registry.get(OfflineSyncPublishMetrics.DIRECT_PUBLISHED).tag("lane", "field").counter()
+                .count());
+        assertEquals(1.0, registry.get(OfflineSyncPublishMetrics.DIRECT_PUBLISHED).tag("lane", "migration")
+                .counter().count());
+        // One outcome only, so no reason tag: the meter has the lane tag and nothing else.
+        assertEquals(1, registry.get(OfflineSyncPublishMetrics.DIRECT_PUBLISHED).tag("lane", "field").counter()
+                .getId().getTags().size());
+    }
+
+    @Test
+    void fallbacksAreCountedByFailureKindOrAsSkippedAndByLane() {
+        SimpleMeterRegistry registry = new SimpleMeterRegistry();
+        OfflineSyncPublishMetrics metrics = metrics(registry, mock(OfflineSyncMetricsSampler.class));
+
+        metrics.publishFallback(PublishFailureClassifier.Kind.CONNECTION, "field");
+        metrics.publishFallback(PublishFailureClassifier.Kind.RETURNED, "migration");
+        metrics.publishFallbackSkipped("field");
+        metrics.publishFallbackSkipped("field");
+        metrics.publishUnconfirmed("migration");
+
+        assertEquals("offline.sync.publish.fallback", OfflineSyncPublishMetrics.PUBLISH_FALLBACK);
+        assertEquals(1.0, registry.get(OfflineSyncPublishMetrics.PUBLISH_FALLBACK).tag("reason", "connection")
+                .tag("lane", "field").counter().count());
+        assertEquals(1.0, registry.get(OfflineSyncPublishMetrics.PUBLISH_FALLBACK).tag("reason", "returned")
+                .tag("lane", "migration").counter().count());
+        assertEquals(2.0, registry.get(OfflineSyncPublishMetrics.PUBLISH_FALLBACK)
+                .tag("reason", Constants.METRIC_REASON_SKIPPED).tag("lane", "field").counter().count());
+        // Sent but not confirmed in time: counted as its own reason, not stored in the outbox.
+        assertEquals(1.0, registry.get(OfflineSyncPublishMetrics.PUBLISH_FALLBACK)
+                .tag("reason", Constants.METRIC_REASON_UNCONFIRMED).tag("lane", "migration").counter().count());
+        // A fallback is not a nack and does not touch the outbox publisher's counters.
+        assertEquals(0, registry.find(OfflineSyncPublishMetrics.PUBLISH_NACK).counters().size());
+        assertEquals(0, registry.find(OfflineSyncPublishMetrics.OUTBOX_RETRY).counters().size());
+    }
+
+    @Test
     void gaugesFollowTheLatestSnapshotAndKeepItWhenTheQueryFails() {
         SimpleMeterRegistry registry = new SimpleMeterRegistry();
         OfflineSyncMetricsSampler sampler = mock(OfflineSyncMetricsSampler.class);
@@ -100,6 +147,10 @@ class OfflineSyncPublishMetricsTest {
 
         assertDoesNotThrow(() -> metrics.publishFailure(PublishFailureClassifier.Kind.TIMEOUT, "field"));
         assertDoesNotThrow(() -> metrics.recordConfirmWait(5));
+        assertDoesNotThrow(() -> metrics.directPublished("field"));
+        assertDoesNotThrow(() -> metrics.publishFallback(PublishFailureClassifier.Kind.NACK, "field"));
+        assertDoesNotThrow(() -> metrics.publishFallbackSkipped("field"));
+        assertDoesNotThrow(() -> metrics.publishUnconfirmed("field"));
     }
 
     @SuppressWarnings("unchecked")

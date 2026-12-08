@@ -15,6 +15,7 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.InOrder;
+import org.springframework.amqp.AmqpIOException;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.integration.MessageTimeoutException;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -106,6 +108,25 @@ class OfflineSyncOutboxPublisherTest {
         verify(outboxService).scheduleRetry(eq(2L), any());
         verify(outboxService, never()).markPublished(any());
         verify(metrics, times(2)).outboxRetry(Constants.LANE_FIELD);
+    }
+
+    @Test
+    void aSocketConnectTimeoutAlsoStopsTheRunInsteadOfWaitingOnEveryRow() throws Exception {
+        ReflectionTestUtils.setField(publisher, "batchSize", 2);
+        when(claimService.claimPending(any(), any(), eq(2))).thenReturn(
+                List.of(pending(1L, 0), pending(2L, 0)), List.of(pending(3L, 0), pending(4L, 0)));
+        when(messageFactory.headersOf(anyString())).thenReturn(headers());
+        doThrow(new AmqpIOException(new SocketTimeoutException("Connect timed out"))).when(producerService)
+                .dispatchConfirmed(any());
+
+        publisher.publishPending();
+
+        // Same as a refused connection: one connect attempt, the rest of the claim retried, no further claims.
+        verify(producerService).dispatchConfirmed(any());
+        verify(claimService, times(1)).claimPending(any(), any(), eq(2));
+        verify(outboxService).scheduleRetry(eq(1L), any());
+        verify(outboxService).scheduleRetry(eq(2L), any());
+        verify(outboxService, never()).markFailed(any(), any());
     }
 
     @Test

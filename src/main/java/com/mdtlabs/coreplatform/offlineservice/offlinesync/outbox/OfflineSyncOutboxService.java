@@ -106,6 +106,37 @@ public class OfflineSyncOutboxService {
         return insertPending(newPending(offlineSyncId, messageBody, traceId, txnId, deviceId, now, due));
     }
 
+    /**
+     * Stores a message whose direct publish failed (or was skipped while the broker circuit is open),
+     * so the existing outbox publisher re-sends it. The direct attempt counts as attempt 1, so the row
+     * is due after {@link #retryDelayMillis(int)} for attempt 1 and later failures continue the same
+     * backoff and nack cap. Returns false when a pending entry for the row already exists.
+     *
+     * @param deviceId - the row's {@code offline_sync.device_id}; picks the producer binding, as for
+     *                 {@link #enqueueExisting}
+     * @param error    - why the direct publish did not succeed, stored as {@code last_error}
+     */
+    public boolean enqueueFallback(Long offlineSyncId, String messageBody, String traceId, String txnId,
+                                   String deviceId, String error) {
+        Date now = new Date();
+        Date due = new Date(now.getTime() + retryDelayMillis(Constants.ONE));
+        OfflineSyncOutbox outbox = newPending(offlineSyncId, messageBody, traceId, txnId, deviceId, now, due);
+        outbox.setAttemptCount(Constants.ONE);
+        outbox.setLastError(truncate(error));
+        return insertPending(outbox);
+    }
+
+    /**
+     * A direct publish failed with a non-retryable error. No outbox row is written. The offline sync
+     * row is marked Failed with that error only while it is still InProgress; a row the consumer has
+     * already finished is left as it is.
+     */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void failWithoutRetry(Long offlineSyncId, String error) {
+        String stored = truncate(error);
+        failBusinessRecord(offlineSyncId, null, hasText(stored) ? stored : Constants.DIRECT_PUBLISH_PERMANENT_FAILURE);
+    }
+
     private boolean insertPending(OfflineSyncOutbox outbox) {
         try {
             return outboxInserter.insertIfAbsent(outbox);

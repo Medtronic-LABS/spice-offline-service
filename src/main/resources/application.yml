@@ -196,11 +196,6 @@ uhis:
       enabled: ${UHIS_3190_RABBITMQ_FEATURE_ENABLED:false}
 
 app:
-  # UHIS-3487: this service has a real User lookup, so it must fail fast on a missing/blank
-  # PASSWORD_COLUMN_KEY - see PasswordColumnKeyStartupValidator in common-service for why this is
-  # explicit per-service rather than the default for every consumer of common-service.
-  password-column-key:
-    validation-enabled: true
   url: http://localhost
   connectionTimeOut: ${APP_CONNECTION_TIMEOUT:15000}
   # 5 minutes, same as spice, admin, fhir-mapper, and user-service. A first sync of about

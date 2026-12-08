@@ -57,6 +57,39 @@ class OfflineSyncRepositoryTest {
     }
 
     @Test
+    void noOutboxStuckQuerySelectsOnlyRecentIdleRowsWithoutAnyOutboxEntryInOneLane() throws Exception {
+        Method method = OfflineSyncRepository.class.getMethod("findStuckQueueableWithoutOutbox", List.class, Date.class,
+                Date.class, boolean.class, boolean.class, List.class, Pageable.class);
+        String sql = method.getAnnotation(Query.class).value();
+        // Sonar S107: at most 7 parameters, Pageable included.
+        assertTrue(method.getParameterCount() <= 7);
+        assertTrue(sql.contains("status = '" + Constants.IN_PROGRESS + "'"));
+        assertTrue(sql.contains("o.is_deleted = false"));
+        assertTrue(sql.contains("o.type IN (:types)"));
+        assertTrue(sql.contains("(o.updated_at IS NULL OR o.updated_at < :cutoff)"));
+        assertTrue(sql.contains("(o.processing_started_at IS NULL OR o.processing_started_at < :cutoff)"));
+        // The age limit: an old row that predates the outbox is never selected.
+        assertTrue(sql.contains("o.created_at >= :createdAfter"));
+        // No outbox row of any status, which also rules out a pending one.
+        assertTrue(sql.contains("NOT EXISTS (SELECT 1 FROM offline_sync_outbox x WHERE x.offline_sync_id = o.id)"));
+        assertFalse(sql.contains("publish_status"));
+        // Same lane rule as the other sweeper queries.
+        assertTrue(sql.contains("LOWER(TRIM(o.device_id)) IN (:migrationDeviceIds)"));
+        assertTrue(sql.contains("= :migrationLane"));
+        assertTrue(sql.contains(":hasMigrationDevices"));
+        assertFalse(sql.contains(":status"));
+    }
+
+    @Test
+    void theOriginalStuckQueryIsUnchangedAndStillNeedsOutboxHistory() throws Exception {
+        String sql = query("findStuckQueueable", List.class, Date.class, int.class, boolean.class, boolean.class,
+                List.class, Pageable.class);
+        assertTrue(sql.contains("BETWEEN 1 AND (:maxRecoveries - 1)"));
+        assertFalse(sql.contains("created_at"));
+        assertFalse(sql.contains(":createdAfter"));
+    }
+
+    @Test
     void hhDataLookupIgnoresRequestDataIdAndRequiresFhirId() {
         String sql = OfflineSyncRepository.GET_HH_DATA_BY_REFERENCE_IDS;
         // UHIS-3190 stores the generated FHIR id in request_data.id, so that field must not gate the lookup.

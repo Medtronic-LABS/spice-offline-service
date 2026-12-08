@@ -57,6 +57,7 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncSummaryProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.claim.OfflineSyncProcessingClaim;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxService;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncDirectPublisher;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.OfflineSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import com.mdtlabs.coreplatform.offlineservice.reliability.RabbitMqReliabilityProperties;
@@ -4396,6 +4397,40 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
 
+    @Test
+    void theDirectPublishFeatureFlagIsOffUnlessConfigured() {
+        assertFalse((Boolean) ReflectionTestUtils.getField(offlineSyncService, "directPublishEnabled"));
+    }
+
+    /** The direct-publish feature changes only the ingest path: a consumer retry still needs the outbox's backoff. */
+    @Test
+    void consumerRetryStaysOnTheOutboxWithTheDirectPublishFeatureOn() throws JsonProcessingException {
+        ReflectionTestUtils.setField(offlineSyncService, "directPublishEnabled", true);
+        OfflineSyncDirectPublisher publisher = mock(OfflineSyncDirectPublisher.class);
+        offlineSyncService.setOfflineSyncDirectPublisher(publisher);
+        HouseholdDTO household = TestDataProvider.getHouseholdData();
+        household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
+        HouseholdDTO created = TestDataProvider.getHouseholdData();
+        created.setId(TestConstants.FHIR_ID);
+        created.getHouseholdMembers().get(Constants.ZERO).setId(TestConstants.FHIR_ID);
+        OfflineSync row = householdRow(household);
+        row.setRetryAttempts(1);
+        stubClaimedHousehold(row, household, created);
+        OfflineSyncOutboxService outbox = mock(OfflineSyncOutboxService.class);
+        ReflectionTestUtils.setField(offlineSyncService, "offlineSyncOutboxService", outbox);
+        when(objectMapper.writeValueAsString(any())).thenReturn("[{\"payload\":\"{}\"}]");
+        when(spiceServiceApiInterface.updatePatientDeceased(anyString(), eq(Constants.CLIENT), any()))
+                .thenThrow(new RuntimeException("member update failed"));
+
+        offlineSyncService.processRequestQueue(TestDataProvider.serializeData(household),
+                TestDataProvider.getMessageHeader(row.getId()));
+
+        verify(outbox).enqueueConsumerRetry(eq(row.getId()), anyString(), eq(String.valueOf(row.getId())),
+                isNull(), any(), eq(2));
+        verifyNoInteractions(publisher);
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+    }
+
     private static RabbitMqReliabilityProperties reliability(boolean enabled) {
         RabbitMqReliabilityProperties properties = new RabbitMqReliabilityProperties();
         properties.setEnabled(enabled);
@@ -5056,6 +5091,201 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         verify(offlineSyncRepository, never()).findClaimedTxnIds(any());
         assertEquals(1, capturedSaveAllRows(Constants.ASSESSMENT, Constants.IN_PROGRESS).size());
         verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    // ---- Direct publish with outbox fallback (feature flag app.outbox.direct-publish.enabled=true) ----
+
+    private OfflineSyncDirectPublisher directPublisher;
+
+    /** The flag-on ingest with the direct-publish feature on: no outbox row at ingest, direct publish after commit. */
+    private void enableDirectIngest() {
+        enableAtomicIngest();
+        ReflectionTestUtils.setField(offlineSyncService, "directPublishEnabled", true);
+        directPublisher = mock(OfflineSyncDirectPublisher.class);
+        offlineSyncService.setOfflineSyncDirectPublisher(directPublisher);
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> {
+            List<OfflineSync> rows = invocation.getArgument(0);
+            long id = 700L;
+            for (OfflineSync row : rows) {
+                row.setId(id++);
+            }
+            return rows;
+        });
+    }
+
+    private Map<String, Object> directRequest(Map<String, Object> request) {
+        request.put(Constants.DEVICE_ID, "direct-device");
+        return request;
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<OfflineSync> publishedRows() {
+        ArgumentCaptor<List<OfflineSync>> rows = ArgumentCaptor.forClass(List.class);
+        verify(directPublisher).publish(rows.capture(), eq("direct-device"));
+        return rows.getValue();
+    }
+
+    @Test
+    void directModeSavesRowsAndLedgersInOneTransactionWithoutAnOutboxRowAndPublishesAfterTheCommit() {
+        enableDirectIngest();
+
+        offlineSyncService.createOfflineSync(directRequest(ingestRequest("txn-direct")));
+
+        InOrder order = inOrder(ingestTransactionManager, offlineSyncRepository, directPublisher);
+        order.verify(ingestTransactionManager).getTransaction(any());
+        order.verify(offlineSyncRepository, times(2)).saveAll(any());
+        order.verify(offlineSyncRepository).flush();
+        order.verify(ingestTransactionManager).commit(any());
+        order.verify(directPublisher).publish(any(), eq("direct-device"));
+        verify(ingestTransactionManager, never()).rollback(any());
+        verifyNoInteractions(ingestOutbox);
+        verify(producerService, never()).sendBulkMessage(any(), any(), anyBoolean());
+        verify(producerService, never()).sendMessage(any(), any(), any(), any(), anyBoolean());
+        List<OfflineSync> published = publishedRows();
+        assertEquals(1, published.size());
+        assertEquals(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP, published.getFirst().getType());
+        assertNotNull(published.getFirst().getId());
+        // The txnId ledger is persisted with the queued row and is never published.
+        assertEquals(1, capturedSaveAllRows(Constants.ASSESSMENT, Constants.IN_PROGRESS).size());
+    }
+
+    @Test
+    void directModeRequestSucceedsWhatEverTheBrokerDoesBecauseThePublisherNeverThrowsForIt() {
+        enableDirectIngest();
+        ArgumentCaptor<OfflineSyncLog> log = ArgumentCaptor.forClass(OfflineSyncLog.class);
+
+        offlineSyncService.createOfflineSync(directRequest(ingestRequest("txn-ok")));
+
+        verify(offlineSyncLogRepository, atLeastOnce()).save(log.capture());
+        assertEquals(Constants.SUCCESS, log.getValue().getStatus());
+    }
+
+    @Test
+    void directModePublishesOnceAfterACollisionRetryAndNeverForTheRolledBackAttempt() {
+        enableDirectIngest();
+        when(offlineSyncRepository.findClaimedTxnIds(any())).thenReturn(List.of());
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("idx_offline_sync_txn_id_unique"))
+                .doAnswer(invocation -> invocation.getArgument(0))
+                .when(offlineSyncRepository).saveAll(any());
+
+        offlineSyncService.createOfflineSync(directRequest(ingestRequest("txn-race-direct")));
+
+        InOrder order = inOrder(ingestTransactionManager, directPublisher);
+        order.verify(ingestTransactionManager).rollback(any());
+        order.verify(ingestTransactionManager).commit(any());
+        order.verify(directPublisher).publish(any(), eq("direct-device"));
+        verify(directPublisher, times(1)).publish(any(), any());
+    }
+
+    @Test
+    void directModeIngestThatNeverCommitsPublishesNothing() {
+        enableDirectIngest();
+        when(offlineSyncRepository.findClaimedTxnIds(any())).thenReturn(List.of());
+        org.mockito.Mockito.doThrow(new DataIntegrityViolationException("idx_offline_sync_txn_id_unique"))
+                .when(offlineSyncRepository).saveAll(any());
+        Map<String, Object> request = directRequest(ingestRequest("txn-hot-direct"));
+
+        assertThrows(ServicesException.class, () -> offlineSyncService.createOfflineSync(request));
+
+        verify(ingestTransactionManager, never()).commit(any());
+        verifyNoInteractions(directPublisher);
+    }
+
+    @Test
+    void directModeKeepsTheIngestTxnIdDedupExactlyAsTheOutboxModeDoes() {
+        // A txnId another request claimed in the meantime drops only its ledger row. The map row carries no txnId
+        // of its own, so it is still saved and queued, as in the outbox-only mode; the consumer resolves the item
+        // against the existing ledger.
+        enableDirectIngest();
+        when(offlineSyncRepository.findClaimedTxnIds(any())).thenReturn(List.of("txn-claimed"));
+
+        offlineSyncService.createOfflineSync(directRequest(ingestRequest("txn-claimed")));
+
+        verify(offlineSyncRepository, times(1)).saveAll(any());
+        assertEquals(List.of(), capturedSaveAllRows(Constants.ASSESSMENT));
+        verify(ingestTransactionManager, times(1)).commit(any());
+        List<OfflineSync> published = publishedRows();
+        assertEquals(1, published.size());
+        assertEquals(Constants.MEMBER_ASSESSMENT_FOLLOW_UP_MAP, published.getFirst().getType());
+        assertNull(published.getFirst().getTxnId());
+    }
+
+    @Test
+    void directModeSkipsATxnIdAlreadyIngestedByAnEarlierRequest() {
+        enableDirectIngest();
+        when(offlineSyncRepository.findExistingTxnIds(any())).thenReturn(List.of("txn-earlier"));
+
+        offlineSyncService.createOfflineSync(directRequest(ingestRequest("txn-earlier")));
+
+        verifyNoInteractions(directPublisher);
+        verify(offlineSyncRepository, never()).saveAll(any());
+    }
+
+    @Test
+    void directModeSavesAndPublishesARowWithoutATxnIdAndWritesNoLedgerForIt() {
+        enableDirectIngest();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("hh-no-txn", null)));
+
+        offlineSyncService.createOfflineSync(directRequest(request));
+
+        List<OfflineSync> published = publishedRows();
+        assertEquals(1, published.size());
+        assertEquals(Constants.HOUSEHOLD, published.getFirst().getType());
+        assertNull(published.getFirst().getTxnId());
+        verify(offlineSyncRepository, times(1)).saveAll(any());
+        verifyNoInteractions(ingestOutbox);
+    }
+
+    @Test
+    void directModePublishesEveryRowOfALargeRequestInOneCallAndLeavesTheBatchingToThePublisher() {
+        enableDirectIngest();
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        List<Map<String, Object>> households = new ArrayList<>();
+        for (int i = 0; i < 12; i++) {
+            households.add(householdPayload("hh-many-" + i, "txn-many-" + i));
+        }
+        request.put(Constants.HOUSEHOLDS, households);
+
+        offlineSyncService.createOfflineSync(directRequest(request));
+
+        assertEquals(12, publishedRows().size());
+    }
+
+    @Test
+    void featureFlagOffKeepsTheOutboxOnlyIngestAndNeverCallsTheDirectPublisher() {
+        enableAtomicIngest();
+        directPublisher = mock(OfflineSyncDirectPublisher.class);
+        offlineSyncService.setOfflineSyncDirectPublisher(directPublisher);
+
+        offlineSyncService.createOfflineSync(ingestRequest("txn-outbox-only"));
+
+        verify(ingestOutbox, atLeastOnce()).saveAllAndEnqueue(any());
+        verifyNoInteractions(directPublisher);
+        verify(producerService, never()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void reliabilityOffNeverCallsTheDirectPublisherEvenWithTheFeatureFlagOn() throws JsonProcessingException {
+        enableDirectIngest();
+        offlineSyncService.setReliability(reliability(false));
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+
+        offlineSyncService.createOfflineSync(directRequest(ingestRequest("txn-off-direct")));
+
+        verifyNoInteractions(directPublisher, ingestOutbox, ingestTransactionManager);
+        verify(producerService, atLeastOnce()).sendBulkMessage(any(), any(), anyBoolean());
+    }
+
+    @Test
+    void theDirectPublisherIsOptionalBecauseItOnlyExistsWithTheFlagOn() throws NoSuchMethodException {
+        org.springframework.beans.factory.annotation.Autowired autowired = OfflineSyncServiceImpl.class
+                .getMethod("setOfflineSyncDirectPublisher", OfflineSyncDirectPublisher.class)
+                .getAnnotation(org.springframework.beans.factory.annotation.Autowired.class);
+        assertNotNull(autowired);
+        assertFalse(autowired.required());
     }
 
     // ---- UHIS-3483: a child row is processed only under its own atomic processing claim ----

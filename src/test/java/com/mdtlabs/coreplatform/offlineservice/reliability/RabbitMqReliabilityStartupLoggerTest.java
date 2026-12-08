@@ -22,9 +22,44 @@ class RabbitMqReliabilityStartupLoggerTest {
     private final OfflineSyncOutboxRepository repository = mock(OfflineSyncOutboxRepository.class);
 
     private RabbitMqReliabilityStartupLogger logger(boolean enabled) {
+        return logger(enabled, false);
+    }
+
+    private RabbitMqReliabilityStartupLogger logger(boolean enabled, boolean directPublishEnabled) {
         RabbitMqReliabilityProperties properties = new RabbitMqReliabilityProperties();
         properties.setEnabled(enabled);
-        return new RabbitMqReliabilityStartupLogger(properties, repository);
+        return new RabbitMqReliabilityStartupLogger(properties, repository, directPublishEnabled);
+    }
+
+    @Test
+    void enabledWithTheDirectPublishFeatureNamesTheDirectWithOutboxFallbackMode() {
+        try (MockedStatic<Logger> log = mockStatic(Logger.class)) {
+            logger(true, true).logFeatureState();
+
+            log.verify(() -> Logger.logInfo(Constants.LOG_RELIABILITY_PREFIX + Constants.LOG_PUBLISH_MODE
+                    + Constants.PUBLISH_MODE_DIRECT_WITH_OUTBOX_FALLBACK));
+        }
+    }
+
+    @Test
+    void enabledWithTheDirectPublishFeatureOffNamesTheOutboxOnlyMode() {
+        try (MockedStatic<Logger> log = mockStatic(Logger.class)) {
+            logger(true, false).logFeatureState();
+
+            log.verify(() -> Logger.logInfo(Constants.LOG_RELIABILITY_PREFIX + Constants.LOG_PUBLISH_MODE
+                    + Constants.PUBLISH_MODE_OUTBOX_ONLY));
+        }
+    }
+
+    @Test
+    void disabledNamesTheOriginalModeEvenWithTheDirectPublishFeatureOn() {
+        when(repository.countByPublishStatus(Constants.OUTBOX_PENDING)).thenReturn(0L);
+        try (MockedStatic<Logger> log = mockStatic(Logger.class)) {
+            logger(false, true).logFeatureState();
+
+            log.verify(() -> Logger.logInfo(Constants.LOG_RELIABILITY_PREFIX + Constants.LOG_PUBLISH_MODE
+                    + Constants.PUBLISH_MODE_ORIGINAL));
+        }
     }
 
     @Test

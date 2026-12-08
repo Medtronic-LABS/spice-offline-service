@@ -329,6 +329,19 @@ app:
     stuck-min-checks: ${SYNC_HEALTH_STUCK_MIN_CHECKS:3}
   # Transactional outbox for RabbitMQ. The request thread only writes the outbox; a scheduler publishes it.
   outbox:
+    direct-publish:
+      # Feature flag for direct publish with outbox fallback. Acts only while the UHIS-3190 flag is on.
+      #   false (default) - the existing flow: every ingested row gets an outbox row in its ingest
+      #                     transaction and the outbox publisher sends it. Nothing of this feature runs.
+      #   true            - save and commit, publish directly with a publisher confirm, and write an outbox
+      #                     row only when that publish fails (connection refused, unknown host, timeout, nack,
+      #                     returned). A non-retryable error marks the row Failed and is not retried.
+      # Consumer retries, admin retries and sweeper recoveries use the outbox either way. Read at startup.
+      enabled: ${OFFLINE_OUTBOX_DIRECT_PUBLISH_ENABLED:false}
+      # After a connection failure or confirm timeout, new requests skip the direct publish and go straight
+      # to the outbox for this long, so request threads do not each wait confirm-timeout-ms while the broker
+      # is down. When it ends, one request probes the broker; its ack restores direct publishing.
+      circuit-open-ms: ${OFFLINE_OUTBOX_DIRECT_CIRCUIT_OPEN_MS:10000}
     consumer-claim-enabled: ${OFFLINE_OUTBOX_CONSUMER_CLAIM_ENABLED:true}
     # How long a consumer owns an InProgress row. A crashed consumer leaves processing_started_at
     # set; another delivery may take the row only after this lease. It stays below the sweeper
@@ -369,6 +382,11 @@ app:
       migration-stuck-minutes: ${OFFLINE_SWEEPER_MIGRATION_STUCK_MINUTES:60}
       batch-size: ${OFFLINE_SWEEPER_BATCH_SIZE:50}
       max-recoveries: ${OFFLINE_SWEEPER_MAX_RECOVERIES:5}
+      # Direct-publish feature only (direct-publish.enabled=true). A confirmed direct publish writes no outbox row, so
+      # a row whose publish was lost (pod died after commit) has none. Such a row is recovered while it is no
+      # more than this many minutes past the lane's stuck threshold (field: 10-70 min old by default,
+      # migration: 60-120 min). Older rows with no outbox row, e.g. from before UHIS-3190, are left alone.
+      no-outbox-max-age-minutes: ${OFFLINE_SWEEPER_NO_OUTBOX_MAX_AGE_MINUTES:60}
       lock-at-least: ${OFFLINE_SWEEPER_LOCK_AT_LEAST:PT5S}
       lock-at-most: ${OFFLINE_SWEEPER_LOCK_AT_MOST:PT5M}
     # PUBLISHED rows are deleted after this many days. message_body is already cleared at publish;

@@ -22,6 +22,21 @@ class ConstantsTest {
     }
 
     @Test
+    void directPublishLogAndMetricTextIsStable() {
+        assertEquals("[DIRECT-PUBLISH] ", Constants.LOG_DIRECT_PUBLISH_PREFIX);
+        assertEquals(" lane=", Constants.LOG_LANE);
+        assertEquals(" kind=", Constants.LOG_KIND);
+        assertEquals("skipped", Constants.METRIC_REASON_SKIPPED);
+        assertEquals("published", Constants.METRIC_REASON_PUBLISHED);
+        assertEquals("unconfirmed", Constants.METRIC_REASON_UNCONFIRMED);
+        // Operators look these keys up in Redis; the sweeper and every pod must agree on the name.
+        assertEquals("offline:sync:direct:confirmed:", Constants.DIRECT_PUBLISH_CONFIRMED_KEY_PREFIX);
+        assertTrue(Constants.PUBLISH_MODE_ORIGINAL.startsWith("ORIGINAL"));
+        assertTrue(Constants.PUBLISH_MODE_DIRECT_WITH_OUTBOX_FALLBACK.startsWith("DIRECT_WITH_OUTBOX_FALLBACK"));
+        assertTrue(Constants.PUBLISH_MODE_OUTBOX_ONLY.startsWith("OUTBOX_ONLY"));
+    }
+
+    @Test
     void ingestTransactionRetriesAConcurrentTxnIdCollisionABoundedNumberOfTimes() {
         assertEquals(3, Constants.INGEST_TRANSACTION_MAX_ATTEMPTS);
         assertTrue(Constants.LOG_INGEST_TXN_ID_COLLISION.startsWith("[DEDUP] "));

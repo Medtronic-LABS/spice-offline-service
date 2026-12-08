@@ -120,7 +120,9 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projection.OfflineSyncSummaryProjection;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.claim.OfflineSyncProcessingClaim;
+import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncDirectPublisher;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxService;
+import com.mdtlabs.coreplatform.offlineservice.reliability.OfflineSyncPublishMode;
 import com.mdtlabs.coreplatform.offlineservice.reliability.RabbitMqReliabilityProperties;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 
@@ -130,6 +132,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     ProducerService producerService;
 
     private OfflineSyncOutboxService offlineSyncOutboxService;
+
+    private OfflineSyncDirectPublisher offlineSyncDirectPublisher;
+
+    /**
+     * Direct-publish feature flag, {@code app.outbox.direct-publish.enabled}. Only acts with the UHIS-3190
+     * flag on: true publishes each ingested row directly after commit and uses the outbox only when that
+     * fails; false (default) keeps the outbox for every ingested row, exactly as before.
+     * See {@link OfflineSyncPublishMode}.
+     */
+    @Value(OfflineSyncPublishMode.DIRECT_PUBLISH_ENABLED_PROPERTY)
+    private boolean directPublishEnabled;
 
     /** UHIS-3190 flag. Off bypasses the outbox, the processing claim and the consumer retry policy. */
     private RabbitMqReliabilityProperties reliability = new RabbitMqReliabilityProperties();
@@ -396,6 +409,12 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     /** Absent from the context while the UHIS-3190 feature is off. */
     @Autowired(required = false)
+    public void setOfflineSyncDirectPublisher(OfflineSyncDirectPublisher offlineSyncDirectPublisher) {
+        this.offlineSyncDirectPublisher = offlineSyncDirectPublisher;
+    }
+
+    /** Absent from the context while the UHIS-3190 feature is off. */
+    @Autowired(required = false)
     public void setProcessingClaim(OfflineSyncProcessingClaim processingClaim) {
         this.processingClaim = processingClaim;
     }
@@ -417,6 +436,19 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      */
     private OfflineSyncOutboxService outbox() {
         return reliability.isEnabled() ? offlineSyncOutboxService : null;
+    }
+
+    /**
+     * How a newly ingested row is published. Only the ingest path depends on it: consumer retries keep
+     * using {@link #outbox()} whenever the feature is on, because they need the delayed backoff.
+     */
+    private OfflineSyncPublishMode publishMode() {
+        return OfflineSyncPublishMode.resolve(Objects.nonNull(outbox()), directPublishEnabled);
+    }
+
+    /** The outbox when every ingested row is written to it ({@link OfflineSyncPublishMode#OUTBOX_ONLY}), otherwise null. */
+    private OfflineSyncOutboxService ingestOutbox() {
+        return publishMode() == OfflineSyncPublishMode.OUTBOX_ONLY ? offlineSyncOutboxService : null;
     }
 
     /** True when this delivery takes and renews a processing lease: the feature is on and claiming is on. */
@@ -454,11 +486,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         String.valueOf(offlineSyncs.size()), " byType=", String.valueOf(byType),
                         " traceIds=", String.valueOf(offlineSyncs.stream().map(OfflineSync::getId).toList())));
             }
-            if (!offlineSyncs.isEmpty() && outbox() == null) {
-                // One sync request carries one deviceId, so the whole batch belongs to one lane
-                // (UHIS-3069).
-                processMessageEntries(constructMessageEntries(offlineSyncs),
-                        producerService.isMigrationDevice((String) request.get(Constants.DEVICE_ID)));
+            if (!offlineSyncs.isEmpty()) {
+                publishIngested(offlineSyncs, (String) request.get(Constants.DEVICE_ID));
             }
             Map<String, Object> responseMap = new LinkedHashMap<>();
             responseMap.put(Constants.MESSAGE, Constants.OFFLINE_CREATE_MESSAGE);
@@ -469,6 +498,26 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } finally {
             if (offlineSyncLog != null) {
                 offlineSyncLogRepository.save(offlineSyncLog);
+            }
+        }
+    }
+
+    /**
+     * Publishes the rows one create request saved. Runs after {@link #constructOfflineSync} has returned,
+     * so with the UHIS-3190 flag on the ingest transaction (rows and txnId ledgers) has committed. One sync
+     * request carries one deviceId, so the whole batch belongs to one lane (UHIS-3069).
+     *
+     * @param offlineSyncs - the persisted rows to publish
+     * @param deviceId     - the request's deviceId
+     */
+    private void publishIngested(List<OfflineSync> offlineSyncs, String deviceId) {
+        switch (publishMode()) {
+            case ORIGINAL -> processMessageEntries(constructMessageEntries(offlineSyncs),
+                    producerService.isMigrationDevice(deviceId));
+            // A broker failure does not fail the request: the message is confirmed or stored in the outbox.
+            case DIRECT_WITH_OUTBOX_FALLBACK -> offlineSyncDirectPublisher.publish(offlineSyncs, deviceId);
+            case OUTBOX_ONLY -> {
+                // The outbox rows were written in the ingest transaction; the outbox publisher sends them.
             }
         }
     }
@@ -581,9 +630,14 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         } else {
             addCommunityOfflineSyncs(request, existingTxnIds, requestId, appVersion, deviceId, offlineSyncs, txnLedgers);
         }
-        OfflineSyncOutboxService outboxService = outbox();
-        if (outboxService != null) {
-            return persistIngestAtomically(outboxService, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
+        OfflineSyncPublishMode mode = publishMode();
+        if (mode != OfflineSyncPublishMode.ORIGINAL) {
+            // Outbox-only writes the outbox row with each queued row; direct mode saves the row alone and
+            // publishes it after this transaction commits.
+            UnaryOperator<List<OfflineSync>> queuedPersister = mode == OfflineSyncPublishMode.OUTBOX_ONLY
+                    ? offlineSyncOutboxService::saveAllAndEnqueue
+                    : offlineSyncRepository::saveAll;
+            return persistIngestAtomically(queuedPersister, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
         }
         // Feature off: nothing is published until createOfflineSync has persisted every row below, so the
         // separate transactions cannot expose a queued row before its ledgers.
@@ -610,13 +664,17 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * entry of a rolled-back attempt is never published) and retried; the retry's pre-check sees the txnIds the
      * other request committed and drops them, as the per-row fallback did. Households are still saved before their
      * nested member ledgers are built, so a household dropped that way leaves no orphan member ledger.</p>
+     *
+     * <p>In {@link OfflineSyncPublishMode#DIRECT_WITH_OUTBOX_FALLBACK} the same unit runs with a plain
+     * {@code saveAll} for the queued rows and no outbox entry; {@link #publishIngested} publishes them once this
+     * method has returned, which is after the commit and after any collision retry.</p>
      */
-    private List<OfflineSync> persistIngestAtomically(OfflineSyncOutboxService outboxService,
+    private List<OfflineSync> persistIngestAtomically(UnaryOperator<List<OfflineSync>> queuedPersister,
                                                       List<OfflineSync> offlineSyncs, List<OfflineSync> txnLedgers,
                                                       String requestId, String appVersion, String deviceId) {
         for (int attempt = Constants.ONE; attempt < Constants.INGEST_TRANSACTION_MAX_ATTEMPTS; attempt++) {
             try {
-                return ingestOnce(outboxService, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
+                return ingestOnce(queuedPersister, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
             } catch (DataIntegrityViolationException _) {
                 Logger.logWarn(StringUtil.concatString(Constants.LOG_INGEST_TXN_ID_COLLISION, requestId,
                         " attempt=", String.valueOf(attempt)));
@@ -626,15 +684,16 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 txnLedgers.forEach(offlineSync -> offlineSync.setId(null));
             }
         }
-        return ingestOnce(outboxService, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
+        return ingestOnce(queuedPersister, offlineSyncs, txnLedgers, requestId, appVersion, deviceId);
     }
 
-    private List<OfflineSync> ingestOnce(OfflineSyncOutboxService outboxService, List<OfflineSync> offlineSyncs,
+    private List<OfflineSync> ingestOnce(UnaryOperator<List<OfflineSync>> queuedPersister, List<OfflineSync> offlineSyncs,
                                          List<OfflineSync> txnLedgers, String requestId, String appVersion,
                                          String deviceId) {
         List<OfflineSync> saved = ingestTransactions.execute(status -> {
             // saveAllAndEnqueue joins this transaction, so its pending event fires after the ledgers commit too.
-            List<OfflineSync> queued = insertUnclaimedTxnIds(offlineSyncs, outboxService::saveAllAndEnqueue);
+            // In direct mode the persister is a plain saveAll and the caller publishes after the commit.
+            List<OfflineSync> queued = insertUnclaimedTxnIds(offlineSyncs, queuedPersister);
             List<OfflineSync> ledgers = new ArrayList<>(txnLedgers);
             ledgers.addAll(constructNestedHouseholdMemberLedgers(queued, requestId, appVersion, deviceId));
             insertUnclaimedTxnIds(ledgers, offlineSyncRepository::saveAll);
@@ -1023,7 +1082,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     private List<OfflineSync> persist(List<OfflineSync> rows, boolean publishable) {
-        OfflineSyncOutboxService outboxService = outbox();
+        OfflineSyncOutboxService outboxService = ingestOutbox();
         if (publishable && outboxService != null) {
             return outboxService.saveAllAndEnqueue(rows);
         }
@@ -1031,7 +1090,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     }
 
     private OfflineSync persistOne(OfflineSync row, boolean publishable) {
-        OfflineSyncOutboxService outboxService = outbox();
+        OfflineSyncOutboxService outboxService = ingestOutbox();
         if (publishable && outboxService != null) {
             return outboxService.saveOneAndEnqueue(row);
         }

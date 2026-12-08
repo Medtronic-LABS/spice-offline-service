@@ -189,6 +189,47 @@ public class Constants {
     public static final String LOG_RELIABILITY_PENDING_NONE = "No PENDING outbox rows are waiting.";
     public static final String LOG_RELIABILITY_PENDING_UNKNOWN =
             "PENDING outbox rows could not be counted (outbox table unavailable?): ";
+    /** Startup line naming the publish mode; followed by one of the three mode descriptions below. */
+    public static final String LOG_PUBLISH_MODE = "Offline sync publish mode: ";
+    public static final String PUBLISH_MODE_ORIGINAL = "ORIGINAL (direct fire-and-forget publish, no outbox)";
+    public static final String PUBLISH_MODE_DIRECT_WITH_OUTBOX_FALLBACK =
+            "DIRECT_WITH_OUTBOX_FALLBACK (confirmed direct publish after commit, outbox only on failure)";
+    public static final String PUBLISH_MODE_OUTBOX_ONLY = "OUTBOX_ONLY (every row is published through the outbox)";
+    /** Log prefix of the direct publisher. Operators grep for it next to {@link #LOG_OUTBOX_PREFIX}. */
+    public static final String LOG_DIRECT_PUBLISH_PREFIX = "[DIRECT-PUBLISH] ";
+    public static final String LOG_DIRECT_PUBLISH_FALLBACK = "publish failed, stored in outbox";
+    public static final String LOG_DIRECT_PUBLISH_SKIPPED = "direct publish skipped, stored in outbox";
+    public static final String LOG_DIRECT_PUBLISH_PERMANENT = "publish failed permanently, not retried";
+    public static final String LOG_DIRECT_PUBLISH_OUTBOX_FAILED =
+            "could not store the message in the outbox; the sweeper recovers the row";
+    public static final String LOG_DIRECT_PUBLISH_CIRCUIT_OPENED = "circuit opened for ms=";
+    public static final String LOG_DIRECT_PUBLISH_CIRCUIT_CLOSED = "circuit closed, broker is accepting messages";
+    public static final String LOG_LANE = " lane=";
+    public static final String LOG_KIND = " kind=";
+    /** Stored as last_error on a row that was sent to the outbox without a broker attempt. */
+    public static final String DIRECT_PUBLISH_CIRCUIT_OPEN = "Direct publish skipped: broker circuit is open";
+    /** Stored on offline_sync when a non-retryable direct publish failure carried no message of its own. */
+    public static final String DIRECT_PUBLISH_PERMANENT_FAILURE = "Direct publish failed with a non-retryable error";
+    /** Metric reason tag for a row sent to the outbox without a broker attempt. */
+    public static final String METRIC_REASON_SKIPPED = "skipped";
+    public static final String METRIC_REASON_PUBLISHED = "published";
+    /** Metric reason tag for a message that was sent but not confirmed in time, left to the sweeper. */
+    public static final String METRIC_REASON_UNCONFIRMED = "unconfirmed";
+    public static final String LOG_DIRECT_PUBLISH_UNCONFIRMED =
+            "publish sent but not confirmed in time, not stored in outbox; the sweeper recovers the row if it was lost";
+    public static final String LOG_DIRECT_PUBLISH_MARKER_FAILED =
+            "could not record the confirmed publish; the sweeper may publish these rows again ids=";
+    public static final String LOG_SWEEPER_CONFIRMATIONS_UNAVAILABLE =
+            "could not read direct-publish confirmations, unclaimed rows without an outbox entry wait for the next run lane=";
+    /**
+     * Redis key prefix of the marker a confirmed direct publish leaves for the sweeper, followed by the
+     * offline_sync id. Its presence means the message reached the broker, so a row that has no outbox entry
+     * and was never claimed is still waiting in the queue, not lost.
+     */
+    public static final String DIRECT_PUBLISH_CONFIRMED_KEY_PREFIX = "offline:sync:direct:confirmed:";
+    public static final String DIRECT_PUBLISH_CONFIRMED_VALUE = "1";
+    /** Added to the marker's lifetime past the sweeper's no-outbox window, to absorb clock skew between pods. */
+    public static final int DIRECT_PUBLISH_CONFIRMED_TTL_MARGIN_MINUTES = 5;
     public static final String EMPTY_RESPONSE_BODY = "Downstream service returned an empty response body";
     public static final String MISSING_TRACE_ID = "traceID header is missing";
     public static final String LOG_TRACE_ID = " traceId=";

@@ -157,6 +157,109 @@ class OfflineSyncOutboxServiceTest {
         assertEquals(Constants.OUTBOX_PENDING, captor.getValue().getPublishStatus());
     }
 
+    // Direct publish with outbox fallback: a failed direct publish is stored as pending, attempt 1 used.
+
+    @Test
+    void directPublishFallbackIsPendingWithTheFirstAttemptUsedAndItsError() {
+        when(outboxRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        long before = System.currentTimeMillis();
+
+        assertTrue(service.enqueueFallback(4L, "[]", "4", "txn-direct", null, "  Connection refused  "));
+
+        long after = System.currentTimeMillis();
+        ArgumentCaptor<OfflineSyncOutbox> captor = ArgumentCaptor.forClass(OfflineSyncOutbox.class);
+        verify(outboxRepository).save(captor.capture());
+        OfflineSyncOutbox stored = captor.getValue();
+        assertEquals(4L, stored.getOfflineSyncId());
+        assertEquals("[]", stored.getMessageBody());
+        assertEquals("4", stored.getTraceId());
+        assertEquals("txn-direct", stored.getTxnId());
+        assertEquals(FIELD_BINDING, stored.getDestination());
+        assertEquals(Constants.OUTBOX_PENDING, stored.getPublishStatus());
+        assertEquals(1, stored.getAttemptCount());
+        assertEquals("Connection refused", stored.getLastError());
+        // Due after the attempt-1 backoff (1000 ms here), like a publish failure from the outbox publisher.
+        assertTrue(stored.getNextRetryAt().getTime() >= before + 1000L);
+        assertTrue(stored.getNextRetryAt().getTime() <= after + 1000L);
+        verify(eventPublisher).publishEvent(any(OfflineSyncOutboxPendingEvent.class));
+    }
+
+    @Test
+    void directPublishFallbackOfAMigrationRowKeepsTheMigrationBinding() {
+        when(outboxRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        assertTrue(service.enqueueFallback(5L, "[]", "5", null, MIGRATION_DEVICE, "nack"));
+
+        ArgumentCaptor<OfflineSyncOutbox> captor = ArgumentCaptor.forClass(OfflineSyncOutbox.class);
+        verify(outboxRepository).save(captor.capture());
+        assertEquals(MIGRATION_BINDING, captor.getValue().getDestination());
+        assertNull(captor.getValue().getTxnId());
+    }
+
+    @Test
+    void directPublishFallbackDoesNotAddASecondPendingRow() {
+        when(outboxRepository.existsByOfflineSyncIdAndPublishStatus(4L, Constants.OUTBOX_PENDING)).thenReturn(true);
+
+        assertFalse(service.enqueueFallback(4L, "[]", "4", null, null, "timeout"));
+
+        verify(outboxRepository, never()).save(any());
+    }
+
+    @Test
+    void directPublishFallbackLosingTheUniqueIndexRaceIsTreatedAsAlreadyPending() {
+        when(outboxRepository.save(any())).thenThrow(new DataIntegrityViolationException("pending"));
+
+        assertFalse(service.enqueueFallback(4L, "[]", "4", null, null, "timeout"));
+    }
+
+    @Test
+    void directPublishFallbackStoresALongErrorWithinTheColumn() {
+        when(outboxRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+        service.enqueueFallback(4L, "[]", "4", null, null, "x".repeat(1500));
+
+        ArgumentCaptor<OfflineSyncOutbox> captor = ArgumentCaptor.forClass(OfflineSyncOutbox.class);
+        verify(outboxRepository).save(captor.capture());
+        assertEquals(1000, captor.getValue().getLastError().length());
+    }
+
+    @Test
+    void permanentDirectFailureMarksAnInProgressRowFailedWithoutAnOutboxRow() throws Exception {
+        when(offlineSyncRepository.findById(4L)).thenReturn(Optional.of(business(4L)));
+        when(offlineSyncRepository.failIfInProgress(4L, Constants.IN_PROGRESS, Constants.FAILED, "cannot convert"))
+                .thenReturn(1);
+
+        service.failWithoutRetry(4L, "cannot convert");
+
+        verify(offlineSyncRepository).failIfInProgress(4L, Constants.IN_PROGRESS, Constants.FAILED, "cannot convert");
+        verify(outboxRepository, never()).save(any());
+        Transactional transactional = OfflineSyncOutboxService.class
+                .getMethod("failWithoutRetry", Long.class, String.class).getAnnotation(Transactional.class);
+        assertEquals(Propagation.REQUIRES_NEW, transactional.propagation());
+    }
+
+    @Test
+    void permanentDirectFailureLeavesAFinishedRowAlone() {
+        OfflineSync done = business(4L);
+        done.setStatus(Constants.SUCCESS);
+        when(offlineSyncRepository.findById(4L)).thenReturn(Optional.of(done));
+
+        service.failWithoutRetry(4L, "cannot convert");
+
+        verify(offlineSyncRepository, never()).failIfInProgress(any(), any(), any(), any());
+        assertEquals(Constants.SUCCESS, done.getStatus());
+    }
+
+    @Test
+    void permanentDirectFailureWithoutAMessageStoresTheDefaultReason() {
+        when(offlineSyncRepository.findById(4L)).thenReturn(Optional.of(business(4L)));
+
+        service.failWithoutRetry(4L, "  ");
+
+        verify(offlineSyncRepository).failIfInProgress(4L, Constants.IN_PROGRESS, Constants.FAILED,
+                Constants.DIRECT_PUBLISH_PERMANENT_FAILURE);
+    }
+
     // UHIS-3190 + UHIS-3069 - the lane is decided when the outbox row is written and stored on it.
 
     @Test

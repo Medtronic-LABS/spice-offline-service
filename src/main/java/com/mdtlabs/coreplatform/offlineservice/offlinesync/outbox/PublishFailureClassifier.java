@@ -2,7 +2,9 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox;
 
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
+import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.util.Locale;
 import java.util.concurrent.TimeoutException;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -31,6 +33,8 @@ public final class PublishFailureClassifier {
     private static final String TIMED_OUT = Constants.TIMED_OUT_AWAITING_PUBLISHER_CONFIRM;
     private static final String CONNECTION_REFUSED = "Connection refused";
     private static final String NO_ROUTE = "No route to host";
+    /** The JDK's message for a socket connect timeout ({@code RABBIT_MQ_CONNECTION_TIMEOUT}), compared lower-case. */
+    private static final String CONNECT_TIMED_OUT = "connect timed out";
 
     public Kind classify(Throwable error) {
         if (error == null) {
@@ -83,8 +87,26 @@ public final class PublishFailureClassifier {
         return causedBy(error, UnknownHostException.class)
                 || causedBy(error, ConnectException.class)
                 || causedBy(error, NoRouteToHostException.class)
+                || isConnectTimeout(error)
                 || messageContains(error, CONNECTION_REFUSED)
                 || messageContains(error, NO_ROUTE);
+    }
+
+    /**
+     * A broker that does not answer the TCP connect is as unreachable as one that refuses it. Spring AMQP wraps
+     * the {@link SocketTimeoutException} in an {@code AmqpIOException}, which nothing above recognises. Only a
+     * connect timeout counts: a read timeout on an open socket is left as it was.
+     */
+    private static boolean isConnectTimeout(Throwable error) {
+        Throwable current = error;
+        while (current != null) {
+            if (current instanceof SocketTimeoutException && current.getMessage() != null
+                    && current.getMessage().toLowerCase(Locale.ROOT).contains(CONNECT_TIMED_OUT)) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     private static boolean causedBy(Throwable error, Class<?> type) {

@@ -21,12 +21,12 @@ public class TestConstants {
     public static final String MEMBER_ID = "122";
     public static final String PATIENT_ID = "123";
     public static final String ICCM = "ICCM";
-    public static final String ENCRYPTED_PASSWORD = "Sp@h";
+    public static final String ENCRYPTED_PASSWORD = "test-encrypted-password-placeholder";
     public static final String ENCRYPTED_PASSWORD_KEY = "encryptedPassword";
     public static final String USERNAME = "jobuser@test.com";
     public static final String USERNAME_KEY = "username";
     public static final String HASH_STRING = "skiffle133";
-    public static final String ACCESS_TOKEN = "REMOVED";
+    public static final String ACCESS_TOKEN = "test-access-token-placeholder";
     public static final String AWS_REGION_KEY= "region";
     public static final String AWS_ENVIRONMENT_KEY= "awsEnvironment";
     public static final String S3_BUCKET_KEY= "s3Bucket";

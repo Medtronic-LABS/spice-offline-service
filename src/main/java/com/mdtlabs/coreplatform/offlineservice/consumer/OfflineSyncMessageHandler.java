@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import org.springframework.beans.factory.annotation.Value;
@@ -65,16 +66,41 @@ public class OfflineSyncMessageHandler {
                         .toList();
                 Logger.logInfo(StringUtil.concatString("[MQ-TRACE] CONSUMER received instance=", instanceId,
                         " lane=", lane, " records=", String.valueOf(consumerArr.size()),
-                        " traceIds=", String.valueOf(receivedTraceIds)));
+                        " syncIds=", String.valueOf(receivedTraceIds)));
             }
 
-            consumerArr.forEach(message ->
-                    offlineSyncService.processRequestQueue(message.getPayload(),
-                            new MessageHeaders(message.getHeaders())));
+            for (ConsumerData message : consumerArr) {
+                try (var _ = MdcMessageHeaders.restoreFrom(message.getHeaders())) {
+                    if (!processRecord(message, lane)) {
+                        return; // as before, the rest of the batch is not processed after a failure
+                    }
+                }
+            }
         } catch (Exception e) {
-            Logger.logError(StringUtil.concatString(
-                    "[MQ-TRACE] CONSUMER error processing message from request queue(Rabbit MQ) lane=", lane,
-                    ": ", e.getMessage()));
+            // Not tied to one record (for example the batch could not be deserialized), so no record context.
+            logConsumerError(lane, e);
         }
+    }
+
+    /**
+     * Processes one record. Called inside that record's MDC scope, so a failure is logged here with the record's
+     * traceId / userId / tenantId.
+     *
+     * @return true when the record was processed, false when it failed (the failure has already been logged)
+     */
+    private boolean processRecord(ConsumerData message, String lane) {
+        try {
+            offlineSyncService.processRequestQueue(message.getPayload(), new MessageHeaders(message.getHeaders()));
+            return true;
+        } catch (Exception e) {
+            logConsumerError(lane, e);
+            return false;
+        }
+    }
+
+    private void logConsumerError(String lane, Exception e) {
+        Logger.logError(StringUtil.concatString(
+                "[MQ-TRACE] CONSUMER error processing message from request queue(Rabbit MQ) lane=", lane,
+                ": ", e.getMessage()));
     }
 }

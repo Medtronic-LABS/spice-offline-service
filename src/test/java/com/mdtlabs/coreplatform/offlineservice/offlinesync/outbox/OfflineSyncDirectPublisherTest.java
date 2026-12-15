@@ -201,7 +201,7 @@ class OfflineSyncDirectPublisherTest {
 
             log.verify(() -> Logger.logWarn(argThat((String message) ->
                     message.startsWith(Constants.LOG_DIRECT_PUBLISH_PREFIX + Constants.LOG_DIRECT_PUBLISH_FALLBACK)
-                            && message.contains(" traceId=7") && message.contains(" offlineSyncId=7")
+                            && message.contains(" syncId=7") && message.contains(" offlineSyncId=7")
                             && message.contains(" txnId=txn-7") && message.contains(" lane=field")
                             && message.contains(" kind=CONNECTION"))));
         }
@@ -260,7 +260,7 @@ class OfflineSyncDirectPublisherTest {
 
             log.verify(() -> Logger.logWarn(argThat((String message) ->
                     message.startsWith(Constants.LOG_DIRECT_PUBLISH_PREFIX + Constants.LOG_DIRECT_PUBLISH_UNCONFIRMED)
-                            && message.contains(" traceId=9") && message.contains(" txnId=txn-9")
+                            && message.contains(" syncId=9") && message.contains(" txnId=txn-9")
                             && message.contains(" kind=TIMEOUT"))));
         }
         // The broker may already hold it, so an outbox copy would publish it twice.
@@ -561,7 +561,7 @@ class OfflineSyncDirectPublisherTest {
             assertDoesNotThrow(() -> publisher.publish(List.of(row(40L, "x"), row(41L, "y")), FIELD_DEVICE));
 
             log.verify(() -> Logger.logError(argThat((String message) ->
-                    message.contains(Constants.LOG_DIRECT_PUBLISH_OUTBOX_FAILED) && message.contains(" traceId=40")),
+                    message.contains(Constants.LOG_DIRECT_PUBLISH_OUTBOX_FAILED) && message.contains(" syncId=40")),
                     any(Exception.class)));
         }
     }

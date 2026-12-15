@@ -48,6 +48,9 @@ import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOut
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.impl.FailedSyncServiceImpl;
 import com.mdtlabs.coreplatform.offlineservice.producer.ProducerService;
 import com.mdtlabs.coreplatform.offlineservice.reliability.RabbitMqReliabilityProperties;
+import org.junit.jupiter.api.AfterEach;
+import org.slf4j.MDC;
+import com.mdtlabs.coreplatform.commonservice.common.logger.MdcFilter;
 
 @ExtendWith(MockitoExtension.class)
 class FailedSyncServiceImplTest {
@@ -1368,5 +1371,44 @@ class FailedSyncServiceImplTest {
         assertEquals(9L, result.getData().get(0).id());
         verify(repository, org.mockito.Mockito.never()).findRecoveredSummaries(any(), any(), anyList(),
                 any(Pageable.class));
+    }
+
+    @AfterEach
+    void clearMdc() {
+        MDC.clear();
+    }
+
+    /** UHIS-3151: a retry clicked in a request carries that request's ids; the String row-id traceID is unchanged. */
+    @Test
+    void householdRetryCarriesTheCallersRequestContextAndKeepsTheRowIdAsTraceId() {
+        MDC.put(MdcFilter.TRACE_ID, "req-retry");
+        MDC.put(MdcFilter.USER_ID, "42");
+        MDC.put(MdcFilter.TENANT_ID, "7");
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
+
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
+
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
+        assertEquals("1", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        assertEquals("req-retry", attrs.getValue().get(MdcFilter.HEADER_REQUEST_ID));
+        assertEquals("42", attrs.getValue().get(MdcFilter.HEADER_USER_ID));
+        assertEquals("7", attrs.getValue().get(MdcFilter.HEADER_TENANT_ID));
+    }
+
+    @Test
+    void householdRetryWithoutARequestContextAddsNoCorrelationHeaders() {
+        when(repository.findByIdAndIsDeletedFalse(1L)).thenReturn(row(1L, Constants.HOUSEHOLD, "Connection refused"));
+        when(repository.claimForRetry(eq(1L), eq(Constants.FAILED), eq(Constants.IN_PROGRESS), any(Date.class), nullable(Long.class))).thenReturn(1);
+
+        service.retry(new FailedSyncRetryRequest(List.of(1L), false, false, false, null, null, null));
+
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), eq("queue"), anyBoolean());
+        assertEquals("1", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        assertNull(attrs.getValue().get(MdcFilter.HEADER_REQUEST_ID));
+        assertNull(attrs.getValue().get(MdcFilter.HEADER_USER_ID));
+        assertNull(attrs.getValue().get(MdcFilter.HEADER_TENANT_ID));
     }
 }

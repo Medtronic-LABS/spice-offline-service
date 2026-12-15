@@ -173,7 +173,7 @@ public class OfflineSyncOutboxPublisher {
         int nextAttempt = row.getAttemptCount() + 1;
         String lane = producerService.laneOf(row.getDestination());
         Logger.logWarn(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX, "publish failed",
-                " traceId=", String.valueOf(row.getTraceId()),
+                " syncId=", String.valueOf(row.getTraceId()),
                 " offlineSyncId=", String.valueOf(row.getOfflineSyncId()),
                 Constants.LOG_TXN_ID, String.valueOf(row.getTxnId()),
                 " outboxId=", String.valueOf(row.getId()),

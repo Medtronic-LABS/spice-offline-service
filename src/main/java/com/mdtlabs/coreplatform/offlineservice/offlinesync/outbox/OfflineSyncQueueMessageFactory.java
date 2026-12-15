@@ -11,6 +11,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
 
@@ -47,6 +48,7 @@ public class OfflineSyncQueueMessageFactory {
         Map<String, Object> headers = new HashMap<>();
         headers.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
         headers.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
+        MdcMessageHeaders.copyTo(headers);
         return headers;
     }
 

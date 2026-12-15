@@ -258,7 +258,7 @@ public class ProducerService {
                 boolean sent = streamBridge.send(channel, message);
                 if (mqTraceEnabled) {
                     Logger.logInfo(String.format(
-                            "[MQ-TRACE] PRODUCER publish (single) channel=%s traceId=%s groupId=%s sent=%s payloadBytes=%d",
+                            "[MQ-TRACE] PRODUCER publish (single) channel=%s syncId=%s groupId=%s sent=%s payloadBytes=%d",
                             channel, String.valueOf(traceId), messageGroupId, sent,
                             messageBody == null ? 0 : messageBody.length()));
                 }
@@ -266,7 +266,7 @@ public class ProducerService {
                 logPublishFailure(traceId, channel, e.getMessage());
                 if (mqTraceEnabled) {
                     Logger.logError(String.format(
-                            "[MQ-TRACE] PRODUCER publish FAILED (single) channel=%s traceId=%s groupId=%s error=%s",
+                            "[MQ-TRACE] PRODUCER publish FAILED (single) channel=%s syncId=%s groupId=%s error=%s",
                             channel, String.valueOf(traceId), messageGroupId, e.getMessage()), e);
                 }
                 throw e;
@@ -402,7 +402,7 @@ public class ProducerService {
 
     private static void logPublishFailure(Object traceId, String destination, String reason) {
         Logger.logWarn(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX, "publish failed",
-                " traceId=", String.valueOf(traceId),
+                " syncId=", String.valueOf(traceId),
                 " destination=", String.valueOf(destination),
                 " reason=", String.valueOf(reason)));
     }
@@ -437,14 +437,14 @@ public class ProducerService {
             boolean sent = streamBridge.send(channel, message);
             if (mqTraceEnabled) {
                 Logger.logInfo(String.format(
-                        "[MQ-TRACE] PRODUCER publish instance=%s channel=%s traceId=%s sent=%s",
+                        "[MQ-TRACE] PRODUCER publish instance=%s channel=%s syncId=%s sent=%s",
                         instanceId, channel, String.valueOf(traceId), sent));
             }
         } catch (Exception e) {
             logPublishFailure(traceId, channel, e.getMessage());
             if (mqTraceEnabled) {
                 Logger.logError(String.format(
-                        "[MQ-TRACE] PRODUCER publish FAILED instance=%s channel=%s traceId=%s error=%s",
+                        "[MQ-TRACE] PRODUCER publish FAILED instance=%s channel=%s syncId=%s error=%s",
                         instanceId, channel, String.valueOf(traceId), e.getMessage()), e);
             }
             throw e;

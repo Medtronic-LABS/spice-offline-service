@@ -31,6 +31,7 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.Pagination;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryRequest;
@@ -617,6 +618,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
         Map<String, Object> headers = new HashMap<>();
         headers.put(Constants.FIELD_TRACE_ID, String.valueOf(traceId));
         headers.put(Constants.FIELD_MESSAGE_GROUP_ID, Instant.now().toString());
+        MdcMessageHeaders.copyTo(headers);
         if (childReplay) {
             headers.put(Constants.FIELD_CHILD_REPLAY, Boolean.TRUE.toString());
         }

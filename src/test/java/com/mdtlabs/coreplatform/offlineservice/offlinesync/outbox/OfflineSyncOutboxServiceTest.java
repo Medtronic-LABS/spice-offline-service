@@ -599,7 +599,7 @@ class OfflineSyncOutboxServiceTest {
 
     private static ListAppender<ILoggingEvent> attachLog() {
         Logger logger = (Logger) LoggerFactory.getLogger(
-                com.mdtlabs.coreplatform.commonservice.common.Constants.LOGGER);
+                OfflineSyncOutboxService.class);
         ListAppender<ILoggingEvent> appender = new ListAppender<>();
         appender.start();
         logger.addAppender(appender);
@@ -608,7 +608,7 @@ class OfflineSyncOutboxServiceTest {
 
     private static void detachLog(ListAppender<ILoggingEvent> appender) {
         Logger logger = (Logger) LoggerFactory.getLogger(
-                com.mdtlabs.coreplatform.commonservice.common.Constants.LOGGER);
+                OfflineSyncOutboxService.class);
         logger.detachAppender(appender);
     }
 

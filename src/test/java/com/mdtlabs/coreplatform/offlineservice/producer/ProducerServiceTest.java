@@ -47,6 +47,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import com.mdtlabs.coreplatform.commonservice.common.logger.MdcFilter;
 
 /**
  * <p>
@@ -753,5 +754,28 @@ class ProducerServiceTest {
 
         verify(streamBridge).send(eq(FIELD_CHANNEL), any(Message.class));
         verify(streamBridge, never()).send(eq(MIGRATION_CHANNEL), any(Message.class));
+    }
+
+    @Test
+    void rabbitMqMessageCarriesTheCorrelationHeadersAndTheNumericTraceId() {
+        ReflectionTestUtils.setField(producerService, TestConstants.ISAWSSQSENABLED, Boolean.FALSE);
+        ReflectionTestUtils.setField(producerService, TestConstants.ISRABBITMQSQSENABLED, Boolean.TRUE);
+        ReflectionTestUtils.setField(producerService, "producerChannel", "request-out-0");
+        when(streamBridge.send(anyString(), any(Message.class))).thenReturn(true);
+        Map<String, Object> attributes = new HashMap<>();
+        attributes.put(Constants.FIELD_TRACE_ID, 321L);
+        attributes.put(MdcFilter.HEADER_REQUEST_ID, "req-321");
+        attributes.put(MdcFilter.HEADER_USER_ID, "42");
+        attributes.put(MdcFilter.HEADER_TENANT_ID, "7");
+
+        producerService.sendMessage("[]", TestConstants.GROUP_ID, attributes, TestConstants.QUEUE_URL, false);
+
+        ArgumentCaptor<Message> sent = ArgumentCaptor.forClass(Message.class);
+        verify(streamBridge).send(anyString(), sent.capture());
+        Map<String, Object> headers = sent.getValue().getHeaders();
+        assertEquals(321L, headers.get(Constants.FIELD_TRACE_ID), "numeric traceID header is untouched");
+        assertEquals("req-321", headers.get(MdcFilter.HEADER_REQUEST_ID));
+        assertEquals("42", headers.get(MdcFilter.HEADER_USER_ID));
+        assertEquals("7", headers.get(MdcFilter.HEADER_TENANT_ID));
     }
 }

@@ -81,6 +81,7 @@ import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
+import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
@@ -484,7 +485,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 Logger.logInfo(StringUtil.concatString("[MQ-TRACE] createOfflineSync instance=", instanceId,
                         " requestId=", String.valueOf(request.get(Constants.REQUEST_ID)), " constructedRows=",
                         String.valueOf(offlineSyncs.size()), " byType=", String.valueOf(byType),
-                        " traceIds=", String.valueOf(offlineSyncs.stream().map(OfflineSync::getId).toList())));
+                        " syncIds=", String.valueOf(offlineSyncs.stream().map(OfflineSync::getId).toList())));
             }
             if (!offlineSyncs.isEmpty()) {
                 publishIngested(offlineSyncs, (String) request.get(Constants.DEVICE_ID));
@@ -1355,6 +1356,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 Map<String, Object> headerParams = new HashMap<>();
                 headerParams.put(Constants.FIELD_TRACE_ID, offlineSync.getId());
                 headerParams.put(Constants.FIELD_MESSAGE_GROUP_ID, groupId);
+                MdcMessageHeaders.copyTo(headerParams);
                 ConsumerData consumerData = new ConsumerData();
                 consumerData.setPayload(payload);
                 consumerData.setHeaders(headerParams);
@@ -1432,6 +1434,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         Object traceId = headers.get(Constants.FIELD_TRACE_ID);
         messageAttributes.put(Constants.FIELD_TRACE_ID, String.valueOf(traceId));
         messageAttributes.put(Constants.FIELD_MESSAGE_GROUP_ID, Instant.now().toString());
+        MdcMessageHeaders.copyTo(messageAttributes);
         ConsumerData consumerData = new ConsumerData();
         consumerData.setPayload(data);
         consumerData.setHeaders(messageAttributes);
@@ -1717,7 +1720,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             // race across replicas, or a stale/duplicate message). Without this guard the next line NPEs
             // and accept() silently swallows it — the message is acked and lost with no trace.
             Logger.logError(StringUtil.concatString(
-                    "[MQ-TRACE] CONSUMER row-not-found traceId=", String.valueOf(traceId),
+                    "[MQ-TRACE] CONSUMER row-not-found syncId=", String.valueOf(traceId),
                     " instance=", instanceId, " -- message dropped, no offline_sync row to process"));
             return;
         }
@@ -1731,7 +1734,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         if (reliability.isEnabled() && (Constants.SUCCESS.equals(offlineSync.getStatus())
                 || Constants.FAILED.equals(offlineSync.getStatus()))) {
             Logger.logInfo(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX,
-                    "duplicate delivery skipped traceId=", String.valueOf(traceId),
+                    "duplicate delivery skipped syncId=", String.valueOf(traceId),
                     Constants.LOG_STATUS, offlineSync.getStatus()));
             return;
         }
@@ -1745,7 +1748,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         try {
             processRequestData(data, offlineSync);
             if (mqTraceEnabled) {
-                Logger.logInfo(StringUtil.concatString("[MQ-TRACE] CONSUMER completed traceId=",
+                Logger.logInfo(StringUtil.concatString("[MQ-TRACE] CONSUMER completed syncId=",
                         String.valueOf(traceId), " type=", String.valueOf(offlineSync.getType()),
                         " finalStatus=", String.valueOf(offlineSync.getStatus()), " instance=", instanceId));
             }
@@ -1807,11 +1810,11 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         OfflineSync fresh = offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId());
         if (fresh == null || Constants.SUCCESS.equals(fresh.getStatus()) || Constants.FAILED.equals(fresh.getStatus())) {
             Logger.logInfo(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX,
-                    "duplicate delivery already finished traceId=", String.valueOf(offlineSync.getId())));
+                    "duplicate delivery already finished syncId=", String.valueOf(offlineSync.getId())));
             return null;
         }
         Logger.logWarn(StringUtil.concatString(Constants.LOG_OUTBOX_PREFIX,
-                "already processing traceId=", String.valueOf(offlineSync.getId()),
+                "already processing syncId=", String.valueOf(offlineSync.getId()),
                 Constants.LOG_TXN_ID, String.valueOf(fresh.getTxnId())));
         return null;
     }

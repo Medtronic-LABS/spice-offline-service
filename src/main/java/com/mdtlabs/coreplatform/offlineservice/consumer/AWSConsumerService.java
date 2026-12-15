@@ -1,6 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.consumer;
 
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
+import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.OfflineSyncService;
 import io.awspring.cloud.sqs.annotation.SqsListener;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -33,11 +34,14 @@ public class AWSConsumerService {
      */
     @SqsListener(value = "${cloud.aws.sqs.name.requestQueue}")
     public void loadMessagesFromRequestQueue(String message, @Headers MessageHeaders headers) {
-        try {
-            Logger.logDebug("Listening request queue from AWS");
-            offlineSyncService.processRequestQueue(message, headers);
-        } catch (Exception e) {
-            Logger.logError("Error processing message from request queue", e);
+        try (var _ = MdcMessageHeaders.restoreFrom(headers)) {
+            // The failure is logged inside the scope, so it keeps the message's traceId / userId / tenantId.
+            try {
+                Logger.logDebug("Listening request queue from AWS");
+                offlineSyncService.processRequestQueue(message, headers);
+            } catch (Exception e) {
+                Logger.logError("Error processing message from request queue", e);
+            }
         }
     }
 

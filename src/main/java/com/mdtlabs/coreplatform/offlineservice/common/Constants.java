@@ -28,8 +28,8 @@ public class Constants {
      * parent row, whatever the parent's status.
      */
     public static final String FIELD_CHILD_REPLAY = "childReplay";
-    public static final String LOG_CHILD_REPLAY = "child replay through parent traceId=";
-    public static final String LOG_CHILD_REPLAY_FAILED = "child replay failed traceId=";
+    public static final String LOG_CHILD_REPLAY = "child replay through parent syncId=";
+    public static final String LOG_CHILD_REPLAY_FAILED = "child replay failed syncId=";
     /** Lane labels, for trace logs only. */
     public static final String LANE_FIELD = "field";
     public static final String LANE_MIGRATION = "migration";
@@ -232,7 +232,7 @@ public class Constants {
     public static final int DIRECT_PUBLISH_CONFIRMED_TTL_MARGIN_MINUTES = 5;
     public static final String EMPTY_RESPONSE_BODY = "Downstream service returned an empty response body";
     public static final String MISSING_TRACE_ID = "traceID header is missing";
-    public static final String LOG_TRACE_ID = " traceId=";
+    public static final String LOG_TRACE_ID = " syncId=";
     public static final String LOG_OUTBOX_ID = " outboxId=";
     public static final String LOG_SWEEPER_PREFIX = "[SWEEPER] ";
     /** streamBridge.send returned without handing the message to the binder. */

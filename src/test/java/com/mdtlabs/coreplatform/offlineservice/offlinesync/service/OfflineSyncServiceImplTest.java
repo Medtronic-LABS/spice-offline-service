@@ -111,6 +111,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import org.slf4j.MDC;
+import org.springframework.messaging.Message;
+import com.mdtlabs.coreplatform.commonservice.common.logger.MdcFilter;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -234,6 +237,7 @@ class OfflineSyncServiceImplTest {
     void clearUserContext() {
         UserContextHolder.clear();
         InternalAssertionContextHolder.clear();
+        MDC.clear();
     }
 
     /**
@@ -5549,5 +5553,84 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
                         .logWarn(anyString()), never());
             }
         }
+    }
+
+    /** Runs a feature-off create request for one household and returns every message handed to the producer. */
+    @SuppressWarnings("unchecked")
+    private List<Message<String>> createFeatureOffAndCaptureMessages() throws JsonProcessingException {
+        offlineSyncService.setReliability(reliability(false));
+        stubCreateOfflineSyncDedup();
+        AtomicLong nextId = new AtomicLong(500);
+        when(offlineSyncRepository.saveAll(any())).thenAnswer(invocation -> {
+            List<OfflineSync> rows = invocation.getArgument(0);
+            rows.forEach(row -> row.setId(nextId.incrementAndGet()));
+            return rows;
+        });
+        when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
+        when(objectMapper.writeValueAsString(any())).thenReturn("{}");
+        doNothing().when(producerService).sendBulkMessage(any(), any(), anyBoolean());
+        Map<String, Object> request = new HashMap<>();
+        request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
+        request.put(Constants.HOUSEHOLDS, List.of(householdPayload("ref-mdc", "txn-mdc")));
+
+        offlineSyncService.createOfflineSync(request);
+
+        ArgumentCaptor<List<Message<String>>> captor = ArgumentCaptor.forClass(List.class);
+        verify(producerService, atLeastOnce()).sendBulkMessage(captor.capture(), any(), anyBoolean());
+        return captor.getAllValues().stream().flatMap(List::stream).toList();
+    }
+
+    /** UHIS-3151, legacy direct publish: every queued message carries the request's ids; traceID stays the row id. */
+    @Test
+    void featureOffPublishCarriesTheRequestContextAndKeepsTheNumericTraceId() throws JsonProcessingException {
+        MDC.put(MdcFilter.TRACE_ID, "req-create");
+        MDC.put(MdcFilter.USER_ID, "42");
+        MDC.put(MdcFilter.TENANT_ID, "7");
+
+        List<Message<String>> messages = createFeatureOffAndCaptureMessages();
+
+        assertFalse(messages.isEmpty());
+        for (Message<String> message : messages) {
+            assertEquals("req-create", message.getHeaders().get(MdcFilter.HEADER_REQUEST_ID));
+            assertEquals("42", message.getHeaders().get(MdcFilter.HEADER_USER_ID));
+            assertEquals("7", message.getHeaders().get(MdcFilter.HEADER_TENANT_ID));
+            Object rowId = message.getHeaders().get(Constants.FIELD_TRACE_ID);
+            assertTrue(rowId instanceof Long && (Long) rowId > 500L, "traceID is still the numeric row id: " + rowId);
+        }
+    }
+
+    @Test
+    void featureOffPublishWithoutARequestContextAddsNoCorrelationHeaders() throws JsonProcessingException {
+        List<Message<String>> messages = createFeatureOffAndCaptureMessages();
+
+        assertFalse(messages.isEmpty());
+        for (Message<String> message : messages) {
+            assertNull(message.getHeaders().get(MdcFilter.HEADER_REQUEST_ID));
+            assertNull(message.getHeaders().get(MdcFilter.HEADER_USER_ID));
+            assertNull(message.getHeaders().get(MdcFilter.HEADER_TENANT_ID));
+            assertTrue(message.getHeaders().get(Constants.FIELD_TRACE_ID) instanceof Long);
+        }
+    }
+
+    /** The consumer's own retry runs in the restored context, so the retried message keeps the original request id. */
+    @Test
+    @SuppressWarnings("unchecked")
+    void consumerRetryMessageKeepsTheRestoredContextAndTheStringTraceId() throws JsonProcessingException {
+        offlineSyncService.setReliability(reliability(false));
+        when(objectMapper.writeValueAsString(any())).thenReturn("[]");
+        MDC.put(MdcFilter.TRACE_ID, "req-original");
+        MDC.put(MdcFilter.USER_ID, "42");
+        MDC.put(MdcFilter.TENANT_ID, "7");
+        MessageHeaders headers = TestDataProvider.getMessageHeader(7L);
+
+        ReflectionTestUtils.invokeMethod(offlineSyncService, "constructAndSendRetryQueue",
+                TestConstants.HASH_STRING, headers, new OfflineSync(), 1);
+
+        ArgumentCaptor<Map<String, Object>> attrs = ArgumentCaptor.forClass(Map.class);
+        verify(producerService).sendMessage(anyString(), anyString(), attrs.capture(), any(), anyBoolean());
+        assertEquals("7", attrs.getValue().get(Constants.FIELD_TRACE_ID));
+        assertEquals("req-original", attrs.getValue().get(MdcFilter.HEADER_REQUEST_ID));
+        assertEquals("42", attrs.getValue().get(MdcFilter.HEADER_USER_ID));
+        assertEquals("7", attrs.getValue().get(MdcFilter.HEADER_TENANT_ID));
     }
 }

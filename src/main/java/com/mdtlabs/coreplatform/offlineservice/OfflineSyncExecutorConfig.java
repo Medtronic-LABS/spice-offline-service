@@ -1,10 +1,12 @@
 package com.mdtlabs.coreplatform.offlineservice;
 
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -38,7 +40,8 @@ public class OfflineSyncExecutorConfig {
      * thread's {@link AsyncSpiceUserContextHolder} value onto the worker for the duration of each
      * task, so the {@code X-Spice-User-Id} header set by {@code FeignConfig} still reaches
      * fhir-mapper if a job path ever calls the fan-out with that holder set. The worker's previous
-     * value is restored afterwards.
+     * value is restored afterwards. The same is done for the SLF4J MDC (UHIS-3151), so the fan-out's
+     * logs and Feign calls keep the request's traceId, userId and tenantId.
      */
     static final class SpiceUserPropagatingExecutor extends ThreadPoolExecutor {
 
@@ -49,9 +52,18 @@ public class OfflineSyncExecutorConfig {
         @Override
         public void execute(Runnable command) {
             Long spiceUserId = AsyncSpiceUserContextHolder.get();
+            // UHIS-3151: the log context (traceId, userId, tenantId) must reach the worker too, otherwise the
+            // Feign calls made from these threads carry no X-Request-Id and their log lines have no traceId.
+            Map<String, String> callerMdc = MDC.getCopyOfContextMap();
             super.execute(() -> {
                 Long previous = AsyncSpiceUserContextHolder.get();
+                Map<String, String> previousMdc = MDC.getCopyOfContextMap();
                 AsyncSpiceUserContextHolder.set(spiceUserId);
+                if (callerMdc == null) {
+                    MDC.clear();
+                } else {
+                    MDC.setContextMap(callerMdc);
+                }
                 try {
                     command.run();
                 } finally {
@@ -59,6 +71,11 @@ public class OfflineSyncExecutorConfig {
                         AsyncSpiceUserContextHolder.clear();
                     } else {
                         AsyncSpiceUserContextHolder.set(previous);
+                    }
+                    if (previousMdc == null) {
+                        MDC.clear();
+                    } else {
+                        MDC.setContextMap(previousMdc);
                     }
                 }
             });

@@ -16,7 +16,8 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.FailedSyncRetryResult;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.service.FailedSyncService;
 
 /**
- * Admin API to find Failed offline_sync rows and re-queue them. Access is enforced by {@link SyncAdminAccess}.
+ * Admin API to find Failed offline_sync rows and re-queue them. Access is enforced by
+ * {@link SyncAdminAccess#requireFailedSyncAdmin()}: super users and configured roles, never SUPER_ADMIN (UHIS-3981).
  */
 @RestController
 @RequestMapping("/offline-sync/failed")
@@ -46,7 +47,7 @@ public class FailedSyncController {
                                                @RequestParam(required = false) Integer skip,
                                                @RequestParam(required = false) Integer limit,
                                                @RequestParam(required = false) Long spiceUserId) {
-        access.requireAdmin();
+        access.requireFailedSyncAdmin();
         return failedSyncService.listFailed(sinceDays, type, category, skip, limit, spiceUserId);
     }
 
@@ -68,7 +69,7 @@ public class FailedSyncController {
                                                         @RequestParam(required = false) Integer skip,
                                                         @RequestParam(required = false) Integer limit,
                                                         @RequestParam(required = false) Long spiceUserId) {
-        access.requireAdmin();
+        access.requireFailedSyncAdmin();
         return failedSyncService.listRecovered(sinceDays, type, category, skip, limit, spiceUserId);
     }
 
@@ -77,7 +78,7 @@ public class FailedSyncController {
      */
     @PostMapping("/retry")
     public List<FailedSyncRetryResult> retry(@RequestBody(required = false) FailedSyncRetryRequest request) {
-        access.requireAdmin();
+        access.requireFailedSyncAdmin();
         return failedSyncService.retry(request);
     }
 }

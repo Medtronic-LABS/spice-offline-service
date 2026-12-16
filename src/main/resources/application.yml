@@ -314,12 +314,16 @@ app:
     # working and then the retry sent that same bulk read again.
     fetchTimeoutSeconds: ${OFFLINE_SYNC_FETCH_TIMEOUT_SECONDS:300}
   failed-sync:
-    # Roles (besides super users) allowed to list and retry Failed offline_sync rows; comma-separated
-    admin-roles: ${FAILED_SYNC_ADMIN_ROLES:SUPER_ADMIN}
+    # Roles (besides super users) allowed to list, recover and retry Failed offline_sync rows; comma-separated.
+    # Empty by default. SUPER_ADMIN is never allowed, even if listed here (UHIS-3981); see SyncAdminAccess.
+    admin-roles: ${FAILED_SYNC_ADMIN_ROLES:}
     # An InProgress row not updated for this many minutes is listed as stuck and can be retried
     stuck-minutes: ${FAILED_SYNC_STUCK_MINUTES:60}
   # Sync operations health page (offline app users only; web users never sync).
   sync-health:
+    # Roles (besides super users) allowed to read Sync Health; comma-separated. Falls back to the old shared
+    # FAILED_SYNC_ADMIN_ROLES, then SUPER_ADMIN, so existing deployments keep their current Sync Health access.
+    admin-roles: ${SYNC_HEALTH_ADMIN_ROLES:${FAILED_SYNC_ADMIN_ROLES:SUPER_ADMIN}}
     # Roles whose users sync from the app, so only they are judged
     app-user-roles: ${SYNC_HEALTH_APP_USER_ROLES:SHASTIYA_KORMI,PO,FO,CHCP}
     # No good upload or download for this many days -> NO_RECENT_SYNC

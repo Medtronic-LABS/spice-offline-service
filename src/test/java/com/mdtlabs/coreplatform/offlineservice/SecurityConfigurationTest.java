@@ -105,7 +105,7 @@ class SecurityConfigurationTest {
     }
 
     @Test
-    void testFilterChain() throws Exception {
+    void testFilterChain() {
         //when
         doNothing().when(authenticationFilter).setServiceName(any());
 

@@ -4,13 +4,13 @@ import com.mdtlabs.coreplatform.commonservice.common.FieldConstants;
 import com.mdtlabs.coreplatform.commonservice.common.TableConstants;
 import com.mdtlabs.coreplatform.commonservice.common.audit.RestrictAudit;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
-import com.vladmihalcea.hibernate.type.json.JsonBinaryType;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
-import org.hibernate.annotations.Type;
 
 import java.util.Date;
 import java.util.Map;
@@ -32,7 +32,7 @@ public class OfflineSyncLog extends BaseEntity {
     private static final long serialVersionUID = 1L;
 
     @Column(name = FieldConstants.REQUEST_DATA, columnDefinition = "jsonb")
-    @Type(value = JsonBinaryType.class)
+    @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> requestData;
 
     @Column(name = FieldConstants.APP_VERSION)
@@ -51,7 +51,7 @@ public class OfflineSyncLog extends BaseEntity {
     private String deviceId;
 
     @Column(name = FieldConstants.RESPONSE_DATA)
-    @Type(value = JsonBinaryType.class)
+    @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> responseData;
 
     @Column(name = FieldConstants.METHOD_NAME)

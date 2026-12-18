@@ -1,6 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.producer;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
@@ -70,7 +70,7 @@ class ProducerServiceTest {
     private StreamBridge streamBridge;
 
     @Test
-    void sendMessage() throws JsonProcessingException {
+    void sendMessage() throws JacksonException {
         //given
         Map<String, Object> messageAttributes = new HashMap<>();
         String serializedData = TestDataProvider.serializeData(TestDataProvider.getHouseholdData());
@@ -88,7 +88,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendMessageWhenIsAwsSqsEnabledAndIsRabbitMqSqsEnabledIsFalse() throws JsonProcessingException {
+    void sendMessageWhenIsAwsSqsEnabledAndIsRabbitMqSqsEnabledIsFalse() throws JacksonException {
         //given
         Map<String, Object> messageAttributes = new HashMap<>();
         String serializedData = TestDataProvider.serializeData(TestDataProvider.getHouseholdData());
@@ -102,7 +102,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendBulkMessage() throws JsonProcessingException {
+    void sendBulkMessage() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Message<String> message = MessageBuilder
@@ -122,7 +122,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendBulkMessageWhenIsAwsSqsEnabledAndIsRabbitMqSqsEnabledIsFalse() throws JsonProcessingException {
+    void sendBulkMessageWhenIsAwsSqsEnabledAndIsRabbitMqSqsEnabledIsFalse() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Message<String> message = MessageBuilder
@@ -140,7 +140,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendMessageLogsTraceOnSuccessWhenMqTraceEnabled() throws JsonProcessingException {
+    void sendMessageLogsTraceOnSuccessWhenMqTraceEnabled() throws JacksonException {
         //given
         Map<String, Object> messageAttributes = new HashMap<>();
         String serializedData = TestDataProvider.serializeData(TestDataProvider.getHouseholdData());
@@ -159,7 +159,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendMessageLogsTraceAndRethrowsWhenMqTraceEnabledAndSendFails() throws JsonProcessingException {
+    void sendMessageLogsTraceAndRethrowsWhenMqTraceEnabledAndSendFails() throws JacksonException {
         //given
         Map<String, Object> messageAttributes = new HashMap<>();
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
@@ -177,7 +177,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendBulkMessageLogsTraceOnSuccessWhenMqTraceEnabled() throws JsonProcessingException {
+    void sendBulkMessageLogsTraceOnSuccessWhenMqTraceEnabled() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Message<String> message = MessageBuilder
@@ -199,7 +199,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendBulkMessageLogsTraceAndRethrowsWhenMqTraceEnabledAndSendFails() throws JsonProcessingException {
+    void sendBulkMessageLogsTraceAndRethrowsWhenMqTraceEnabledAndSendFails() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Message<String> message = MessageBuilder
@@ -260,7 +260,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendMessagePublishesMigrationTrafficToTheMigrationChannel() throws JsonProcessingException {
+    void sendMessagePublishesMigrationTrafficToTheMigrationChannel() throws JacksonException {
         configureLanes();
 
         producerService.sendMessage(TestDataProvider.serializeData(new HashMap<>()), TestConstants.GROUP_ID,
@@ -271,7 +271,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendMessagePublishesFieldTrafficToTheFieldChannel() throws JsonProcessingException {
+    void sendMessagePublishesFieldTrafficToTheFieldChannel() throws JacksonException {
         configureLanes();
 
         producerService.sendMessage(TestDataProvider.serializeData(new HashMap<>()), TestConstants.GROUP_ID,
@@ -282,7 +282,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendBulkMessagePublishesTheWholeBatchOnTheGivenLane() throws JsonProcessingException {
+    void sendBulkMessagePublishesTheWholeBatchOnTheGivenLane() throws JacksonException {
         configureLanes();
         String payload = TestDataProvider.serializeData(new HashMap<>());
         Message<String> first = MessageBuilder.withPayload(payload).build();
@@ -296,7 +296,7 @@ class ProducerServiceTest {
     }
 
     @Test
-    void sendBulkMessagePublishesFieldBatchesOnTheFieldChannel() throws JsonProcessingException {
+    void sendBulkMessagePublishesFieldBatchesOnTheFieldChannel() throws JacksonException {
         configureLanes();
         Message<String> message =
                 MessageBuilder.withPayload(TestDataProvider.serializeData(new HashMap<>())).build();
@@ -312,7 +312,7 @@ class ProducerServiceTest {
      * was given, migration or not.
      */
     @Test
-    void migrationLaneDoesNotAffectTheSqsPath() throws JsonProcessingException {
+    void migrationLaneDoesNotAffectTheSqsPath() throws JacksonException {
         ReflectionTestUtils.setField(producerService, TestConstants.ISAWSSQSENABLED, Boolean.TRUE);
         ReflectionTestUtils.setField(producerService, TestConstants.ISRABBITMQSQSENABLED, Boolean.FALSE);
         SendResult<Object> sendResult = mock(SendResult.class);
@@ -744,7 +744,7 @@ class ProducerServiceTest {
      * A caller that has already resolved the lane still publishes on it.
      */
     @Test
-    void disablingRoutingDoesNotStopPublishing() throws JsonProcessingException {
+    void disablingRoutingDoesNotStopPublishing() throws JacksonException {
         configureLanes();
         ReflectionTestUtils.setField(producerService, "migrationRoutingEnabled", false);
 

@@ -2,7 +2,7 @@ package com.mdtlabs.coreplatform.offlineservice.common;
 
 import java.util.Map;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDetailsDTO;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;

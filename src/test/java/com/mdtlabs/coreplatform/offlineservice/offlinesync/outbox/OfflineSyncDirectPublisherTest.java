@@ -45,7 +45,7 @@ import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.messaging.converter.MessageConversionException;
 import org.springframework.test.util.ReflectionTestUtils;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.model.OfflineSync;
@@ -84,7 +84,7 @@ class OfflineSyncDirectPublisherTest {
     private OfflineSyncDirectPublisher publisher;
 
     @BeforeEach
-    void setUp() throws JsonProcessingException {
+    void setUp() throws JacksonException {
         publisher = new OfflineSyncDirectPublisher(producerService, messageFactory, outboxService, metrics,
                 confirmations, clock::get);
         ReflectionTestUtils.setField(publisher, "requestQueueURL", QUEUE);
@@ -373,8 +373,8 @@ class OfflineSyncDirectPublisherTest {
     }
 
     @Test
-    void aMessageThatCannotBeSerializedIsPermanentAndNeverSent() throws JsonProcessingException {
-        doThrow(new JsonProcessingException("bad payload") { }).when(messageFactory).toMessageBody(any(), anyString());
+    void aMessageThatCannotBeSerializedIsPermanentAndNeverSent() throws JacksonException {
+        doThrow(new JacksonException("bad payload") { }).when(messageFactory).toMessageBody(any(), anyString());
 
         publisher.publish(List.of(row(16L, "txn-16")), FIELD_DEVICE);
 

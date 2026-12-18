@@ -16,7 +16,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.scheduling.annotation.ScheduledAnnotationBeanPostProcessor;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.claim.ProcessingClaimState;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncMetricsSampler;
 import com.mdtlabs.coreplatform.offlineservice.offlinesync.outbox.OfflineSyncOutboxClaimService;

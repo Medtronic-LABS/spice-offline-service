@@ -1,6 +1,6 @@
 package com.mdtlabs.coreplatform.offlineservice.consumer;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
@@ -53,7 +53,7 @@ class ConsumerServiceTest {
     private OfflineSyncService offlineSyncService;
 
     @Test
-    void loadMessagesFromRequestQueue() throws JsonProcessingException {
+    void loadMessagesFromRequestQueue() throws JacksonException {
         //given
         MessageHeaders messageHeaders = TestDataProvider.getMessageHeader(TestConstants.ONE);
         String serializedData = TestDataProvider.serializeData(new HashMap<>());

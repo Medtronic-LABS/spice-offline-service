@@ -1,31 +1,29 @@
 package com.mdtlabs.coreplatform.offlineservice.common;
 
-import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.DeserializationContext;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.JsonDeserializer;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.JsonNodeType;
+import tools.jackson.core.JsonParser;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ValueDeserializer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * Deserializes string-or-object JSON values into a string.
  */
-public class FlexibleStringDeserializer extends JsonDeserializer<Map<String, Object>> {
+public class FlexibleStringDeserializer extends ValueDeserializer<Map<String, Object>> {
 
     @Override
-    public Map<String, Object> deserialize(JsonParser parser, DeserializationContext context) throws IOException {
-        JsonNode node = parser.getCodec().readTree(parser);
+    public Map<String, Object> deserialize(JsonParser parser, DeserializationContext context) {
+        JsonNode node = context.readTree(parser);
         if (node == null || node.isNull()) {
             return new HashMap<>();
         }
         ObjectMapper mapper = new ObjectMapper();
-        if (node.getNodeType() == JsonNodeType.STRING) {
-            String text = node.asText();
+        if (node.isString()) {
+            String text = node.asString();
             if (text == null || text.isBlank()) {
                 return new HashMap<>();
             }

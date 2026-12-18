@@ -204,8 +204,7 @@ public class OfflineSyncProcessingClaim {
             }
             claim.closed = true;
             claim.releaseAttempted = true;
-            Integer cleared = transactions.execute(status -> clearInTransaction(offlineSyncId, claim.ownedAt));
-            int rows = cleared == null ? 0 : cleared;
+            int rows = transactions.execute(status -> clearInTransaction(offlineSyncId, claim.ownedAt));
             claim.released = rows == 1;
             return rows;
         }
@@ -222,7 +221,7 @@ public class OfflineSyncProcessingClaim {
      */
     public Outcome claimNested(long offlineSyncId) {
         Outcome outcome = transactions.execute(status -> claimNestedInTransaction(offlineSyncId));
-        if (outcome == null || !outcome.acquired()) {
+        if (!outcome.acquired()) {
             return Outcome.rejected();
         }
         ActiveClaim claim = claims.holdNested(offlineSyncId, outcome.ownedAt());
@@ -247,8 +246,7 @@ public class OfflineSyncProcessingClaim {
         synchronized (claim.monitor) {
             claim.closed = true;
             if (releaseLease && !claim.lost) {
-                Integer rows = transactions.execute(status -> clearInTransaction(offlineSyncId, claim.ownedAt));
-                cleared = rows == null ? 0 : rows;
+                cleared = transactions.execute(status -> clearInTransaction(offlineSyncId, claim.ownedAt));
             }
         }
         claims.stopNested(offlineSyncId);

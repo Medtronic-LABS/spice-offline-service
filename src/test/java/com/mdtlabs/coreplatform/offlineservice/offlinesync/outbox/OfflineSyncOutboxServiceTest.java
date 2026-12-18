@@ -120,8 +120,8 @@ class OfflineSyncOutboxServiceTest {
             rows.get(0).setId(3L);
             return rows;
         });
-        when(messageFactory.toMessageBody(any(), any())).thenThrow(new com.fasterxml.jackson.core.JsonParseException(
-                (com.fasterxml.jackson.core.JsonParser) null, "bad"));
+        when(messageFactory.toMessageBody(any(), any())).thenThrow(new tools.jackson.core.exc.StreamReadException(
+                (tools.jackson.core.JsonParser) null, "bad"));
         List<OfflineSync> rows = List.of(row(null));
 
         assertThrows(ServicesException.class, () -> service.saveAllAndEnqueue(rows));

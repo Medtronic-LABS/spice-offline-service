@@ -14,7 +14,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Runs {@link OfflineSyncRepository#GET_HH_DATA_BY_REFERENCE_IDS} against a real PostgreSQL, because the
@@ -32,7 +32,7 @@ class OfflineSyncRepositoryIT {
     private static final String NULL_ID_DATA = "{\"id\": null}";
     private static final String HOUSEHOLD_REF = "HH-REF-1";
 
-    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
     private static Connection connection;
 
     @BeforeAll

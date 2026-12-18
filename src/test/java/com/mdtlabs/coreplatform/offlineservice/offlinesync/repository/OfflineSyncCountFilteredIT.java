@@ -18,7 +18,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /**
  * Runs {@link OfflineSyncRepository#GET_IN_PROGRESS_COUNT_FILTERED} (behind {@code GET /offline-sync/count})
@@ -42,7 +42,7 @@ class OfflineSyncCountFilteredIT {
     private static final String DEVICE_B = "device-b";
     private static final Pattern NAMED_PARAMETER = Pattern.compile(":(\\w+)");
 
-    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer("postgres:16-alpine");
     private static Connection connection;
 
     @BeforeAll

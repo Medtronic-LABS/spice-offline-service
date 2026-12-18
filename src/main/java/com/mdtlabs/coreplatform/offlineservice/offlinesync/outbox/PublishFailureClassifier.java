@@ -7,7 +7,7 @@ import java.net.UnknownHostException;
 import java.util.Locale;
 import java.util.concurrent.TimeoutException;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 
 import org.springframework.integration.MessageTimeoutException;
@@ -77,7 +77,7 @@ public final class PublishFailureClassifier {
     }
 
     private static boolean isPermanent(Throwable error) {
-        return causedBy(error, JsonProcessingException.class)
+        return causedBy(error, JacksonException.class)
                 || causedBy(error, MessageConversionException.class)
                 || messageContains(error, Constants.NO_MESSAGE_BROKER)
                 || messageContains(error, Constants.MALFORMED_OFFLINE_SYNC_MESSAGE);

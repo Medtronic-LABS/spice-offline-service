@@ -384,7 +384,7 @@ public class ProducerService {
         } catch (ExecutionException ex) {
             throw new IllegalStateException(Constants.FAILED_TO_GET_PUBLISHER_CONFIRM, ex);
         }
-        if (!confirm.isAck()) {
+        if (!confirm.ack()) {
             throw new IllegalStateException(nackReason(confirm));
         }
         if (correlation.getReturned() != null) {
@@ -393,7 +393,7 @@ public class ProducerService {
     }
 
     private static String nackReason(CorrelationData.Confirm confirm) {
-        String reason = confirm.getReason();
+        String reason = confirm.reason();
         if (!StringUtils.hasText(reason)) {
             return Constants.NEGATIVE_PUBLISHER_CONFIRM;
         }

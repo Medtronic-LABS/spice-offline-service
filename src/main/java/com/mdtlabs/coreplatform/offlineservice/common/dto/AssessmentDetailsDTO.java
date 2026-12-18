@@ -1,7 +1,7 @@
 package com.mdtlabs.coreplatform.offlineservice.common.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
-import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
+import tools.jackson.databind.annotation.JsonDeserialize;
 import com.mdtlabs.coreplatform.offlineservice.common.FlexibleStringDeserializer;
 import lombok.Data;
 import java.util.Map;

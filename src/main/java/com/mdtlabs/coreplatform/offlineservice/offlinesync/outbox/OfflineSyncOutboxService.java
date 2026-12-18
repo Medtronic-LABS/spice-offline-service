@@ -12,7 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
@@ -243,7 +243,7 @@ public class OfflineSyncOutboxService {
                 String body = messageFactory.toMessageBody(row, groupId);
                 outboxRepository.save(newPending(row.getId(), body, String.valueOf(row.getId()), row.getTxnId(),
                         row.getDeviceId(), now, null));
-            } catch (JsonProcessingException ex) {
+            } catch (JacksonException ex) {
                 Logger.logError(Constants.LOG_OUTBOX_PREFIX + "could not build message for " + row.getId(), ex);
                 throw new ServicesException(1004);
             }

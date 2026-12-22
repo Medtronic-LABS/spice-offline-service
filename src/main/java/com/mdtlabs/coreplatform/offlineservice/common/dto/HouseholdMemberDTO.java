@@ -124,4 +124,10 @@ public class HouseholdMemberDTO implements Serializable {
     private String createdByRoleName;
 
     private String qrCode;
+
+    /**
+     * UHIS-3826 (WB1-B8, PRD UC-07): the registration form and version this record was captured on; optional (null
+     * from older apps). Passed on to spice-service, which checks it.
+     */
+    private List<FormVersionRefDTO> formVersions;
 }

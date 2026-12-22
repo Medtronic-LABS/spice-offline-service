@@ -18,6 +18,12 @@ public class AssessmentDTO {
 
     private String assessmentType;
 
+    /**
+     * UHIS-3826/UHIS-3836: the version of the form this record was captured on, as the phone got it with the form. Only
+     * passed on; spice-service resolves it. Null for records from an older app or a form built into the app.
+     */
+    private Long version;
+
     private String patientStatus;
 
     private AssessmentDetailsDTO assessmentDetails;

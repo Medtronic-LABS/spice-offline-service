@@ -25,8 +25,9 @@ import com.mdtlabs.coreplatform.offlineservice.common.dto.PregnancyInfo;
  * </p>
  * <p>
  * Collections are upserted by entity identity, mirroring the mobile client's own
- * {@code OnConflictStrategy.REPLACE} DAO behavior, with one deliberate exception: follow-ups are
- * replaced wholesale rather than merged. See {@link #resolveFollowUps}.
+ * {@code OnConflictStrategy.REPLACE} DAO behavior, with one deliberate exception: open follow-ups
+ * are taken from the delta only, and only completed ones are kept from the stored payload. See
+ * {@link #resolveFollowUps}.
  * </p>
  * <p>
  * Pure function of its inputs - no S3, no Feign, no persistence - so the merge rules can be tested
@@ -67,27 +68,37 @@ public class PreSyncPayloadMerger {
     }
 
     /**
-     * Follow-ups are taken from the delta wholesale, minus completed ones, rather than merged into
-     * the base.
+     * Follow-ups keep the completed ones from the base and take everything else from the delta,
+     * matched by id (UHIS-4031: a first sync returns completed follow-ups with their calls, so the
+     * phone can count past calls).
      * <p>
-     * This is what keeps soft-deleted follow-ups from accumulating in a long-lived file. A
-     * soft-deleted register never appears in any response - {@code isDeleted=false} is unconditional
-     * on the underlying query - so a merge could never learn to drop it. But the incremental
-     * follow-up window re-emits *every* currently-open register on every call (a follow-up falls due
-     * through the passage of time, which never touches the row), so the delta already carries the
-     * complete open set. Filtered to the not-completed rows, it is exactly what a full pull would
-     * return, and replacing means anything deleted or completed simply falls out.
+     * The incremental follow-up window re-emits *every* currently-open register on every call (a
+     * follow-up falls due through the passage of time, which never touches the row), plus every
+     * register completed since the base was built. So the delta is authoritative for open follow-ups:
+     * an open base follow-up missing from the delta was deleted (a soft-deleted register never appears
+     * in any response) and is dropped. A follow-up completed since the base was built arrives in the
+     * delta as completed and replaces its open base entry, so it is listed once.
      * <p>
-     * An empty delta list is still authoritative - it means nothing is open. Only a {@code null}
-     * (collection absent, e.g. skipped for this role) falls back to the base.
+     * Completed base follow-ups are kept: the delta only carries those completed since the base was
+     * built. The one case a merge cannot see is a completed follow-up that is later deleted; it stays
+     * in the file until the next full rebuild.
+     * <p>
+     * An empty delta list is still authoritative - it means nothing is open and nothing was completed
+     * since the base was built. Only a {@code null} (collection absent, e.g. skipped for this role)
+     * falls back to the base.
      */
     private List<FollowUpDTO> resolveFollowUps(List<FollowUpDTO> base, List<FollowUpDTO> delta) {
         if (Objects.isNull(delta)) {
             return base;
         }
-        return delta.stream()
-                .filter(followUp -> !Boolean.TRUE.equals(followUp.getIsCompleted()))
-                .toList();
+        Map<String, FollowUpDTO> byId = new LinkedHashMap<>();
+        if (Objects.nonNull(base)) {
+            base.stream()
+                    .filter(followUp -> Boolean.TRUE.equals(followUp.getIsCompleted()))
+                    .forEach(followUp -> byId.put(String.valueOf(followUp.getId()), followUp));
+        }
+        delta.forEach(followUp -> byId.put(String.valueOf(followUp.getId()), followUp));
+        return new ArrayList<>(byId.values());
     }
 
     /**

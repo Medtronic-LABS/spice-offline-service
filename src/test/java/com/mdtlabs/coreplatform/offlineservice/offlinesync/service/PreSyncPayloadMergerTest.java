@@ -58,7 +58,7 @@ class PreSyncPayloadMergerTest {
 
     /**
      * A superseded follow-up is soft-deleted downstream and therefore absent from the delta, with
-     * no tombstone to act on - replacing the collection rather than merging it is what removes it.
+     * no tombstone to act on - taking open follow-ups from the delta only is what removes it.
      */
     @Test
     void dropsFollowUpThatNoLongerAppearsInTheDelta() {
@@ -72,8 +72,12 @@ class PreSyncPayloadMergerTest {
         assertEquals(List.of(2L, 3L), merged.getFollowUps().stream().map(FollowUpDTO::getId).toList());
     }
 
+    /**
+     * UHIS-4031: a follow-up completed after the file was built arrives in the delta as completed and
+     * replaces its open entry, so it is listed once, as completed.
+     */
     @Test
-    void dropsCompletedFollowUpsFromTheDelta() {
+    void replacesOpenFollowUpWithItsCompletedVersionFromTheDelta() {
         OfflineSyncResponseDTO base = new OfflineSyncResponseDTO();
         base.setFollowUps(new ArrayList<>(List.of(followUp(1L, Boolean.FALSE))));
         OfflineSyncResponseDTO delta = new OfflineSyncResponseDTO();
@@ -81,19 +85,66 @@ class PreSyncPayloadMergerTest {
 
         OfflineSyncResponseDTO merged = merger.merge(base, delta);
 
-        assertEquals(List.of(2L), merged.getFollowUps().stream().map(FollowUpDTO::getId).toList());
+        assertEquals(List.of(1L, 2L), merged.getFollowUps().stream().map(FollowUpDTO::getId).toList());
+        assertEquals(Boolean.TRUE, merged.getFollowUps().getFirst().getIsCompleted());
+    }
+
+    /** UHIS-4031: completed follow-ups in the file are kept, since the delta only has those completed since. */
+    @Test
+    void keepsStoredCompletedFollowUpsThatAreNotInTheDelta() {
+        OfflineSyncResponseDTO base = new OfflineSyncResponseDTO();
+        base.setFollowUps(new ArrayList<>(List.of(followUp(1L, Boolean.TRUE), followUp(2L, Boolean.FALSE))));
+        OfflineSyncResponseDTO delta = new OfflineSyncResponseDTO();
+        delta.setFollowUps(List.of(followUp(2L, Boolean.FALSE), followUp(3L, Boolean.TRUE)));
+
+        OfflineSyncResponseDTO merged = merger.merge(base, delta);
+
+        assertEquals(List.of(1L, 2L, 3L), merged.getFollowUps().stream().map(FollowUpDTO::getId).toList());
+    }
+
+    /** The delta's copy wins when a completed follow-up is in both, e.g. a call was added since. */
+    @Test
+    void takesCompletedFollowUpFromTheDeltaWhenInBoth() {
+        FollowUpDTO stored = followUp(1L, Boolean.TRUE);
+        FollowUpDTO fresh = followUp(1L, Boolean.TRUE);
+        OfflineSyncResponseDTO base = new OfflineSyncResponseDTO();
+        base.setFollowUps(new ArrayList<>(List.of(stored)));
+        OfflineSyncResponseDTO delta = new OfflineSyncResponseDTO();
+        delta.setFollowUps(List.of(fresh));
+
+        OfflineSyncResponseDTO merged = merger.merge(base, delta);
+
+        assertEquals(1, merged.getFollowUps().size());
+        assertSame(fresh, merged.getFollowUps().getFirst());
+    }
+
+    /** Several nightly merges in a row keep the history and list each follow-up once. */
+    @Test
+    void keepsHistoryAcrossSeveralMerges() {
+        OfflineSyncResponseDTO file = new OfflineSyncResponseDTO();
+        file.setFollowUps(new ArrayList<>(List.of(followUp(1L, Boolean.TRUE), followUp(2L, Boolean.FALSE))));
+        OfflineSyncResponseDTO night1 = new OfflineSyncResponseDTO();
+        night1.setFollowUps(List.of(followUp(2L, Boolean.TRUE), followUp(3L, Boolean.FALSE)));
+        OfflineSyncResponseDTO night2 = new OfflineSyncResponseDTO();
+        night2.setFollowUps(List.of(followUp(3L, Boolean.FALSE)));
+
+        OfflineSyncResponseDTO merged = merger.merge(merger.merge(file, night1), night2);
+
+        assertEquals(List.of(1L, 2L, 3L), merged.getFollowUps().stream().map(FollowUpDTO::getId).toList());
+        assertEquals(List.of(Boolean.TRUE, Boolean.TRUE, Boolean.FALSE),
+                merged.getFollowUps().stream().map(FollowUpDTO::getIsCompleted).toList());
     }
 
     @Test
     void treatsEmptyFollowUpListAsNothingOpen() {
         OfflineSyncResponseDTO base = new OfflineSyncResponseDTO();
-        base.setFollowUps(new ArrayList<>(List.of(followUp(1L, Boolean.FALSE))));
+        base.setFollowUps(new ArrayList<>(List.of(followUp(1L, Boolean.FALSE), followUp(2L, Boolean.TRUE))));
         OfflineSyncResponseDTO delta = new OfflineSyncResponseDTO();
         delta.setFollowUps(Collections.emptyList());
 
         OfflineSyncResponseDTO merged = merger.merge(base, delta);
 
-        assertTrue(merged.getFollowUps().isEmpty());
+        assertEquals(List.of(2L), merged.getFollowUps().stream().map(FollowUpDTO::getId).toList());
     }
 
     @Test

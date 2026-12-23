@@ -5,13 +5,13 @@ import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.commonservice.common.TableConstants;
 import com.mdtlabs.coreplatform.commonservice.common.audit.RestrictAudit;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.BaseEntity;
-import com.vladmihalcea.hibernate.type.json.JsonBinaryType;
+import org.hibernate.annotations.JdbcTypeCode;
+import org.hibernate.type.SqlTypes;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
-import org.hibernate.annotations.Type;
 
 import java.util.Date;
 import java.util.Map;
@@ -29,7 +29,7 @@ public class OfflineSync extends BaseEntity {
     private String type;
 
     @Column(name = FieldConstants.REQUEST_DATA, columnDefinition = "jsonb")
-    @Type(value = JsonBinaryType.class)
+    @JdbcTypeCode(SqlTypes.JSON)
     private Map<String, Object> requestData;
 
     @Column(name = FieldConstants.REQUEST_ID)

@@ -1,12 +1,12 @@
 package com.mdtlabs.coreplatform.offlineservice.common;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
-import com.fasterxml.jackson.databind.SerializationFeature;
-import com.fasterxml.jackson.databind.util.StdDateFormat;
+import tools.jackson.databind.util.StdDateFormat;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
@@ -195,7 +195,7 @@ public class TestDataProvider {
      * @param data - Object data
      * @return String
      */
-    public static String serializeData(Object data) throws JsonProcessingException {
+    public static String serializeData(Object data) throws JacksonException {
         ObjectMapper objectMapper = new ObjectMapper();
         return objectMapper.writeValueAsString(data);
     }
@@ -207,9 +207,7 @@ public class TestDataProvider {
      * @return String
      */
     public static Map<String, Object> convertToHashMap(Object data) {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        objectMapper.setDateFormat(new StdDateFormat());
+        ObjectMapper objectMapper = JsonMapper.builder().defaultDateFormat(new StdDateFormat()).build();
         return objectMapper.convertValue(data, new TypeReference<>() {
         });
     }
@@ -221,11 +219,10 @@ public class TestDataProvider {
      * @return String
      */
     public static Map<String, Object> convertNonNullFieldsToHashMap(Object data) {
-        ObjectMapper objectMapper = new ObjectMapper();
-        objectMapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
-        objectMapper.setDefaultPropertyInclusion(JsonInclude.Value.construct(
-                JsonInclude.Include.NON_NULL, JsonInclude.Include.ALWAYS));
-        objectMapper.setDateFormat(new StdDateFormat());
+        ObjectMapper objectMapper = JsonMapper.builder()
+                .changeDefaultPropertyInclusion(v -> JsonInclude.Value.construct(
+                        JsonInclude.Include.NON_NULL, JsonInclude.Include.ALWAYS))
+                .defaultDateFormat(new StdDateFormat()).build();
         return objectMapper.convertValue(data, new TypeReference<>() {
         });
     }
@@ -608,7 +605,7 @@ public class TestDataProvider {
         try {
             return new ObjectMapper().readValue(getCreateOfflineSyncObject(),
                     new TypeReference<Map<String, Object>>() {});
-        } catch (JsonProcessingException _) {
+        } catch (JacksonException _) {
             return null;
         }
     }

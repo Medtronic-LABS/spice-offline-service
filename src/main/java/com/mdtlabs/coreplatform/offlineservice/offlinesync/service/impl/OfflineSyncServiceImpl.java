@@ -7,6 +7,7 @@ import java.net.ConnectException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -39,9 +40,9 @@ import java.util.function.UnaryOperator;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
@@ -691,7 +692,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private List<OfflineSync> ingestOnce(UnaryOperator<List<OfflineSync>> queuedPersister, List<OfflineSync> offlineSyncs,
                                          List<OfflineSync> txnLedgers, String requestId, String appVersion,
                                          String deviceId) {
-        List<OfflineSync> saved = ingestTransactions.execute(status -> {
+        return ingestTransactions.execute(status -> {
             // saveAllAndEnqueue joins this transaction, so its pending event fires after the ledgers commit too.
             // In direct mode the persister is a plain saveAll and the caller publishes after the commit.
             List<OfflineSync> queued = insertUnclaimedTxnIds(offlineSyncs, queuedPersister);
@@ -702,7 +703,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             offlineSyncRepository.flush();
             return queued;
         });
-        return Objects.isNull(saved) ? List.of() : saved;
     }
 
     /**
@@ -1368,7 +1368,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                         .copyHeaders(messageHeaders)
                         .build();
                 messageEntries.add(message);
-            } catch (JsonProcessingException e) {
+            } catch (JacksonException e) {
                 Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE, e);
                 throw new ServicesException(1004);
             }
@@ -1453,7 +1453,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             producerService.sendMessage(messageBody, Instant.now().toString(),
                     messageAttributes, requestQueueURL,
                     producerService.isMigrationDevice(offlineSync.getDeviceId()));
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             Logger.logError(ErrorConstants.INVALID_OFFLINE_SYNC_MESSAGE, e);
             throw new ServicesException(1004);
         }
@@ -1508,7 +1508,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
         try {
             return objectMapper.readValue(cached, JobUserAuthCacheDTO.class);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             Logger.logError("Failed to parse cached JOB_USER auth; treating as cache miss", e);
             return null;
         }
@@ -1553,8 +1553,8 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private void writeJobUserAuthCache(JobUserAuthCacheDTO cache, long ttl, TimeUnit unit) {
         try {
             redisTemplate.opsForValue().set(username, objectMapper.writeValueAsString(cache));
-            redisTemplate.expire(username, ttl, unit);
-        } catch (JsonProcessingException e) {
+            redisTemplate.expire(username, Duration.of(ttl, unit.toChronoUnit()));
+        } catch (JacksonException e) {
             Logger.logError("Failed to cache JOB_USER auth", e);
         }
     }
@@ -1893,7 +1893,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - Data for Household and for its members
      * @param offlineSync - Offline sync
      */
-    private void processRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processRequestData(String data, OfflineSync offlineSync) throws JacksonException {
         applyRequestData(data, offlineSync);
         offlineSyncRepository.save(offlineSync);
     }
@@ -1944,7 +1944,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         }
     }
 
-    private void applyRequestData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void applyRequestData(String data, OfflineSync offlineSync) throws JacksonException {
         switch (offlineSync.getType()) {
             case Constants.HOUSEHOLD:
                 processHouseholdData(data, offlineSync);
@@ -1985,7 +1985,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - household and household member data
      * @param offlineSync - offline sync
      */
-    private void processHouseholdData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processHouseholdData(String data, OfflineSync offlineSync) throws JacksonException {
         Logger.logDebug("Push household to fhir server");
         HouseholdDTO household = objectMapper.readValue(data, HouseholdDTO.class);
         // Captures/restores rather than unconditionally clearing, since this method calls back
@@ -2347,7 +2347,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - household member data
      * @param offlineSync - offline sync
      */
-    private void processHouseholdMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processHouseholdMemberData(String data, OfflineSync offlineSync) throws JacksonException {
         Logger.logDebug("Push household member to fhir server");
         HouseholdMemberMapDTO householdMemberMap = objectMapper.readValue(data, HouseholdMemberMapDTO.class);
         if (Objects.nonNull(householdMemberMap.getHouseholdMembers()) && !householdMemberMap.getHouseholdMembers().isEmpty()) {
@@ -2367,7 +2367,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - household member data
      * @param offlineSync - offline sync
      */
-    private void processMemberAssessmentFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processMemberAssessmentFollowUpData(String data, OfflineSync offlineSync) throws JacksonException {
         Logger.logDebug("Push member assessment followup to fhir server");
         MemberAssessmentFollowupMapDTO memberAssessmentFollowup = objectMapper.readValue(data, MemberAssessmentFollowupMapDTO.class);
         if (Objects.nonNull(memberAssessmentFollowup.getFollowUps()) && !memberAssessmentFollowup.getFollowUps().isEmpty()) {
@@ -2458,7 +2458,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             processMemberAssessmentFollowup(objectMapper.writeValueAsString(offlineSync.getRequestData()), type,
                     offlineSync);
             offlineSyncRepository.save(offlineSync);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             Logger.logError(errorMessage, e);
         } finally {
             endNestedRowClaim(offlineSync);
@@ -2648,7 +2648,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - household member data
      * @param offlineSync - offline sync
      */
-    private String processMemberData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private String processMemberData(String data, OfflineSync offlineSync) throws JacksonException {
         Logger.logDebug(StringUtil.concatString("Processing Member - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         HouseholdMemberDTO householdMember = objectMapper.readValue(data, HouseholdMemberDTO.class);
@@ -2703,7 +2703,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - assessment data
      * @param offlineSync - offline sync
      */
-    private void processAssessmentData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processAssessmentData(String data, OfflineSync offlineSync) throws JacksonException {
         Logger.logDebug(StringUtil.concatString("Processing Assessment - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         AssessmentDTO assessment = objectMapper.readValue(data, AssessmentDTO.class);
@@ -2757,7 +2757,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
      * @param data        - followup data
      * @param offlineSync - offline sync
      */
-    private void processFollowUpData(String data, OfflineSync offlineSync) throws JsonProcessingException {
+    private void processFollowUpData(String data, OfflineSync offlineSync) throws JacksonException {
         Logger.logDebug(StringUtil.concatString("Processing followup - ", String.valueOf(offlineSync.getId()),
                 " (", String.valueOf(offlineSync.getRetryAttempts()), ")"));
         FollowUpDTO followUp = objectMapper.readValue(data, FollowUpDTO.class);
@@ -2809,7 +2809,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
             // Response envelope, not sync work: always the field lane (UHIS-3069).
             producerService.sendMessage(messageBody, Instant.now().toString(),
                     messageAttributes, responseQueueURL, false);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             Logger.logError("Failed to push message to response queue", e);
             throw new ServicesException(1004);
         }

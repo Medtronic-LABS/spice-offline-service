@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TimeZone;
 
@@ -101,7 +102,8 @@ public class JdbcArchiveStore implements ArchiveStore {
                 return statement.executeUpdate();
             }
         });
-        return moved == null ? 0 : moved;
+        // A transaction that gives back no result counts as nothing moved.
+        return Objects.requireNonNullElse(moved, 0);
     }
 
     @Override

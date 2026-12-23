@@ -14,7 +14,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
@@ -263,7 +262,7 @@ public class StuckOfflineSyncSweeper {
                         " type=", String.valueOf(row.getType()),
                         Constants.LOG_TXN_ID, String.valueOf(row.getTxnId())));
             }
-        } catch (JsonProcessingException | RuntimeException ex) {
+        } catch (RuntimeException ex) {
             metrics.sweeperFailure(lane);
             Logger.logWarn(StringUtil.concatString(Constants.LOG_SWEEPER_PREFIX,
                     "recovery failed lane=", lane, Constants.LOG_OFFLINE_SYNC_ID, String.valueOf(row.getId()),

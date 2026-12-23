@@ -15,7 +15,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
@@ -127,7 +127,7 @@ public class OfflineSyncOutboxPublisher {
             }
             try {
                 inFlight.add(new InFlight(row, producerService.dispatchConfirmed(messageFor(row))));
-            } catch (RuntimeException | JsonProcessingException ex) {
+            } catch (RuntimeException ex) {
                 PublishFailureClassifier.Kind kind = classifier.classify(ex);
                 recordFailure(row, ex.getMessage(), kind);
                 if (classifier.abortsBatch(kind)) {
@@ -158,7 +158,7 @@ public class OfflineSyncOutboxPublisher {
         return !stop;
     }
 
-    private ConfirmedMessage messageFor(OfflineSyncOutbox row) throws JsonProcessingException {
+    private ConfirmedMessage messageFor(OfflineSyncOutbox row) throws JacksonException {
         Map<String, Object> headers = messageFactory.headersOf(row.getMessageBody());
         Object groupId = headers.get(Constants.FIELD_MESSAGE_GROUP_ID);
         String messageGroupId = groupId == null ? Instant.now().toString() : String.valueOf(groupId);

@@ -7,9 +7,9 @@ import java.util.Map;
 
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.ConsumerData;
@@ -32,7 +32,7 @@ public class OfflineSyncQueueMessageFactory {
         this.objectMapper = objectMapper;
     }
 
-    public String toMessageBody(OfflineSync offlineSync, String groupId) throws JsonProcessingException {
+    public String toMessageBody(OfflineSync offlineSync, String groupId) throws JacksonException {
         ConsumerData consumerData = new ConsumerData();
         consumerData.setPayload(objectMapper.writeValueAsString(offlineSync.getRequestData()));
         consumerData.setHeaders(headersFor(offlineSync, groupId));
@@ -52,7 +52,7 @@ public class OfflineSyncQueueMessageFactory {
         return headers;
     }
 
-    public Map<String, Object> headersOf(String messageBody) throws JsonProcessingException {
+    public Map<String, Object> headersOf(String messageBody) throws JacksonException {
         List<ConsumerData> messages = objectMapper.readValue(messageBody, CONSUMER_LIST);
         if (messages == null || messages.isEmpty() || messages.get(0).getHeaders() == null) {
             throw new IllegalArgumentException(Constants.MALFORMED_OFFLINE_SYNC_MESSAGE);

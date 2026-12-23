@@ -23,8 +23,8 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
@@ -501,7 +501,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      * txnId-less members until that is confirmed.
      * </p>
      */
-    private ConsumerData buildMessage(OfflineSync row) throws JsonProcessingException {
+    private ConsumerData buildMessage(OfflineSync row) throws JacksonException {
         String parentType = PARENT_TYPES.get(row.getType());
         if (Objects.isNull(parentType)) {
             return consumerData(objectMapper.writeValueAsString(row.getRequestData()), row.getId(), false);
@@ -514,7 +514,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
                 ? memberMessage(row, parentId) : assessmentMessage(row, parentId);
     }
 
-    private ConsumerData assessmentMessage(OfflineSync row, Long parentId) throws JsonProcessingException {
+    private ConsumerData assessmentMessage(OfflineSync row, Long parentId) throws JacksonException {
         Map<String, Object> envelope = new LinkedHashMap<>();
         envelope.put(Constants.HOUSEHOLD_MEMBER_ID, memberIdOf(row.getRequestData()));
         envelope.put(Constants.FOLLOW_UPS, null);
@@ -536,7 +536,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      * @param parentId its parent HouseholdMemberMap row
      * @return the message, or null when the parent row has gone
      */
-    private ConsumerData memberMessage(OfflineSync row, Long parentId) throws JsonProcessingException {
+    private ConsumerData memberMessage(OfflineSync row, Long parentId) throws JacksonException {
         OfflineSync parent = offlineSyncRepository.findByIdAndIsDeletedFalse(parentId);
         if (Objects.isNull(parent)) {
             return null;
@@ -561,7 +561,7 @@ public class FailedSyncServiceImpl implements FailedSyncService {
      * @param id  its id
      * @return the message carrying the new txnId, or null when the row could not be updated
      */
-    private ConsumerData withAssignedTxnId(OfflineSync row, Long id) throws JsonProcessingException {
+    private ConsumerData withAssignedTxnId(OfflineSync row, Long id) throws JacksonException {
         String txnId = UUID.randomUUID().toString();
         if (offlineSyncRepository.assignTxnId(id, txnId, Constants.IN_PROGRESS) == 0) {
             return null;

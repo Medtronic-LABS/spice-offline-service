@@ -1,8 +1,8 @@
 package com.mdtlabs.coreplatform.offlineservice.offlinesync.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.core.JacksonException;
+import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.ObjectMapper;
 import com.mdtlabs.coreplatform.commonservice.apiinterface.AuthServiceApiInterface;
 import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.InternalAssertionContextHolder;
@@ -93,8 +93,8 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 import org.springframework.util.LinkedMultiValueMap;
-import org.springframework.util.MultiValueMap;
 
+import java.time.Duration;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -325,7 +325,7 @@ class OfflineSyncServiceImplTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void createOfflineSyncSkipsDuplicateTxnIdButInsertsSiblings() throws JsonProcessingException {
+    void createOfflineSyncSkipsDuplicateTxnIdButInsertsSiblings() throws JacksonException {
         // Resend same txnId under a different requestId → that item skipped; siblings still insert.
         stubCreateOfflineSyncDedup();
         String duplicateTxnId = "txn-already-ingested";
@@ -359,7 +359,7 @@ class OfflineSyncServiceImplTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void createOfflineSyncLegacyWithoutTxnIdSucceeds() throws JsonProcessingException {
+    void createOfflineSyncLegacyWithoutTxnIdSucceeds() throws JacksonException {
         // Payload with no txnId (old app version) → unaffected; rows insert with null txnId.
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -386,7 +386,7 @@ class OfflineSyncServiceImplTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void createOfflineSyncSameReferenceIdDifferentTxnIdsBothProcessed() throws JsonProcessingException {
+    void createOfflineSyncSameReferenceIdDifferentTxnIdsBothProcessed() throws JacksonException {
         // Same referenceId but different txnId (real edit) → both processed.
         stubCreateOfflineSyncDedup();
         String sharedReferenceId = "ref-shared";
@@ -422,7 +422,7 @@ class OfflineSyncServiceImplTest {
      * carries one deviceId, so the whole batch goes to one lane.
      */
     @Test
-    void createOfflineSyncPublishesAMigrationDeviceOnTheMigrationLane() throws JsonProcessingException {
+    void createOfflineSyncPublishesAMigrationDeviceOnTheMigrationLane() throws JacksonException {
         String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
         when(producerService.isMigrationDevice(migrationDevice)).thenReturn(true);
 
@@ -431,7 +431,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncPublishesAFieldDeviceOnTheFieldLane() throws JsonProcessingException {
+    void createOfflineSyncPublishesAFieldDeviceOnTheFieldLane() throws JacksonException {
         String fieldDevice = "9f31c4aa-1111-4d2b-9c77-0bb4f2d2a501";
         when(producerService.isMigrationDevice(fieldDevice)).thenReturn(false);
 
@@ -439,7 +439,7 @@ class OfflineSyncServiceImplTest {
     }
 
     /** Runs createOfflineSync for one household sent from {@code deviceId}; returns the lane used. */
-    private boolean createAndCaptureLane(String deviceId) throws JsonProcessingException {
+    private boolean createAndCaptureLane(String deviceId) throws JacksonException {
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
         request.put(Constants.REQUEST_ID, TestConstants.REQUEST_ID);
@@ -483,7 +483,7 @@ class OfflineSyncServiceImplTest {
         return householdObj;
     }
 
-    private OfflineSyncLog stubCreateOfflineSyncLogAndQueue() throws JsonProcessingException {
+    private OfflineSyncLog stubCreateOfflineSyncLogAndQueue() throws JacksonException {
         OfflineSyncLog mockOfflineSyncLog = new OfflineSyncLog();
         mockOfflineSyncLog.setStatus(Constants.IN_PROGRESS);
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(mockOfflineSyncLog);
@@ -507,7 +507,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncDuplicateTxnIdWithinRequestFailsSecondHousehold() throws JsonProcessingException {
+    void createOfflineSyncDuplicateTxnIdWithinRequestFailsSecondHousehold() throws JacksonException {
         // UHIS-2697: ghost-tap duplicate — two households sharing one txnId under different referenceIds.
         // The first is ingested; the second and its member become FAILED rows with a duplicate message,
         // are never queued, and nothing collides on the unique txnId index.
@@ -546,7 +546,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncSameHouseholdRepeatedWithinRequestIngestedOnce() throws JsonProcessingException {
+    void createOfflineSyncSameHouseholdRepeatedWithinRequestIngestedOnce() throws JacksonException {
         // Same txnId + same referenceId twice in one request → same record sent twice: ingested once, and
         // the repeat (with its nested member) is dropped without a FAILED row.
         stubCreateOfflineSyncDedup();
@@ -570,7 +570,7 @@ class OfflineSyncServiceImplTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void createOfflineSyncDuplicateNestedMemberTxnIdFailsSecondMember() throws JsonProcessingException {
+    void createOfflineSyncDuplicateNestedMemberTxnIdFailsSecondMember() throws JacksonException {
         // Two different nested members sharing a txnId → the household keeps only the first; the second
         // becomes a FAILED member row.
         stubCreateOfflineSyncDedup();
@@ -603,7 +603,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncTopLevelMemberReusingHouseholdTxnIdFails() throws JsonProcessingException {
+    void createOfflineSyncTopLevelMemberReusingHouseholdTxnIdFails() throws JacksonException {
         // txnIds are unique across types: a top-level member reusing a household's txnId (even with the same
         // referenceId string) is a different record and must fail, not be dropped as "the same record".
         stubCreateOfflineSyncDedup();
@@ -627,7 +627,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncDuplicateFollowUpTxnIdFailsSecondFollowUp() throws JsonProcessingException {
+    void createOfflineSyncDuplicateFollowUpTxnIdFailsSecondFollowUp() throws JacksonException {
         // Follow-ups share the same in-request dedup: the second follow-up reusing a txnId becomes a FAILED
         // FollowUp row and is left out of the queued map row.
         stubCreateOfflineSyncDedup();
@@ -657,7 +657,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncSkippedHouseholdLeavesNoOrphanLedgerAndRetriesWithFreshIds() throws JsonProcessingException {
+    void createOfflineSyncSkippedHouseholdLeavesNoOrphanLedgerAndRetriesWithFreshIds() throws JacksonException {
         // UHIS-2697: batch insert collides (e.g. a concurrent request claimed the txnId) → per-row fallback.
         // Rows must be retried with the rolled-back ids cleared, and the skipped household's member must
         // not get a ledger row (it would stay InProgress forever).
@@ -701,7 +701,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithHouseholdData() throws JsonProcessingException {
+    void createOfflineSyncWithHouseholdData() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -733,7 +733,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithFollowUpData() throws JsonProcessingException {
+    void createOfflineSyncWithFollowUpData() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -770,7 +770,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithHouseholdDataOnly() throws JsonProcessingException {
+    void createOfflineSyncWithHouseholdDataOnly() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -798,7 +798,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithAppTypeNonCommunity() throws JsonProcessingException {
+    void createOfflineSyncWithAppTypeNonCommunity() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = TestDataProvider.getOfflineSyncObject();
@@ -827,7 +827,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void processBatchRequest() throws JsonProcessingException {
+    void processBatchRequest() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -875,7 +875,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void processBatchRequest_logsTraceWhenMqTraceEnabled() throws JsonProcessingException {
+    void processBatchRequest_logsTraceWhenMqTraceEnabled() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         ReflectionTestUtils.setField(offlineSyncService, "mqTraceEnabled", true);
@@ -926,7 +926,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithMemberOnly() throws JsonProcessingException {
+    void createOfflineSyncWithMemberOnly() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -961,7 +961,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithAssessmentData() throws JsonProcessingException {
+    void createOfflineSyncWithAssessmentData() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -998,7 +998,7 @@ class OfflineSyncServiceImplTest {
     }
 
     @Test
-    void createOfflineSyncWithMultipleHouseholdData() throws JsonProcessingException {
+    void createOfflineSyncWithMultipleHouseholdData() throws JacksonException {
         //given
         stubCreateOfflineSyncDedup();
         Map<String, Object> request = new HashMap<>();
@@ -1051,7 +1051,7 @@ class OfflineSyncServiceImplTest {
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
-        MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
+        HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
         ResponseEntity<String> response = new ResponseEntity<>(TestConstants.HASH_STRING, responseHeaders, HttpStatus.OK);
 
@@ -1089,7 +1089,7 @@ class OfflineSyncServiceImplTest {
      * round trip to auth-service.
      */
     @Test
-    void getAccessToken_freshJsonCacheEntry_reusesTokenAndAssertionWithoutCallingAuthService() throws JsonProcessingException {
+    void getAccessToken_freshJsonCacheEntry_reusesTokenAndAssertionWithoutCallingAuthService() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String cachedJson = "{\"bearerToken\":\"" + TestConstants.ACCESS_TOKEN + "\"}";
@@ -1115,7 +1115,7 @@ class OfflineSyncServiceImplTest {
      * whatever TTL the Redis entry already had left rather than resetting it.
      */
     @Test
-    void getAccessToken_staleAssertionInJsonCache_refreshesAssertionOnlyPreservingTtl() throws JsonProcessingException {
+    void getAccessToken_staleAssertionInJsonCache_refreshesAssertionOnlyPreservingTtl() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         long staleMintedAt = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(2);
@@ -1134,7 +1134,7 @@ class OfflineSyncServiceImplTest {
         assertEquals(TestConstants.INTERNAL_ASSERTION, InternalAssertionContextHolder.get());
         verify(authServiceApiInterface, never()).login(any(), anyString());
         verify(authServiceApiInterface).validateToken(TestConstants.ACCESS_TOKEN, Constants.CLIENT, null);
-        verify(redisTemplate).expire(TestConstants.USERNAME, 3600L, TimeUnit.SECONDS);
+        verify(redisTemplate).expire(TestConstants.USERNAME, Duration.ofSeconds(3600L));
     }
 
     /**
@@ -1143,7 +1143,7 @@ class OfflineSyncServiceImplTest {
      * a full login would use rather than caching the pair with no expiry at all.
      */
     @Test
-    void getAccessToken_staleAssertionInJsonCache_fallsBackToDefaultTtlWhenExpireUnknown() throws JsonProcessingException {
+    void getAccessToken_staleAssertionInJsonCache_fallsBackToDefaultTtlWhenExpireUnknown() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         long staleMintedAt = System.currentTimeMillis() - TimeUnit.MINUTES.toMillis(2);
@@ -1159,9 +1159,8 @@ class OfflineSyncServiceImplTest {
         //then
         String bearerTokenResponse = offlineSyncService.getAccessToken();
         assertEquals(TestConstants.ACCESS_TOKEN, bearerTokenResponse);
-        verify(redisTemplate).expire(TestConstants.USERNAME,
-                com.mdtlabs.coreplatform.commonservice.common.Constants.AUTH_TOKEN_EXPIRY_MINUTES - Constants.TEN,
-                TimeUnit.MINUTES);
+        verify(redisTemplate).expire(TestConstants.USERNAME, Duration.ofMinutes(
+                com.mdtlabs.coreplatform.commonservice.common.Constants.AUTH_TOKEN_EXPIRY_MINUTES - Constants.TEN));
     }
 
     /**
@@ -1169,7 +1168,7 @@ class OfflineSyncServiceImplTest {
      * not propagated as an exception out of {@code getAccessToken()}.
      */
     @Test
-    void getAccessToken_corruptJsonCacheEntry_treatedAsMissAndReMinted() throws JsonProcessingException {
+    void getAccessToken_corruptJsonCacheEntry_treatedAsMissAndReMinted() throws JacksonException {
         //given
         String accessToken = TestConstants.ACCESS_TOKEN;
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.ENCRYPTED_PASSWORD_KEY, TestConstants.ENCRYPTED_PASSWORD);
@@ -1177,7 +1176,7 @@ class OfflineSyncServiceImplTest {
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
-        MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
+        HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
         ResponseEntity<String> response = new ResponseEntity<>(TestConstants.HASH_STRING, responseHeaders, HttpStatus.OK);
         String corruptJson = "{\"bearerToken\":";
@@ -1185,7 +1184,7 @@ class OfflineSyncServiceImplTest {
         //when
         when(redisTemplate.opsForValue()).thenReturn(valueOperations);
         when(valueOperations.get(TestConstants.USERNAME)).thenReturn(corruptJson);
-        when(objectMapper.readValue(corruptJson, JobUserAuthCacheDTO.class)).thenThrow(mock(JsonProcessingException.class));
+        when(objectMapper.readValue(corruptJson, JobUserAuthCacheDTO.class)).thenThrow(mock(JacksonException.class));
         when(authServiceApiInterface.login(requestData, Constants.CLIENT)).thenReturn(response);
 
         //then
@@ -1203,7 +1202,7 @@ class OfflineSyncServiceImplTest {
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
-        MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
+        HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
         responseHeaders.add(com.mdtlabs.coreplatform.commonservice.common.Constants.HEADER_INTERNAL_ASSERTION,
                 TestConstants.INTERNAL_ASSERTION);
@@ -1256,7 +1255,7 @@ class OfflineSyncServiceImplTest {
         LinkedMultiValueMap<String, String> requestData = new LinkedMultiValueMap<>();
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.USERNAME, TestConstants.USERNAME);
         requestData.add(com.mdtlabs.coreplatform.commonservice.common.Constants.PASSWORD, TestConstants.ENCRYPTED_PASSWORD);
-        MultiValueMap<String, String> responseHeaders = new LinkedMultiValueMap<>();
+        HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.add(HttpHeaders.AUTHORIZATION, accessToken);
         ResponseEntity<String> response = new ResponseEntity<>(TestConstants.HASH_STRING, responseHeaders, HttpStatus.OK);
 
@@ -1299,7 +1298,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 }
 
     @Test
-    void processDataWithNoMatchingInput() throws JsonProcessingException {
+    void processDataWithNoMatchingInput() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Map<String, Object> obj = TestDataProvider.convertToHashMap(new HashMap<>());
@@ -1315,7 +1314,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_logsTraceOnCompletionWhenMqTraceEnabled() throws JsonProcessingException {
+    void processRequestQueue_logsTraceOnCompletionWhenMqTraceEnabled() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, "mqTraceEnabled", true);
         ReflectionTestUtils.setField(offlineSyncService, "instanceId", TestConstants.CLIENT);
@@ -1333,7 +1332,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_logsOneInfoOutcomeLinePerMessage() throws JsonProcessingException {
+    void processRequestQueue_logsOneInfoOutcomeLinePerMessage() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         Map<String, Object> obj = TestDataProvider.convertToHashMap(new HashMap<>());
@@ -1372,7 +1371,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdCreateData() throws JsonProcessingException {
+    void processHouseholdCreateData() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1418,7 +1417,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * the whole point of keeping the count separate from retryAttempts.
      */
     @Test
-    void manualRetryCountSurvivesToSuccess() throws JsonProcessingException {
+    void manualRetryCountSurvivesToSuccess() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1457,7 +1456,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdCreateDataWithFirstRetry() throws JsonProcessingException {
+    void processHouseholdCreateDataWithFirstRetry() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1491,7 +1490,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * skipped.
      */
     @Test
-    void processHouseholdCreateDataWithMissingMemberDateOfBirthFailsWithoutRetry() throws JsonProcessingException {
+    void processHouseholdCreateDataWithMissingMemberDateOfBirthFailsWithoutRetry() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         HouseholdMemberDTO member = householdDTO.getHouseholdMembers().get(Constants.ZERO);
@@ -1534,7 +1533,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_feignClientException_emptyBody_errorMessageHasStatusAndUrl() throws JsonProcessingException {
+    void processRequestQueue_feignClientException_emptyBody_errorMessageHasStatusAndUrl() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1561,7 +1560,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_feignClientException_withBody_errorMessageIsRawBody() throws JsonProcessingException {
+    void processRequestQueue_feignClientException_withBody_errorMessageIsRawBody() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1593,7 +1592,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * {@code FeignException.errorStatus} itself dispatches 500 to a {@code FeignServerException}.
      */
     @Test
-    void processRequestQueue_feignServerException_emptyBody_errorMessageHasStatusAndUrl() throws JsonProcessingException {
+    void processRequestQueue_feignServerException_emptyBody_errorMessageHasStatusAndUrl() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1625,7 +1624,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * behind the same {@code [status] during [method] to [url]:} prefix Feign's own message uses.
      */
     @Test
-    void processRequestQueue_feignServerException_withBody_errorMessageIsPrefixedBody() throws JsonProcessingException {
+    void processRequestQueue_feignServerException_withBody_errorMessageIsPrefixedBody() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1658,7 +1657,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * instead of a cut-off preview.
      */
     @Test
-    void processRequestQueue_feignServerException_bodyLongerThan400Bytes_errorMessageIsNotTruncated() throws JsonProcessingException {
+    void processRequestQueue_feignServerException_bodyLongerThan400Bytes_errorMessageIsNotTruncated() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1690,7 +1689,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * JSON message - this must be capped rather than stored/returned/logged in full.
      */
     @Test
-    void processRequestQueue_feignServerException_bodyOverCap_errorMessageIsTruncatedWithMarker() throws JsonProcessingException {
+    void processRequestQueue_feignServerException_bodyOverCap_errorMessageIsTruncatedWithMarker() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1729,7 +1728,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * {@code [50[234]] during} prefix that {@link FailedSyncClassifier#classify} matches on.
      */
     @Test
-    void processRequestQueue_feignServerException_503WithBody_stillClassifiesAsTransient() throws JsonProcessingException {
+    void processRequestQueue_feignServerException_503WithBody_stillClassifiesAsTransient() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1756,7 +1755,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_nonFeignException_nullMessage_errorMessageFallsBackToToString() throws JsonProcessingException {
+    void processRequestQueue_nonFeignException_nullMessage_errorMessageFallsBackToToString() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1782,7 +1781,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_feignClientException_logsThrowableForApm() throws JsonProcessingException {
+    void processRequestQueue_feignClientException_logsThrowableForApm() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
@@ -1810,7 +1809,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError() throws JsonProcessingException {
+    void processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError() throws JacksonException {
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
@@ -1838,7 +1837,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * Feign exception subtype the circuit breaker wrapped.
      */
     @Test
-    void processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheServerError() throws JsonProcessingException {
+    void processRequestQueue_storesSpiceBodyWhenTheCircuitBreakerWrapsTheServerError() throws JacksonException {
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         String serializedHouseholdData = TestDataProvider.serializeData(householdDTO);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
@@ -1862,7 +1861,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdCreateWithAssessmentData() throws JsonProcessingException {
+    void processHouseholdCreateWithAssessmentData() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         AssessmentDTO assessmentDTO = TestDataProvider.getAssessmentData();
@@ -1906,7 +1905,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdUpdateData() throws JsonProcessingException {
+    void processHouseholdUpdateData() throws JacksonException {
         //given
         HouseholdDTO householdDTO = TestDataProvider.getHouseholdData();
         householdDTO.setHouseholdMembers(null);
@@ -1933,7 +1932,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdMemberCreateData() throws JsonProcessingException {
+    void processHouseholdMemberCreateData() throws JacksonException {
         //given
         HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
         String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMemberDTO);
@@ -1967,7 +1966,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdMemberUpdateData() throws JsonProcessingException {
+    void processHouseholdMemberUpdateData() throws JacksonException {
         //given
         HouseholdMemberDTO householdMemberDTO = TestDataProvider.getHouseHoldMember();
         householdMemberDTO.setId(TestConstants.FHIR_ID);
@@ -1992,7 +1991,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processAssessmentData() throws JsonProcessingException {
+    void processAssessmentData() throws JacksonException {
         //given
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         Date startTime = new Date();
@@ -2025,7 +2024,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processAssessmentDataUsesEndTimeWhenStartTimeIsNull() throws JsonProcessingException {
+    void processAssessmentDataUsesEndTimeWhenStartTimeIsNull() throws JacksonException {
         //given
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         Date endTime = new Date();
@@ -2058,7 +2057,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processHouseholdMemberData() throws JsonProcessingException {
+    void processHouseholdMemberData() throws JacksonException {
         //given
         String data = TestDataProvider.serializeData(TestDataProvider.getHouseholdMemberMapDTO());
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, null, null, Constants.HOUSEHOLD_MEMBER_MAP, Constants.IN_PROGRESS);
@@ -2078,7 +2077,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processMultipleFollowUps() throws JsonProcessingException {
+    void processMultipleFollowUps() throws JacksonException {
         //given
         String data = TestDataProvider.serializeData(TestDataProvider.getHouseholdMemberMapDTO());
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, null, null, Constants.HOUSEHOLD_MEMBER_MAP, Constants.IN_PROGRESS);
@@ -2123,7 +2122,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processMemberAssessmentFollowUpData() throws JsonProcessingException {
+    void processMemberAssessmentFollowUpData() throws JacksonException {
         //given
         String data = TestDataProvider.serializeData(TestDataProvider.getMemberAssessmentFollowUpData());
         AssessmentDTO assessmentDTO = TestDataProvider.getAssessmentData();
@@ -2177,7 +2176,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
 
     @Test
-    void processRequestDataWhenIdIsNull() throws JsonProcessingException {
+    void processRequestDataWhenIdIsNull() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
@@ -2209,7 +2208,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
 
     @Test
-    void processFollowUpData() throws JsonProcessingException {
+    void processFollowUpData() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
@@ -2240,7 +2239,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processFollowUpDataWithFirstRetry() throws JsonProcessingException {
+    void processFollowUpDataWithFirstRetry() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
@@ -2269,7 +2268,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processFollowUpData_withCallRegisterDetails_syncsCallRegisterDetails() throws JsonProcessingException {
+    void processFollowUpData_withCallRegisterDetails_syncsCallRegisterDetails() throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUp();
         followUpDTO.setId(38L);
@@ -2297,7 +2296,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processFollowUpData_withoutCallRegisterDetails_createsFollowUpWhenIdIsNull() throws JsonProcessingException {
+    void processFollowUpData_withoutCallRegisterDetails_createsFollowUpWhenIdIsNull() throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUpDTO();
         followUpDTO.setFollowUpDetails(null);
@@ -2325,7 +2324,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processFollowUpData_withoutCallRegisterDetails_updatesFollowUpWhenIdPresent() throws JsonProcessingException {
+    void processFollowUpData_withoutCallRegisterDetails_updatesFollowUpWhenIdPresent() throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         FollowUpDTO followUpDTO = TestDataProvider.getFollowUpDTO();
         followUpDTO.setFollowUpDetails(Collections.emptyList());
@@ -2371,7 +2370,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processAssessmentDataWithFirstRetry() throws JsonProcessingException {
+    void processAssessmentDataWithFirstRetry() throws JacksonException {
         //given
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
@@ -2397,7 +2396,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processAssessmentDataWithRetryAttemptExceeded() throws JsonProcessingException {
+    void processAssessmentDataWithRetryAttemptExceeded() throws JacksonException {
         //given
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
@@ -2438,7 +2437,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * attempt, skipping the {@code Thread.sleep}/recursive-retry path for a fast, deterministic test.
      */
     @Test
-    void processMemberAssessmentFollowup_assessmentType_feignClientExceptionEmptyBody_errorMessageHasStatusAndUrl() throws JsonProcessingException {
+    void processMemberAssessmentFollowup_assessmentType_feignClientExceptionEmptyBody_errorMessageHasStatusAndUrl() throws JacksonException {
         //given
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
@@ -2467,7 +2466,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processAssessment_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError() throws JsonProcessingException {
+    void processAssessment_storesSpiceBodyWhenTheCircuitBreakerWrapsTheClientError() throws JacksonException {
         AssessmentDTO assessment = TestDataProvider.getAssessmentData();
         String serializedAssessmentData = TestDataProvider.serializeData(assessment);
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID,
@@ -2498,7 +2497,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      * invalid payload up to 3 times like a transient Feign error would.
      */
     @Test
-    void processMemberAssessmentFollowup_householdMemberType_missingDateOfBirthFailsWithoutRetry() throws JsonProcessingException {
+    void processMemberAssessmentFollowup_householdMemberType_missingDateOfBirthFailsWithoutRetry() throws JacksonException {
         HouseholdMemberDTO householdMember = TestDataProvider.getHouseHoldMember();
         householdMember.setDateOfBirth(null);
         String serializedHouseholdMemberData = TestDataProvider.serializeData(householdMember);
@@ -2545,7 +2544,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void generateResponse() throws JsonProcessingException {
+    void generateResponse() throws JacksonException {
         //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
@@ -2567,7 +2566,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void generateResponseParseError() throws JsonProcessingException {
+    void generateResponseParseError() throws JacksonException {
         //given
         RequestDTO request = new RequestDTO();
         request.setRequestId(TestConstants.REQUEST_ID);
@@ -2578,14 +2577,14 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         //when
         when(objectMapper.convertValue(any(RequestDTO.class), any(TypeReference.class))).thenReturn(requestObj);
         when(offlineSyncRepository.save(offlineSync)).thenReturn(offlineSync);
-        when(objectMapper.writeValueAsString(request)).thenThrow(JsonProcessingException.class);
+        when(objectMapper.writeValueAsString(request)).thenThrow(JacksonException.class);
 
         //then
         assertThrows(ServicesException.class, () -> offlineSyncService.generateResponse(request));
     }
 
     @Test
-    void processResponseQueue() throws JsonProcessingException {
+    void processResponseQueue() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null, Constants.TYPE, Constants.IN_PROGRESS);
@@ -2606,7 +2605,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void processResponseQueueWithParseError() throws JsonProcessingException {
+    void processResponseQueueWithParseError() throws JacksonException {
         //given
         String serializedData = TestDataProvider.serializeData(new HashMap<>());
         OfflineSync offlineSync = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null, Constants.TYPE, Constants.IN_PROGRESS);
@@ -2614,7 +2613,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
         //when
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(offlineSync.getId())).thenReturn(offlineSync);
-        when(objectMapper.writeValueAsString(new SqsResponseDTO())).thenThrow(JsonProcessingException.class);
+        when(objectMapper.writeValueAsString(new SqsResponseDTO())).thenThrow(JacksonException.class);
 
         //then
         offlineSyncService.processResponseQueue(serializedData, messageHeaders);
@@ -4081,7 +4080,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     @SuppressWarnings("unchecked")
-    void createOfflineSyncEnrichesAssessmentReferredSiteIdFromOrganizationId() throws JsonProcessingException {
+    void createOfflineSyncEnrichesAssessmentReferredSiteIdFromOrganizationId() throws JacksonException {
         stubCreateOfflineSyncDedup();
         Map<String, Object> provenance = new HashMap<>();
         provenance.put(Constants.ORGANIZATION_ID, TestConstants.ONE);
@@ -4362,7 +4361,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     void consumerRetryOfAMigrationRowIsEnqueuedWithItsDeviceIdAndNotPublishedDirectly()
-            throws JsonProcessingException {
+            throws JacksonException {
         String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
@@ -4408,7 +4407,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     /** The direct-publish feature changes only the ingest path: a consumer retry still needs the outbox's backoff. */
     @Test
-    void consumerRetryStaysOnTheOutboxWithTheDirectPublishFeatureOn() throws JsonProcessingException {
+    void consumerRetryStaysOnTheOutboxWithTheDirectPublishFeatureOn() throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, "directPublishEnabled", true);
         OfflineSyncDirectPublisher publisher = mock(OfflineSyncDirectPublisher.class);
         offlineSyncService.setOfflineSyncDirectPublisher(publisher);
@@ -4443,7 +4442,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     /** Everything stubClaimedHousehold stubs except the processing claim, which must stay untouched when off. */
     private void stubHouseholdProcessingWithoutClaim(OfflineSync row, HouseholdDTO request, HouseholdDTO response)
-            throws JsonProcessingException {
+            throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String payload = TestDataProvider.serializeData(request);
         String bearerToken = StringUtil.concatString(TestConstants.ACCESS_TOKEN);
@@ -4459,7 +4458,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     /** UHIS-3190 off: a request is saved and published exactly as before the ticket, with no outbox row. */
     @Test
     void featureOffCreateOfflineSyncPublishesDirectlyOnTheRowsLaneAndWritesNoOutboxRow()
-            throws JsonProcessingException {
+            throws JacksonException {
         String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
         offlineSyncService.setReliability(reliability(false));
         stubCreateOfflineSyncDedup();
@@ -4481,7 +4480,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void featureOffFieldRequestPublishesDirectlyOnTheFieldLane() throws JsonProcessingException {
+    void featureOffFieldRequestPublishesDirectlyOnTheFieldLane() throws JacksonException {
         offlineSyncService.setReliability(reliability(false));
         stubCreateOfflineSyncDedup();
         when(offlineSyncLogRepository.save(any(OfflineSyncLog.class))).thenReturn(new OfflineSyncLog());
@@ -4505,7 +4504,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
      */
     @Test
     void featureOffConsumerFailureRequeuesDirectlyOnTheRowsLaneAndIgnoresTheClaimAndTheConfiguredLimit()
-            throws JsonProcessingException {
+            throws JacksonException {
         String migrationDevice = "b1e0c790-b228-4b38-b2ea-7316f69d11c3";
         offlineSyncService.setReliability(reliability(false));
         ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
@@ -4537,7 +4536,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void featureOffRowOutOfRetriesIsMarkedFailedAtTheOriginalLimitOfThree() throws JsonProcessingException {
+    void featureOffRowOutOfRetriesIsMarkedFailedAtTheOriginalLimitOfThree() throws JacksonException {
         offlineSyncService.setReliability(reliability(false));
         ReflectionTestUtils.setField(offlineSyncService, "consumerMaxRetries", 9);
         HouseholdDTO household = TestDataProvider.getHouseholdData();
@@ -4560,7 +4559,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     /** UHIS-3190 off: a redelivery of a finished row is processed as it was before the ticket, not skipped. */
     @Test
-    void featureOffRedeliveryOfAFinishedRowIsNotSkipped() throws JsonProcessingException {
+    void featureOffRedeliveryOfAFinishedRowIsNotSkipped() throws JacksonException {
         offlineSyncService.setReliability(reliability(false));
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         HouseholdDTO created = TestDataProvider.getHouseholdData();
@@ -4577,7 +4576,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void householdMemberFailureKeepsTheRowRetryableAndKeepsTheFhirId() throws JsonProcessingException {
+    void householdMemberFailureKeepsTheRowRetryableAndKeepsTheFhirId() throws JacksonException {
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
         HouseholdDTO created = TestDataProvider.getHouseholdData();
@@ -4600,7 +4599,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void consumerRetryIsEnqueuedWithTheAttemptBackoff() throws JsonProcessingException {
+    void consumerRetryIsEnqueuedWithTheAttemptBackoff() throws JacksonException {
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
         HouseholdDTO created = TestDataProvider.getHouseholdData();
@@ -4627,7 +4626,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void consumerRetryLimitIsTheConfiguredValueNotAFixedThree() throws JsonProcessingException {
+    void consumerRetryLimitIsTheConfiguredValueNotAFixedThree() throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, "consumerMaxRetries", 1);
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
@@ -4651,7 +4650,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void consumerRetryLimitDefaultsToThreeWhenNothingConfiguresIt() throws JsonProcessingException {
+    void consumerRetryLimitDefaultsToThreeWhenNothingConfiguresIt() throws JacksonException {
         assertEquals(Constants.DEFAULT_CONSUMER_MAX_RETRIES, ReflectionTestUtils.getField(offlineSyncService,
                 "consumerMaxRetries"));
         HouseholdDTO household = TestDataProvider.getHouseholdData();
@@ -4675,7 +4674,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void retryOfAPartialHouseholdUpdatesTheExistingHouseholdAndThenSucceeds() throws JsonProcessingException {
+    void retryOfAPartialHouseholdUpdatesTheExistingHouseholdAndThenSucceeds() throws JacksonException {
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         HouseholdDTO updated = TestDataProvider.getHouseholdData();
         updated.setId(TestConstants.FHIR_ID);
@@ -4696,7 +4695,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void memberLinkFailureRetriesWithoutCreatingAnotherHousehold() throws JsonProcessingException {
+    void memberLinkFailureRetriesWithoutCreatingAnotherHousehold() throws JacksonException {
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         household.getHouseholdMembers().get(Constants.ZERO).setAssignHousehold(Boolean.TRUE);
         household.getHouseholdMembers().get(Constants.ZERO).setTxnId("member-txn");
@@ -4771,7 +4770,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void redeliveryAfterHouseholdCreationResumesTheStoredFhirId() throws JsonProcessingException {
+    void redeliveryAfterHouseholdCreationResumesTheStoredFhirId() throws JacksonException {
         HouseholdDTO household = TestDataProvider.getHouseholdData();
         household.getHouseholdMembers().get(Constants.ZERO).setIsActive(Boolean.FALSE);
         HouseholdDTO created = TestDataProvider.getHouseholdData();
@@ -4805,7 +4804,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     private void stubClaimedHousehold(OfflineSync row, HouseholdDTO request, HouseholdDTO response)
-            throws JsonProcessingException {
+            throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
         ReflectionTestUtils.setField(offlineSyncService, TestConstants.USERNAME_KEY, TestConstants.USERNAME);
         String payload = TestDataProvider.serializeData(request);
@@ -5084,7 +5083,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void flagOffIngestKeepsItsSeparateSavesAndNeverOpensTheIngestTransaction() throws JsonProcessingException {
+    void flagOffIngestKeepsItsSeparateSavesAndNeverOpensTheIngestTransaction() throws JacksonException {
         enableAtomicIngest();
         offlineSyncService.setReliability(reliability(false));
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
@@ -5272,7 +5271,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void reliabilityOffNeverCallsTheDirectPublisherEvenWithTheFeatureFlagOn() throws JsonProcessingException {
+    void reliabilityOffNeverCallsTheDirectPublisherEvenWithTheFeatureFlagOn() throws JacksonException {
         enableDirectIngest();
         offlineSyncService.setReliability(reliability(false));
         when(objectMapper.writeValueAsString(any())).thenReturn("{}");
@@ -5303,7 +5302,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void childHeldByAnotherConsumerIsSkippedWithoutBeingSentToSpiceService() throws JsonProcessingException {
+    void childHeldByAnotherConsumerIsSkippedWithoutBeingSentToSpiceService() throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
         OfflineSync row = nestedRow(42L, Constants.IN_PROGRESS);
         when(processingClaim.claimNested(42L)).thenReturn(OfflineSyncProcessingClaim.Outcome.rejected());
@@ -5317,12 +5316,12 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     void claimedFailedChildIsMovedBackToInProgressAndItsLeaseIsReleasedWhenItIsNotFinished()
-            throws JsonProcessingException {
+            throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
         OfflineSync row = nestedRow(43L, Constants.FAILED);
         Date ownedAt = new Date();
         when(processingClaim.claimNested(43L)).thenReturn(new OfflineSyncProcessingClaim.Outcome(43L, ownedAt, null));
-        when(objectMapper.writeValueAsString(row.getRequestData())).thenThrow(new JsonProcessingException("boom") {
+        when(objectMapper.writeValueAsString(row.getRequestData())).thenThrow(new JacksonException("boom") {
         });
 
         ReflectionTestUtils.invokeMethod(offlineSyncService, "processNestedRow", row, Constants.ASSESSMENT, "error");
@@ -5333,9 +5332,9 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void childIsProcessedWithoutAClaimWhenClaimingIsOff() throws JsonProcessingException {
+    void childIsProcessedWithoutAClaimWhenClaimingIsOff() throws JacksonException {
         OfflineSync row = nestedRow(44L, Constants.IN_PROGRESS);
-        when(objectMapper.writeValueAsString(row.getRequestData())).thenThrow(new JsonProcessingException("boom") {
+        when(objectMapper.writeValueAsString(row.getRequestData())).thenThrow(new JacksonException("boom") {
         });
 
         ReflectionTestUtils.invokeMethod(offlineSyncService, "processNestedRow", row, Constants.ASSESSMENT, "error");
@@ -5385,7 +5384,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     void childReplayOfASuccessParentProcessesTheStrandedChildAndLeavesTheParentUntouched()
-            throws JsonProcessingException {
+            throws JacksonException {
         ReflectionTestUtils.setField(offlineSyncService, "consumerClaimEnabled", true);
         stubAccessTokenFromRedis();
         OfflineSync parent = parentMap(Constants.SUCCESS);
@@ -5423,7 +5422,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void childReplayWhoseChildAlreadySucceededCreatesNothing() throws JsonProcessingException {
+    void childReplayWhoseChildAlreadySucceededCreatesNothing() throws JacksonException {
         OfflineSync parent = parentMap(Constants.SUCCESS);
         OfflineSync done = TestDataProvider.getOfflineSync(TestConstants.REQUEST_ID, new HashMap<>(), null,
                 Constants.ASSESSMENT, Constants.SUCCESS);
@@ -5441,11 +5440,11 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void failedChildReplayIsLoggedAndNeitherTouchesTheParentNorRequeues() throws JsonProcessingException {
+    void failedChildReplayIsLoggedAndNeitherTouchesTheParentNorRequeues() throws JacksonException {
         OfflineSync parent = parentMap(Constants.SUCCESS);
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(parent);
         when(objectMapper.readValue("envelope", MemberAssessmentFollowupMapDTO.class))
-                .thenThrow(new JsonProcessingException("broken envelope") {
+                .thenThrow(new JacksonException("broken envelope") {
                 });
 
         offlineSyncService.processRequestQueue("envelope", childReplayHeaders());
@@ -5470,7 +5469,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void childReplayIsProcessedAsBeforeWhenTheFeatureIsOff() throws JsonProcessingException {
+    void childReplayIsProcessedAsBeforeWhenTheFeatureIsOff() throws JacksonException {
         offlineSyncService.setReliability(reliability(false));
         OfflineSync parent = parentMap(Constants.SUCCESS);
         when(offlineSyncRepository.findByIdAndIsDeletedFalse(PARENT_ID)).thenReturn(parent);
@@ -5557,7 +5556,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     /** Runs a feature-off create request for one household and returns every message handed to the producer. */
     @SuppressWarnings("unchecked")
-    private List<Message<String>> createFeatureOffAndCaptureMessages() throws JsonProcessingException {
+    private List<Message<String>> createFeatureOffAndCaptureMessages() throws JacksonException {
         offlineSyncService.setReliability(reliability(false));
         stubCreateOfflineSyncDedup();
         AtomicLong nextId = new AtomicLong(500);
@@ -5582,7 +5581,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     /** UHIS-3151, legacy direct publish: every queued message carries the request's ids; traceID stays the row id. */
     @Test
-    void featureOffPublishCarriesTheRequestContextAndKeepsTheNumericTraceId() throws JsonProcessingException {
+    void featureOffPublishCarriesTheRequestContextAndKeepsTheNumericTraceId() throws JacksonException {
         MDC.put(MdcFilter.TRACE_ID, "req-create");
         MDC.put(MdcFilter.USER_ID, "42");
         MDC.put(MdcFilter.TENANT_ID, "7");
@@ -5600,7 +5599,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void featureOffPublishWithoutARequestContextAddsNoCorrelationHeaders() throws JsonProcessingException {
+    void featureOffPublishWithoutARequestContextAddsNoCorrelationHeaders() throws JacksonException {
         List<Message<String>> messages = createFeatureOffAndCaptureMessages();
 
         assertFalse(messages.isEmpty());
@@ -5615,7 +5614,7 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     /** The consumer's own retry runs in the restored context, so the retried message keeps the original request id. */
     @Test
     @SuppressWarnings("unchecked")
-    void consumerRetryMessageKeepsTheRestoredContextAndTheStringTraceId() throws JsonProcessingException {
+    void consumerRetryMessageKeepsTheRestoredContextAndTheStringTraceId() throws JacksonException {
         offlineSyncService.setReliability(reliability(false));
         when(objectMapper.writeValueAsString(any())).thenReturn("[]");
         MDC.put(MdcFilter.TRACE_ID, "req-original");

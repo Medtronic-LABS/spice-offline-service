@@ -12,7 +12,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
+import tools.jackson.core.JacksonException;
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
@@ -185,7 +185,7 @@ public class OfflineSyncDirectPublisher {
         String body;
         try {
             body = messageFactory.toMessageBody(row, route.groupId());
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             return handleFailure(row, null, route, ex, false);
         }
         try {
@@ -248,7 +248,7 @@ public class OfflineSyncDirectPublisher {
         String body;
         try {
             body = messageFactory.toMessageBody(row, route.groupId());
-        } catch (JsonProcessingException ex) {
+        } catch (JacksonException ex) {
             metrics.publishFailure(PublishFailureClassifier.Kind.PERMANENT, route.lane());
             failPermanently(row, route, PublishFailureClassifier.Kind.PERMANENT, describe(ex));
             return;

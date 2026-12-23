@@ -99,8 +99,7 @@ public class OfflineSyncOutboxPurge {
     }
 
     int deleteBatch(Date cutoff) {
-        Integer deleted = transactions.execute(status -> deleteInTransaction(cutoff));
-        return deleted == null ? 0 : deleted;
+        return transactions.execute(status -> deleteInTransaction(cutoff));
     }
 
     private int deleteInTransaction(Date cutoff) {

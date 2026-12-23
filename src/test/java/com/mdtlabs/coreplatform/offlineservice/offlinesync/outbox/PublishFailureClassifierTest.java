@@ -15,8 +15,8 @@ import org.springframework.integration.MessageTimeoutException;
 import org.springframework.messaging.MessageDeliveryException;
 import org.springframework.messaging.support.MessageBuilder;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.JsonMappingException;
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.DatabindException;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 
 class PublishFailureClassifierTest {
@@ -72,7 +72,7 @@ class PublishFailureClassifierTest {
 
     @Test
     void nackStopsAfterTheConfiguredCapAndMalformedMessagesStopImmediately() {
-        JsonProcessingException malformed = new JsonMappingException(null, Constants.MALFORMED_OFFLINE_SYNC_MESSAGE);
+        JacksonException malformed = DatabindException.from((tools.jackson.core.JsonParser) null, Constants.MALFORMED_OFFLINE_SYNC_MESSAGE);
         assertEquals(PublishFailureClassifier.Kind.PERMANENT, classifier.classify(malformed));
         assertTrue(classifier.failsPermanently(PublishFailureClassifier.Kind.PERMANENT, 1, 8));
         assertFalse(classifier.failsPermanently(PublishFailureClassifier.Kind.NACK, 7, 8));

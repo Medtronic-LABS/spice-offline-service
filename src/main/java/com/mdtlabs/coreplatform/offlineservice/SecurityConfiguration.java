@@ -85,11 +85,9 @@ public class SecurityConfiguration {
 	 *
 	 * @param http - http request
 	 * @return SecurityFilterChain - security filter chain
-	 * @throws Exception - exception
 	 */
 	@Bean
-	public SecurityFilterChain filterChain(HttpSecurity http, AuthenticationFilter authenticationFilter)
-			throws Exception {
+	public SecurityFilterChain filterChain(HttpSecurity http, AuthenticationFilter authenticationFilter) {
 		authenticationFilter.setServiceName(Constants.OFFLINE_SERVICE);
 		http.cors(Customizer.withDefaults()).authorizeHttpRequests(requests -> requests.anyRequest().authenticated())
 				.addFilterBefore(authenticationFilter, UsernamePasswordAuthenticationFilter.class)

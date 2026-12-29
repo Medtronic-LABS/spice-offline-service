@@ -14,8 +14,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -34,6 +36,15 @@ class IdempotentFeignRetryerTest {
         RetryableException thrown = assertThrows(RetryableException.class,
                 () -> retryer.continueOrPropagate(timeout));
         assertSame(timeout, thrown);
+    }
+
+    @ParameterizedTest(name = "dropped connection on {0} {1} is not retried")
+    @MethodSource("writes")
+    void droppedConnectionOnAWriteIsNotSentAgain(Request.HttpMethod method, String path) {
+        Retryer retryer = retryer();
+        RetryableException dropped = connectionFailure(method, path);
+
+        assertSame(dropped, assertThrows(RetryableException.class, () -> retryer.continueOrPropagate(dropped)));
     }
 
     @ParameterizedTest(name = "{0} {1} is retried")
@@ -63,7 +74,31 @@ class IdempotentFeignRetryerTest {
         Retryer retryer = new IdempotentFeignRetryer(0, 0, 2);
         assertDoesNotThrow(() -> retryer.continueOrPropagate(connectionFailure(Request.HttpMethod.POST, "/household/list")));
         RetryableException secondFailure = connectionFailure(Request.HttpMethod.POST, "/household/list");
-        assertThrows(RetryableException.class, () -> retryer.continueOrPropagate(secondFailure));
+        assertSame(secondFailure,
+                assertThrows(RetryableException.class, () -> retryer.continueOrPropagate(secondFailure)));
+    }
+
+    @Test
+    void firstRetryWaitsOneAndAHalfTimesThePeriod() {
+        Retryer retryer = new IdempotentFeignRetryer(4, 100, 3);
+
+        retryer.continueOrPropagate(connectionFailure(Request.HttpMethod.POST, "/household/list"));
+
+        assertEquals(6L, requestedWaitMillis(retryer));
+    }
+
+    @Test
+    void laterRetryWaitsNoLongerThanTheMaximumPeriod() {
+        Retryer retryer = new IdempotentFeignRetryer(4, 7, 3);
+
+        retryer.continueOrPropagate(connectionFailure(Request.HttpMethod.POST, "/household/list"));
+        long firstWait = requestedWaitMillis(retryer);
+        retryer.continueOrPropagate(connectionFailure(Request.HttpMethod.POST, "/household/list"));
+        long secondWait = requestedWaitMillis(retryer) - firstWait;
+
+        assertEquals(6L, firstWait);
+        // 4 * 1.5 * 1.5 = 9, cut down to the maximum of 7
+        assertEquals(7L, secondWait);
     }
 
     @Test
@@ -89,6 +124,15 @@ class IdempotentFeignRetryerTest {
 
     private static Retryer retryer() {
         return new IdempotentFeignRetryer(0, 0, 3);
+    }
+
+    /**
+     * Total wait Feign has asked for so far. This is the computed delay, not measured time, so a
+     * slow machine cannot change it.
+     */
+    private static long requestedWaitMillis(Retryer retryer) {
+        Object delegate = ReflectionTestUtils.getField(retryer, "delegate");
+        return (long) ReflectionTestUtils.getField(delegate, "sleptForMillis");
     }
 
     private static RetryableException timeout(Request.HttpMethod method, String path) {

@@ -10,7 +10,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
-import java.sql.Date;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -83,8 +82,8 @@ class SyncHealthServiceImplTest {
 
     private static DailyCountProjection row(String day, String label, long total, long firstTime) {
         return new DailyCountProjection() {
-            public Date getDay() {
-                return Date.valueOf(day);
+            public LocalDate getDay() {
+                return LocalDate.parse(day);
             }
 
             public String getLabel() {

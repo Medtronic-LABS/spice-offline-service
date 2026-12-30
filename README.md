@@ -1,7 +1,7 @@
 # Offline Service
 
 ## Overview
-The Offline Service is a critical microservice in the MDT Labs platform that handles data synchronization between offline and online modes. It manages data persistence, synchronization, and conflict resolution for mobile applications operating in areas with limited or no internet connectivity. The service ensures data consistency and integrity across the platform while providing robust offline capabilities.
+The Offline Service is a critical microservice in the SPICE platform that handles data synchronization between offline and online modes. It manages data persistence, synchronization, and conflict resolution for mobile applications operating in areas with limited or no internet connectivity. The service ensures data consistency and integrity across the platform while providing robust offline capabilities.
 
 ## Technologies Used
 - Java 21

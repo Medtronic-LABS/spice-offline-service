@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 
+import feign.DefaultRetryer;
 import feign.Request;
 import feign.RetryableException;
 import feign.Retryer;
@@ -50,13 +51,13 @@ public final class IdempotentFeignRetryer implements Retryer {
     private final long periodMillis;
     private final long maxPeriodMillis;
     private final int maxAttempts;
-    private final Retryer.Default delegate;
+    private final DefaultRetryer delegate;
 
     public IdempotentFeignRetryer(long periodMillis, long maxPeriodMillis, int maxAttempts) {
         this.periodMillis = periodMillis;
         this.maxPeriodMillis = maxPeriodMillis;
         this.maxAttempts = maxAttempts;
-        this.delegate = new Retryer.Default(periodMillis, maxPeriodMillis, maxAttempts);
+        this.delegate = new DefaultRetryer(periodMillis, maxPeriodMillis, maxAttempts);
     }
 
     /**

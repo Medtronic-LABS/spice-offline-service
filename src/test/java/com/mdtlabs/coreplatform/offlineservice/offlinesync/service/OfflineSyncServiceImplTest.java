@@ -17,12 +17,10 @@ import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.Role;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestConstants;
 import com.mdtlabs.coreplatform.offlineservice.common.TestDataProvider;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentHistoryItemDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.CallRegisterDetailDTO;
@@ -178,9 +176,6 @@ class OfflineSyncServiceImplTest {
 
     @Mock
     private SpiceServiceApiInterface spiceServiceApiInterface;
-
-    @Mock
-    private CqlApiInterface cqlApiInterface;
 
     @Mock
     private RedisTemplate<String, String> redisTemplate;
@@ -2749,90 +2744,6 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     }
 
     @Test
-    void testFetchSyncedDataWhenIsSmartAncIsTrue() {
-        //given
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
-        RequestDTO requestDTO = new RequestDTO();
-        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
-        requestDTO.setUserId(TestConstants.ONE);
-        requestDTO.setDataRequired(true);
-        Map<String, Object> mockRequestData = new HashMap<>();
-        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
-        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
-        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
-        List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
-        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
-        List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
-        List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
-        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
-        List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
-        stubAccessTokenFromRedis();
-        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
-            //when
-            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
-            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
-            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
-            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
-            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
-            when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(ancResultList);
-            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
-
-            //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-            assertNotNull(response);
-            assertEquals(householdDTOList, response.getHouseholds());
-            assertEquals(followUpDTOList, response.getFollowUps());
-            assertEquals(followUpCriteria, response.getFollowUpCriteria());
-            assertEquals(ancResultList, response.getAncResults());
-        }
-    }
-
-    @Test
-    void testFetchSyncedDataWhenIsSmartAncIsFalse() {
-        //given
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
-        RequestDTO requestDTO = new RequestDTO();
-        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
-        requestDTO.setUserId(TestConstants.ONE);
-        requestDTO.setDataRequired(true);
-        Map<String, Object> mockRequestData = new HashMap<>();
-        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
-        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
-        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
-        List<HouseholdDTO> householdDTOList = List.of(TestDataProvider.getHouseholdData());
-        List<HouseholdMemberDTO> memberDTOList = List.of(TestDataProvider.getHouseHoldMember());
-        List<PregnancyInfo> pregnancyInfoList = List.of(TestDataProvider.getPregnancyInfo());
-        List<FollowUpDTO> followUpDTOList = List.of(TestDataProvider.getFollowUp());
-        FollowUpCriteria followUpCriteria = TestDataProvider.getFollowUpCriteria();
-        stubAccessTokenFromRedis();
-        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
-            //when
-            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(householdDTOList);
-            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(memberDTOList);
-            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(pregnancyInfoList);
-            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpDTOList);
-            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(followUpCriteria);
-            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
-
-            //then
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-            assertNotNull(response);
-            assertEquals(householdDTOList, response.getHouseholds());
-            assertEquals(memberDTOList, response.getMembers());
-            assertEquals(pregnancyInfoList, response.getPregnancyInfos());
-            assertNull(response.getAncResults());
-        }
-    }
-
-    @Test
     void testFetchSyncedData_forwardsInternalAssertionOntoAsyncSpiceServiceCalls() {
         // fetchSyncedData's spice-service calls run on a fixed-thread-pool executor, not the calling
         // thread, so InternalAssertionContextHolder - set here on the test/"request" thread - must be
@@ -2879,56 +2790,12 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
         }
     }
 
-    @Test
-    void testFetchSyncedData_forwardsInternalAssertionOntoAsyncCqlServiceCall() {
-        // Regression check: cqlApiInterface.getAncResultByVillages() used to be dispatched via a bare
-        // CompletableFuture.supplyAsync(...) with no withInternalAssertion(...) wrapper, so the
-        // executor thread running it never saw InternalAssertionContextHolder's value - unlike its
-        // sibling calls in the same community-fan-out block.
-        InternalAssertionContextHolder.set(TestConstants.INTERNAL_ASSERTION);
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
-        RequestDTO requestDTO = new RequestDTO();
-        requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
-        requestDTO.setUserId(TestConstants.ONE);
-        requestDTO.setDataRequired(true);
-        Map<String, Object> mockRequestData = new HashMap<>();
-        mockRequestData.put(Constants.APP_VERSION_NAME, TestConstants.APP_VERSION);
-        mockRequestData.put(Constants.DEVICE_ID, TestConstants.DEVICE_ID);
-        OfflineSyncLog offlineSyncLog = TestDataProvider.getOfflineSyncLog(TestDataProvider.convertNonNullFieldsToHashMap(requestDTO));
-        List<AncResultDTO> ancResultList = List.of(TestDataProvider.getAncResultDTO());
-        java.util.concurrent.atomic.AtomicReference<String> assertionOnAncResultCallThread = new java.util.concurrent.atomic.AtomicReference<>();
-        stubAccessTokenFromRedis();
-        try (MockedStatic<CommonUtil> mockedCommonUtil = mockStatic(CommonUtil.class)) {
-            mockedCommonUtil.when(CommonUtil::getClient).thenReturn(TestConstants.CLIENT);
-            mockedCommonUtil.when(CommonUtil::getAuthToken).thenReturn(TestConstants.TOKEN);
-            when(objectMapper.convertValue(requestDTO, Map.class)).thenReturn(mockRequestData);
-            when(offlineSyncLogRepository.save(any())).thenReturn(offlineSyncLog);
-            when(spiceServiceApiInterface.getHouseholdListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getHouseholdMemberListV2(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getPregnancyInfoByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getFollowUpList(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(Collections.emptyList());
-            when(spiceServiceApiInterface.getFollowUpCriteria(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenReturn(TestDataProvider.getFollowUpCriteria());
-            when(cqlApiInterface.getAncResultByVillages(TestConstants.TOKEN, TestConstants.CLIENT, requestDTO)).thenAnswer(invocation -> {
-                assertionOnAncResultCallThread.set(InternalAssertionContextHolder.get());
-                return ancResultList;
-            });
-            when(objectMapper.convertValue(any(OfflineSyncResponseDTO.class), eq(Map.class))).thenReturn(new HashMap<>());
-
-            OfflineSyncResponseDTO response = offlineSyncService.fetchSyncedData(requestDTO);
-
-            assertNotNull(response);
-            assertEquals(ancResultList, response.getAncResults());
-            assertEquals(TestConstants.INTERNAL_ASSERTION, assertionOnAncResultCallThread.get());
-        }
-    }
-
     @ParameterizedTest
     @ValueSource(strings = {
             com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_PROGRAM_ORGANIZER,
             com.mdtlabs.coreplatform.commonservice.common.Constants.ROLE_FIELD_ORGANIZER
     })
     void fetchSyncedData_poOrFoRole_skipsHouseholdsFollowUpsAndPregnancyInfos(String roleName) {
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
         UserContextDTO ctx = new UserContextDTO();
         ctx.setId(99L);
         ctx.setIsJobUser(Boolean.FALSE);
@@ -2976,7 +2843,6 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     void fetchSyncedData_chcpRole_skipsHouseholdsAndPregnancy_butFetchesFollowUps() {
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
         UserContextDTO ctx = new UserContextDTO();
         ctx.setId(99L);
         ctx.setIsJobUser(Boolean.FALSE);
@@ -3027,7 +2893,6 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
 
     @Test
     void fetchSyncedData_enrichesUserIdFromContext_whenRequestOmitsUserId() {
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.FALSE);
         UserContextDTO ctx = new UserContextDTO();
         ctx.setId(99L);
         ctx.setIsJobUser(Boolean.FALSE);
@@ -3070,7 +2935,6 @@ void processRequestQueue_clearsInternalAssertionContextHolderAfterProcessing() {
     @Test
     void testFetchSyncedDataWithException() {
         //given
-        ReflectionTestUtils.setField(offlineSyncService, TestConstants.IS_SMART_ANC, Boolean.TRUE);
         RequestDTO requestDTO = new RequestDTO();
         requestDTO.setVillageIds(List.of(TestConstants.STRING_ONE));
         requestDTO.setUserId(TestConstants.ONE);

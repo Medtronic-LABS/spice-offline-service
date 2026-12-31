@@ -56,7 +56,7 @@ public class FeignCircuitBreakerConfig {
 
     /**
      * Applies the same circuit-breaker configuration to every Feign client id, since none of
-     * spice-service/cql-service/admin-service currently need dependency-specific thresholds.
+     * spice-service/admin-service currently need dependency-specific thresholds.
      *
      * @return Customizer object
      */

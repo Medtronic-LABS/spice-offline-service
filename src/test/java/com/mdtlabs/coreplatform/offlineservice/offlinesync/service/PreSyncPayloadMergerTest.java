@@ -6,7 +6,6 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
@@ -171,19 +170,6 @@ class PreSyncPayloadMergerTest {
     }
 
     @Test
-    void replacesAncResultPerMember() {
-        OfflineSyncResponseDTO base = new OfflineSyncResponseDTO();
-        base.setAncResults(new ArrayList<>(List.of(ancResult("m-1", "old"))));
-        OfflineSyncResponseDTO delta = new OfflineSyncResponseDTO();
-        delta.setAncResults(List.of(ancResult("m-1", "new")));
-
-        OfflineSyncResponseDTO merged = merger.merge(base, delta);
-
-        assertEquals(1, merged.getAncResults().size());
-        assertEquals("new", merged.getAncResults().getFirst().getSmartAncContactDetails());
-    }
-
-    @Test
     void replacesFollowUpCriteriaWholesaleAndFallsBackToStored() {
         OfflineSyncResponseDTO base = new OfflineSyncResponseDTO();
         FollowUpCriteria stored = new FollowUpCriteria();
@@ -257,11 +243,11 @@ class PreSyncPayloadMergerTest {
         return pregnancyInfo;
     }
 
-    private AncResultDTO ancResult(String memberId, String contactDetails) {
-        AncResultDTO ancResult = new AncResultDTO();
-        ancResult.setMemberId(memberId);
-        ancResult.setSmartAncContactDetails(contactDetails);
-        return ancResult;
-    }
 
+    @Test
+    void readsCachedPayloadThatStillHasAncResults() throws Exception {
+        OfflineSyncResponseDTO cached = tools.jackson.databind.json.JsonMapper.builder().build()
+                .readValue("{\"ancResults\":[{\"memberId\":\"1\"}],\"households\":[]}", OfflineSyncResponseDTO.class);
+        org.junit.jupiter.api.Assertions.assertTrue(cached.getHouseholds().isEmpty());
+    }
 }

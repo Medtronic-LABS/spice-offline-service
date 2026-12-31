@@ -5,7 +5,7 @@ package com.mdtlabs.coreplatform.offlineservice.offlinesync.repository.projectio
  */
 public interface DailyCountProjection {
 
-    java.sql.Date getDay();
+    java.time.LocalDate getDay();
 
     /** The sync log method name, or the upload status. */
     String getLabel();

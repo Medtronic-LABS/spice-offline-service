@@ -139,14 +139,14 @@ public class SyncHealthServiceImpl implements SyncHealthService {
         Map<LocalDate, long[]> days = new TreeMap<>();
         // slots: uploads, failed, downloads, status checks, first-time syncs
         offlineSyncRepository.findDailyUploads(userId, from).forEach(row -> {
-            long[] day = days.computeIfAbsent(row.getDay().toLocalDate(), d -> new long[5]);
+            long[] day = days.computeIfAbsent(row.getDay(), d -> new long[5]);
             day[0] += row.getTotal();
             if (Constants.FAILED.equals(row.getLabel())) {
                 day[1] += row.getTotal();
             }
         });
         for (DailyCountProjection row : offlineSyncLogRepository.findDailyActivity(userId, from)) {
-            long[] day = days.computeIfAbsent(row.getDay().toLocalDate(), d -> new long[5]);
+            long[] day = days.computeIfAbsent(row.getDay(), d -> new long[5]);
             if (Constants.STATUS_METHOD.equals(row.getLabel())) {
                 day[3] += row.getTotal();
             } else if (DOWNLOAD_METHODS.contains(row.getLabel())) {

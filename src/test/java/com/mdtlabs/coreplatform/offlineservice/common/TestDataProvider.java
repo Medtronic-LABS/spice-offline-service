@@ -7,7 +7,6 @@ import tools.jackson.databind.ObjectMapper;
 import tools.jackson.databind.json.JsonMapper;
 
 import tools.jackson.databind.util.StdDateFormat;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.EncounterDetailsDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -369,14 +368,6 @@ public class TestDataProvider {
                 "text/plain",
                 "Sample Signature Data".getBytes()
         );
-    }
-
-    public static AncResultDTO getAncResultDTO() {
-        AncResultDTO ancResultDTO = new AncResultDTO();
-        ancResultDTO.setMemberId(TestConstants.MEMBER_ID);
-        ancResultDTO.setPatientId(TestConstants.PATIENT_ID);
-        ancResultDTO.setSmartAncContactDetails(TestConstants.IS_SMART_ANC);
-        return ancResultDTO;
     }
 
     public static FollowUpDTO getScreeningFollowUp() {

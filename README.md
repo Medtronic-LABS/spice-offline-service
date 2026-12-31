@@ -101,13 +101,11 @@ The service requires the following environment variables:
 ### Service URLs
 - AUTH_SERVICE
 - SPICE_SERVICE
-- CQL_SERVICE
 - ADMIN_SERVICE
 
 ### Other Configuration
 - IS_AWS_SQS_ENABLED
 - IS_RABBITMQ_SQS_ENABLED
-- SMART_ANC_ENABLED
 - JOB_USER_NAME
 - JOB_USER_PASSWORD
 - AUTH_TOKEN_TIME_LIMIT_IN_MINUTES
@@ -121,7 +119,6 @@ The service requires the following environment variables:
 - Other microservices:
   - Auth Service
   - SPICE Service
-  - CQL Service
   - Admin Service
 
 ## Message Queue Configuration

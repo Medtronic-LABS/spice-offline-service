@@ -10,7 +10,6 @@ import java.util.function.Function;
 
 import org.springframework.stereotype.Component;
 
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.HouseholdMemberDTO;
@@ -59,7 +58,6 @@ public class PreSyncPayloadMerger {
                 PreSyncPayloadMerger::pregnancyInfoKey));
         merged.setPatientDetails(upsert(base.getPatientDetails(), delta.getPatientDetails(),
                 PatientDetailsDTO::getId));
-        merged.setAncResults(upsert(base.getAncResults(), delta.getAncResults(), AncResultDTO::getMemberId));
         merged.setFollowUps(resolveFollowUps(base.getFollowUps(), delta.getFollowUps()));
         merged.setFollowUpCriteria(Objects.nonNull(delta.getFollowUpCriteria())
                 ? delta.getFollowUpCriteria()
@@ -153,8 +151,7 @@ public class PreSyncPayloadMerger {
                 && isEmpty(delta.getHouseholds())
                 && isEmpty(delta.getMembers())
                 && isEmpty(delta.getPregnancyInfos())
-                && isEmpty(delta.getPatientDetails())
-                && isEmpty(delta.getAncResults()));
+                && isEmpty(delta.getPatientDetails()));
     }
 
 }

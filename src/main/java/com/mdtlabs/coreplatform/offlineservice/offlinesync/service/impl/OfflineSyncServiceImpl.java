@@ -79,11 +79,9 @@ import com.mdtlabs.coreplatform.commonservice.common.exception.ServicesException
 import com.mdtlabs.coreplatform.commonservice.common.logger.Logger;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.ResponseListDTO;
 import com.mdtlabs.coreplatform.commonservice.common.util.StringUtil;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.MdcMessageHeaders;
-import com.mdtlabs.coreplatform.offlineservice.common.dto.AncResultDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.AssessmentDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FollowUpCriteria;
@@ -179,8 +177,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     private SpiceServiceApiInterface spiceServiceApiInterface;
 
-    private CqlApiInterface cqlApiInterface;
-
     private AuthServiceApiInterface authServiceApiInterface;
 
     private RedisTemplate<String, String> redisTemplate;
@@ -222,9 +218,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
 
     @Value("${app.jobUserName}")
     private String username;
-
-    @Value("${app.smart-anc}")
-    private Boolean isSmartAnc;
 
     @Value("${app.mq-trace-enabled:false}")
     private boolean mqTraceEnabled;
@@ -384,7 +377,7 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
     private ModelMapper modelMapper = new ModelMapper();
 
     public OfflineSyncServiceImpl(ProducerService producerService, ObjectMapper objectMapper, HelperService helperService, OfflineSyncRepository offlineSyncRepository,
-                                  OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface, CqlApiInterface cqlApiInterface,
+                                  OfflineSyncLogRepository offlineSyncLogRepository, SpiceServiceApiInterface spiceServiceApiInterface,
                                   AuthServiceApiInterface authServiceApiInterface, RedisTemplate<String, String> redisTemplate, UserRepository userRepository,
                                   ExecutorService offlineSyncFetchExecutor,
                                   PreSyncFileRepository preSyncFileRepository, PreSyncPayloadMerger preSyncPayloadMerger) {
@@ -394,7 +387,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         this.offlineSyncRepository = offlineSyncRepository;
         this.offlineSyncLogRepository = offlineSyncLogRepository;
         this.spiceServiceApiInterface = spiceServiceApiInterface;
-        this.cqlApiInterface = cqlApiInterface;
         this.authServiceApiInterface = authServiceApiInterface;
         this.redisTemplate = redisTemplate;
         this.userRepository = userRepository;
@@ -3155,29 +3147,20 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
                 offlineSyncFetchExecutor);
         CompletableFuture<FollowUpCriteria> followUpCriteria = CompletableFuture.supplyAsync(withInternalAssertion(() -> getFollowUpCriteriaCached(authToken,
                 client, request)), offlineSyncFetchExecutor);
-        CompletableFuture<List<AncResultDTO>> ancResults = CompletableFuture.completedFuture(null);
-        if (Boolean.TRUE.equals(isSmartAnc) && !skipVillageScopedData) {
-            ancResults = CompletableFuture.supplyAsync(withInternalAssertion(() -> cqlApiInterface.getAncResultByVillages(authToken,
-                    client, request)), offlineSyncFetchExecutor);
-        }
         CompletableFuture<Void> allOf = CompletableFuture.allOf(households, members, pregnancyInfos, followUps,
-                followUpCriteria, ancResults);
+                followUpCriteria);
         Map<String, CompletableFuture<?>> fanOut = new LinkedHashMap<>();
         fanOut.put("households", households);
         fanOut.put("members", members);
         fanOut.put("pregnancyInfos", pregnancyInfos);
         fanOut.put("followUps", followUps);
         fanOut.put("followUpCriteria", followUpCriteria);
-        fanOut.put("ancResults", ancResults);
         awaitFanOut(allOf, logTag, fanOut);
         offlineSyncResponse.setHouseholds(households.join());
         offlineSyncResponse.setMembers(members.join());
         offlineSyncResponse.setPregnancyInfos(pregnancyInfos.join());
         offlineSyncResponse.setFollowUps(followUps.join());
         offlineSyncResponse.setFollowUpCriteria(followUpCriteria.join());
-        if (Boolean.TRUE.equals(isSmartAnc)) {
-            offlineSyncResponse.setAncResults(ancResults.join());
-        }
     }
 
     private void handleFetchSyncedDataFailure(OfflineSyncLog offlineSyncLog, String logTag, long requestStart, Exception e) {
@@ -4259,7 +4242,6 @@ public class OfflineSyncServiceImpl implements OfflineSyncService {
         // approach above was built to avoid.
         summary.put("pregnancyInfos", response.getPregnancyInfos());
         summary.put("followUps", response.getFollowUps() == null ? 0 : response.getFollowUps().size());
-        summary.put("ancResults", response.getAncResults() == null ? 0 : response.getAncResults().size());
         summary.put("patientDetails", response.getPatientDetails() == null ? 0 : response.getPatientDetails().size());
         summary.put("hasFollowUpCriteria", response.getFollowUpCriteria() != null);
         summary.put("lastSyncTime", response.getLastSyncTime());

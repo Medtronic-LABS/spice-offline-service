@@ -43,7 +43,6 @@ import com.mdtlabs.coreplatform.commonservice.common.CommonUtil;
 import com.mdtlabs.coreplatform.commonservice.common.contexts.UserContextHolder;
 import com.mdtlabs.coreplatform.commonservice.common.model.entity.Role;
 import com.mdtlabs.coreplatform.commonservice.common.model.dto.UserContextDTO;
-import com.mdtlabs.coreplatform.offlineservice.apiinterface.CqlApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.apiinterface.SpiceServiceApiInterface;
 import com.mdtlabs.coreplatform.offlineservice.common.Constants;
 import com.mdtlabs.coreplatform.offlineservice.common.dto.FileDTO;
@@ -124,9 +123,6 @@ class OfflineSyncPreSyncTest {
     private SpiceServiceApiInterface spiceServiceApiInterface;
 
     @Mock
-    private CqlApiInterface cqlApiInterface;
-
-    @Mock
     private AuthServiceApiInterface authServiceApiInterface;
 
     @Mock
@@ -154,7 +150,7 @@ class OfflineSyncPreSyncTest {
     @BeforeEach
     void setUp() {
         offlineSyncService = new OfflineSyncServiceImpl(producerService, objectMapper, helperService,
-                offlineSyncRepository, offlineSyncLogRepository, spiceServiceApiInterface, cqlApiInterface,
+                offlineSyncRepository, offlineSyncLogRepository, spiceServiceApiInterface,
                 authServiceApiInterface, redisTemplate, userRepository, offlineSyncFetchExecutor,
                 preSyncFileRepository, preSyncPayloadMerger);
         ReflectionTestUtils.setField(offlineSyncService, "preSyncBucketFolder", "pre-sync/");
@@ -169,7 +165,6 @@ class OfflineSyncPreSyncTest {
         ReflectionTestUtils.setField(offlineSyncService, "preSyncSliceRetryMaxAttempts", 3);
         ReflectionTestUtils.setField(offlineSyncService, "preSyncSliceRetryBackoffMs", 1L);
         ReflectionTestUtils.setField(offlineSyncService, "preSyncServeEnabled", true);
-        ReflectionTestUtils.setField(offlineSyncService, "isSmartAnc", Boolean.FALSE);
         ReflectionTestUtils.setField(offlineSyncService, "username", "job-user");
         ReflectionTestUtils.setField(offlineSyncService, "preSyncTempDirPath",
                 Path.of("target", "pre-sync-temp-test").toAbsolutePath().toString());
@@ -200,7 +195,6 @@ class OfflineSyncPreSyncTest {
         assertNull(payload.data());
         assertArrayEqualsStream(storedBytes, payload.gzippedStream());
         verifyNoInteractions(spiceServiceApiInterface);
-        verifyNoInteractions(cqlApiInterface);
     }
 
     @Test
